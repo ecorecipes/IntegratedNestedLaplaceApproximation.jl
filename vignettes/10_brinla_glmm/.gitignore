@@ -1,0 +1,5 @@
+# brinla's data (GPL), downloaded by data.R when the R companion is rendered.
+*.rda
+reeds.csv
+reading.csv
+ohio.csv

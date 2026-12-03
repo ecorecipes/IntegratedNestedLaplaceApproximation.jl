@@ -1,0 +1,98 @@
+using DataFrames: DataFrame
+using IntegratedNestedLaplaceApproximation: loo_refit, loo_cpo
+
+# refit_cpo (test/reference/R/inla_cpo.R): the refits without an observation
+# are R-INLA's with its response NA, bit for bit, and their CPO and PIT those
+# R computes from R-INLA's refits.
+
+function inla_cpo_data()
+    d = load_golden("inla_cpo").inputs.data
+    return DataFrame(x = gvec(d.x), g = Int.(gvec(d.g)), E = gvec(d.E), y = gvec(d.y), z = gvec(d.z),
+                     t = Int.(gvec(d.t)))
+end
+
+function inla_cpo_fit(name, df, numerics = INLACompat())
+    name === :poisson &&
+        return inla(@inlaformula(y ~ 1 + x + f(g, IID())), df; family = Poisson(), E = :E, numerics, cmin = 0, cpo = true)
+    return inla(@inlaformula(z ~ 1 + x + f(t, RW1())), df; family = Normal(), numerics, cmin = 0, cpo = true)
+end
+
+@testset "refit_cpo: refits without the observation" begin
+    g = load_golden("inla_cpo")
+    df = inla_cpo_data()
+    for name in (:poisson, :gaussian)
+        o = g.output[name]
+        r = inla_cpo_fit(name, df)
+        test_bit_for_bit(r, o.fit)
+        @test criteria_match(r.cpo.cpo, gvec(o.fit.cpo.cpo); what = "CPO") &&
+              criteria_match(r.cpo.failure, gvec(o.fit.cpo.failure); what = "failure")
+        for rf in o.refits
+            i = Int(only(rf.index))
+            refit = loo_refit(r, i)
+            test_bit_for_bit(refit, rf)
+            # the refit's Gaussian predictor at the observation, per configuration
+            # of R-INLA's design (R-INLA stores those not stopped early): with
+            # the companion only (without it the design is laid along LAPACK's
+            # eigenvectors)
+            if TEST_GPL
+                stored = findall(c -> !c.early_stopped, refit.theta.configurations)
+                configs = refit.latent.configurations[stored]
+                @test [c.predictor_mean[i] for c in configs] == gvec(rf.predictor.mean)
+                @test [c.predictor_sd[i] for c in configs] == sqrt.(gvec(rf.predictor.variance))
+                @test refit.theta.weights[stored] ≈ gvec(rf.predictor.weight) rtol = 1e-12
+            end
+            # the CPO and PIT, as integrate() computes them from R-INLA's refit
+            # (the PIT with R-INLA's Gaussian distribution function, or the exact one)
+            t = parity(1e-10, STANDALONE_STAGE.criteria)
+            v = loo_cpo(r.compiled.model, refit, i)
+            @test close_within(v.cpo, only(rf.cpo); rtol = t, what = "CPO")
+            @test close_within(v.pit, only(rf.pit_rinla); rtol = t, what = "PIT")
+            @test v.failure == 0
+            v = loo_cpo(r.compiled.model, refit, i, ExactNumerics())
+            @test close_within(v.cpo, only(rf.cpo); rtol = t, what = "CPO")
+            @test close_within(v.pit, only(rf.pit); rtol = t, what = "PIT")
+        end
+    end
+    # refit_cpo: the failures by default, others by index
+    o = g.output.poisson
+    r = inla_cpo_fit(:poisson, df)
+    failures = findall(>(0), r.cpo.failure)
+    @test failures == Int.(gvec(o.rinla_inla_cpo.index))
+    refitted = Dict(Int(only(rf.index)) => rf for rf in o.refits)
+    for (rows, kwargs) in ((failures, (;)), ([5], (idx = [5],)))
+        c = refit_cpo(r; kwargs...).cpo
+        others = setdiff(eachindex(c.cpo), rows)
+        @test c.cpo[others] == r.cpo.cpo[others] && c.pit[others] == r.cpo.pit[others]
+        t = parity(1e-10, STANDALONE_STAGE.criteria)
+        @test close_within(c.cpo[rows], [only(refitted[i].cpo) for i in rows]; rtol = t, what = "CPO")
+        @test close_within(c.pit[rows], [only(refitted[i].pit) for i in rows]; rtol = t, what = "PIT")
+        @test all(iszero, c.failure[rows])
+    end
+    @test refit_cpo(r; force = true).cpo.cpo[5] == refit_cpo(r; idx = 5).cpo.cpo[5]
+    # ExactNumerics, on its own refits: within its fits' difference from R-INLA's
+    rx = inla_cpo_fit(:poisson, df, ExactNumerics())
+    c = refit_cpo(rx; idx = [5, 18, 20]).cpo
+    @test all(isapprox(c.cpo[i], only(refitted[i].cpo); rtol = 2e-3) for i in (5, 18, 20))
+    @test all(isapprox(c.pit[i], only(refitted[i].pit); atol = 1e-4) for i in (5, 18, 20))
+    # R-INLA's own inla.cpo, which refits without the observation in compact
+    # mode as refit_cpo does (R-INLA with the fixes, fix/095-inla-cpo-compact-mode):
+    # the same refits, bit for bit, and so the same values but at the refitted
+    # observations, whose integrals R-INLA takes by GSL's adaptive quadrature
+    # and the package by QuadGK's, both to 1e-10, which agree to 1 or 2 ulps.
+    e = refit_cpo(r).cpo
+    rows = Int.(gvec(o.rinla_inla_cpo.index))
+    others = setdiff(eachindex(e.cpo), rows)
+    rinla_cpo, rinla_pit = gvec(o.rinla_inla_cpo.cpo), gvec(o.rinla_inla_cpo.pit)
+    @test criteria_match(e.cpo[others], rinla_cpo[others]; what = "CPO") &&
+          criteria_match(e.pit[others], rinla_pit[others]; what = "PIT") &&
+          criteria_match(e.failure, gvec(o.rinla_inla_cpo.failure); what = "failure")
+    t = parity(1e-12, STANDALONE_STAGE.criteria)
+    @test close_within(e.cpo[rows], rinla_cpo[rows]; rtol = t, what = "CPO") &&
+          close_within(e.pit[rows], rinla_pit[rows]; rtol = t, what = "PIT")
+    # the result shows neither its data nor its arguments
+    @test length(sprint(show, r)) < 80
+    # fits without CPO values are returned as they are
+    plain = inla(@inlaformula(y ~ 1 + x + f(g, IID())), df; family = Poisson(), E = :E)
+    @test refit_cpo(plain) === plain
+    @test_throws ArgumentError refit_cpo(r; idx = [31])
+end

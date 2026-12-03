@@ -1,0 +1,12 @@
+project:
+  type: default
+  # The R companions first: they write <vignette>/R/results_<reference>.json
+  # (see common.R), which the Julia vignettes compare against.
+  render:
+    - "*/R/*.qmd"
+    - "*/*.qmd"
+
+engine: julia
+
+julia:
+  project: "."

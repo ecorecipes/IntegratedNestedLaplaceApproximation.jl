@@ -1,0 +1,35 @@
+# Builds the documentation and deploys it to GitHub Pages (the gh-pages
+# branch): main as dev/, version tags as their versions and stable/
+# (docs/make.jl's deploydocs). Pull requests are built, not deployed.
+name: Documentation
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  actions: write      # julia-actions/cache deletes its old caches
+  contents: write     # deploydocs pushes to gh-pages
+  statuses: write
+jobs:
+  docs:
+    name: Build and deploy the documentation
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Install the documentation's environment
+        run: julia --color=yes --project=docs -e 'using Pkg; Pkg.develop(PackageSpec(path = pwd())); Pkg.instantiate()'
+      - name: Build and deploy
+        run: julia --color=yes --project=docs docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

@@ -1,0 +1,391 @@
+# R-INLA's computations at one θ in its compact mode, for INLACompat:
+# GMRFLib's "pre-opt" representation of the latent model (pre-opt.c) and the
+# Newton iterations of GMRFLib_init_GMRF_approximation_store
+# (approx-inference.c), on the TAUCS factorisation in R-INLA's ordering
+# (taucs.jl, gmrflib_problem.jl). The products with A, Aᵀ and AᵀDA are
+# GMRFLib's index-value dot products as it chooses them with
+# internal.opt = FALSE (idxval.c).
+
+const IDXVAL_SUM = 0x00
+const IDXVAL_DOT = 0x01
+const IDXVAL_SPARSE = 0x02
+
+"""
+    IdxVal(idx, val)
+
+GMRFLib's index-value list (`GMRFLib_idxval_tp`) for `Σₖ val[k] x[idx[k]]`,
+sorted by index, with the dot product GMRFLib takes for it when
+`internal.opt = FALSE`: a sum of consecutive entries when the values are all
+one, a dense dot product when the indices are consecutive, and ArmPL's
+sparse dot product otherwise.
+"""
+struct IdxVal
+    idx::Vector{Int}
+    val::Vector{Float64}
+    kind::UInt8
+end
+
+function IdxVal(idx::AbstractVector{<:Integer}, val::AbstractVector{<:Real})
+    p = sortperm(idx)
+    idx = Vector{Int}(idx[p])
+    val = Vector{Float64}(val[p])
+    allunique(idx) || throw(ArgumentError("repeated indices"))
+    consecutive = all(k -> idx[k] == idx[k - 1] + 1, 2:length(idx))
+    kind = consecutive ? (all(==(1.0), val) ? IDXVAL_SUM : IDXVAL_DOT) : IDXVAL_SPARSE
+    return IdxVal(idx, val, kind)
+end
+
+function idxval_dot(e::IdxVal, x::AbstractVector{Float64})
+    isempty(e.idx) && return 0.0
+    e.kind == IDXVAL_SUM && return gmrflib_sequential_sum(view(x, first(e.idx):last(e.idx)))
+    e.kind == IDXVAL_DOT && return gmrflib_ddot(e.val, view(x, first(e.idx):last(e.idx)))
+    return armpl_spdot(e.val, view(x, e.idx))
+end
+
+"""
+    CompatPreopt
+
+What GMRFLib_preopt_init builds for a model, for [`INLACompat`](@ref): the
+rows of `A` (the linear predictor), the columns of the rows the likelihood
+sees (`Aᵀb`), for each pair of latent nodes the terms `A[r, i] A[r, j]` of
+`AᵀDA`, the pattern of the posterior precision (the latent and likelihood
+graphs) as its upper triangle, the symbolic TAUCS factorisation in
+R-INLA's ordering and the constraints.
+
+With a `control.predictor` matrix the likelihood sees the `mpred` rows of
+`APredictor` (R-INLA's `pAA`, its columns `pAAt`), and `predictor_cols` are
+the columns of the `Predictor` rows (`At`); otherwise `mpred = 0` and the
+likelihood sees every row. `term_symbolic` holds, for the terms whose
+normalising constant extra() computes by factorising their precision, the
+symbolic factorisation of their graph in R-INLA's ordering
+([`compat_symbolic`](@ref)).
+"""
+struct CompatPreopt
+    rows::Vector{IdxVal}
+    cols::Vector{IdxVal}
+    predictor_cols::Vector{IdxVal}
+    mpred::Int
+    pattern::SparseMatrixCSC{Float64, Int}
+    like::Vector{Union{Nothing, IdxVal}}
+    latent::Vector{Int}
+    to_full::Vector{Tuple{Int, Int}}
+    symbolic::TaucsSymbolic
+    constraint::Union{Nothing, GMRFLibConstraint}
+    term_symbolic::Vector{Union{Nothing, TaucsSymbolic}}
+end
+
+"""
+    compat_symbolic(term)
+
+The symbolic TAUCS factorisation, in R-INLA's ordering, of the graph of one
+group and replicate of `term`, for the models whose normalising constant
+R-INLA's extra() computes by factorising their precision; `nothing` for the
+others.
+"""
+compat_symbolic(::LatentTerm) = nothing
+
+"""
+    CompatPreopt(model[, remap])
+
+The pre-opt representation of `model`, whose latent nodes must be in
+R-INLA's order (the model's), with the reordering `remap` of its graph
+(`remap[i]` the position of node `i`), by default R-INLA's
+([`compat_reordering`](@ref)).
+"""
+function CompatPreopt(model::LatentGaussianModel, remap::Union{Nothing, AbstractVector{<:Integer}} = nothing)
+    A = model.A
+    npred, n = size(A)
+    mpred = model.n_apredictor
+    At = sparse(A')
+    rows = [IdxVal(rowvals(At)[nzrange(At, r)], nonzeros(At)[nzrange(At, r)]) for r in 1:npred]
+    column(M, i, offset = 0) = IdxVal(rowvals(M)[nzrange(M, i)] .+ offset, nonzeros(M)[nzrange(M, i)])
+    likelihood_rows = mpred > 0 ? A[1:mpred, :] : A
+    cols = [column(likelihood_rows, i) for i in 1:n]
+    predictor_cols = mpred > 0 ? (P = A[(mpred + 1):end, :]; [column(P, i, mpred) for i in 1:n]) : cols
+    # AᵀDA of the likelihood's rows: for node i, its rows r, and each node j ≥ i of row r
+    terms = Dict{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Float64}}}()
+    for i in 1:n, (r, ari) in zip(cols[i].idx, cols[i].val), (j, arj) in zip(rows[r].idx, rows[r].val)
+        j >= i || continue
+        k, v = get!(() -> (Int[], Float64[]), terms, (i, j))
+        push!(k, r)
+        push!(v, ari * arj)
+    end
+    # the prior's pairs, from the structure's pattern
+    s = model.structure
+    full = s.pattern
+    prior = Dict{Tuple{Int, Int}, Int}()
+    for positions in s.term_positions, p in positions
+        i, j = pattern_entry(full, p)
+        i <= j && (prior[(i, j)] = p)
+    end
+    for (i, p) in enumerate(s.diagonal_positions)
+        prior[(i, i)] = p
+    end
+    keys_upper = sort!(collect(union(keys(terms), keys(prior), ((i, i) for i in 1:n))); by = reverse)
+    I, J = first.(keys_upper), last.(keys_upper)
+    pattern = sparse(I, J, zeros(length(I)), n, n)
+    like = Vector{Union{Nothing, IdxVal}}(nothing, nnz(pattern))
+    latent = zeros(Int, nnz(pattern))
+    to_full = Vector{Tuple{Int, Int}}(undef, nnz(pattern))
+    for j in 1:n, q in nzrange(pattern, j)
+        i = rowvals(pattern)[q]
+        t = get(terms, (i, j), nothing)
+        like[q] = i == j ? IdxVal(t === nothing ? Int[] : t[1], t === nothing ? Float64[] : t[2]) :
+                  t === nothing ? nothing : IdxVal(t...)
+        latent[q] = get(prior, (i, j), 0)
+        to_full[q] = (pattern_position(full, i, j), pattern_position(full, j, i))
+    end
+    constraint = if isempty(model.constraints)
+        nothing
+    else
+        order = rinla_constraint_order(model)
+        GMRFLibConstraint(model.constraints.C[order, :], model.constraints.e[order])
+    end
+    remap === nothing && (remap = invperm(compat_reordering(pattern)))
+    return CompatPreopt(rows, cols, predictor_cols, mpred, pattern, like, latent, to_full,
+                        TaucsSymbolic(pattern, remap), constraint,
+                        Union{Nothing, TaucsSymbolic}[compat_symbolic(t) for t in model.terms])
+end
+
+# The (row, column) of the p-th stored entry of a sparse matrix.
+function pattern_entry(M::SparseMatrixCSC, p::Integer)
+    j = searchsortedlast(M.colptr, p)
+    return rowvals(M)[p], j
+end
+
+const COMPAT_PREOPT_LOCK = ReentrantLock()
+
+"""
+    compat_preopt(model)
+
+The model's [`CompatPreopt`](@ref), on which INLACompat computes as R-INLA
+does, built on first use with R-INLA's ordering of the graph, or `nothing`
+for the models whose computations at one θ use CHOLMOD, those for which
+[`use_cholmod!`](@ref) was called.
+"""
+function compat_preopt(model::LatentGaussianModel)
+    ref = model.structure.compat
+    if ref[] === nothing
+        lock(COMPAT_PREOPT_LOCK) do
+            ref[] === nothing && (ref[] = CompatPreopt(model))
+        end
+    end
+    pre = ref[]
+    return pre === false ? nothing : pre
+end
+
+"""
+    set_compat_reordering!(model, remap)
+
+Use the TAUCS engine with the reordering `remap` (GMRFLib's, `remap[i]` the
+position of node `i`) for `model`'s computations under INLACompat.
+"""
+function set_compat_reordering!(model::LatentGaussianModel, remap::AbstractVector{<:Integer})
+    model.structure.compat[] = CompatPreopt(model, remap)
+    return model
+end
+
+"""
+    use_cholmod!(model)
+
+Compute `model`'s Laplace approximations under INLACompat with CHOLMOD, as
+for ExactNumerics, instead of R-INLA's TAUCS factorisation (to compare the
+two, or for speed).
+"""
+function use_cholmod!(model::LatentGaussianModel)
+    model.structure.compat[] = false
+    return model
+end
+
+# GMRFLib_preopt_Qfunc: on each entry of the pattern, the likelihood's term of
+# AᵀDA (a dot product of its terms with the curvatures c) plus the prior's.
+function compat_precision(pre::CompatPreopt, prior_values::AbstractVector{Float64}, c::AbstractVector{Float64})
+    values = zeros(nnz(pre.pattern))
+    for q in eachindex(values)
+        e = pre.like[q]
+        v = e === nothing ? 0.0 : idxval_dot(e, c)
+        p = pre.latent[q]
+        p > 0 && (v += prior_values[p])
+        values[q] = v
+    end
+    return SparseMatrixCSC(size(pre.pattern)..., pre.pattern.colptr, pre.pattern.rowval, values)
+end
+
+# The values of a compat precision on the structure's (full) pattern.
+function compat_full_values(pre::CompatPreopt, Q::SparseMatrixCSC{Float64, Int}, npattern::Integer)
+    values = zeros(npattern)
+    for (q, (a, b)) in enumerate(pre.to_full)
+        values[a] = values[b] = nonzeros(Q)[q]
+    end
+    return values
+end
+
+compat_predictor(pre::CompatPreopt, x::AbstractVector{Float64}) = [idxval_dot(e, x) for e in pre.rows]
+
+# The rows of the predictor that the likelihood sees (GMRFLib_preopt_predictor):
+# APredictor with a control.predictor matrix, else all.
+likelihood_rows(pre::CompatPreopt) = pre.mpred > 0 ? pre.mpred : length(pre.rows)
+compat_likelihood_predictor(pre::CompatPreopt, x::AbstractVector{Float64}) =
+    [idxval_dot(pre.rows[r], x) for r in 1:likelihood_rows(pre)]
+
+# GMRFLib_preopt_bnew, then b added (GMRFLib_daddto).
+function compat_linear_term(pre::CompatPreopt, bb::AbstractVector{Float64}, b::AbstractVector)
+    total = [idxval_dot(e, bb) for e in pre.cols]
+    for i in eachindex(total)
+        total[i] += b[i]
+    end
+    return total
+end
+
+# The root mean square of the Newton step, its squares summed as R-INLA's
+# compiled loop does (four fused partial sums, as in gmrflib_sparse_ddot).
+function gmrflib_step_rms(xnew::AbstractVector{Float64}, x::AbstractVector{Float64})
+    n = length(x)
+    d = xnew .- x
+    return sqrt(gmrflib_sparse_ddot(d, 1, n, d, collect(1:n)) / n)
+end
+
+"""
+    compat_newton_mode(setting, pre, x0, step_factor, max_iterations, damping)
+
+[`newton_mode`](@ref) as GMRFLib_init_GMRF_approximation_store computes it,
+on the model's [`CompatPreopt`](@ref): the linear predictor, the
+likelihood's expansion, the precision and linear term, the factorisation
+and the constrained mean of each iteration in R-INLA's order, and
+`log π̃(θ | y)` from the last iteration's Gaussian approximation.
+"""
+function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::AbstractVector, step_factor::Real,
+                            max_iterations::Integer, damping)
+    model = setting.model
+    s = model.structure
+    N = nlatent(model)
+    npred = likelihood_rows(pre)
+    x = Vector{Float64}(x0)
+    err_previous = Inf
+    diagonal = zeros(N)
+    for iteration in 1:max_iterations
+        η = compat_likelihood_predictor(pre, x)
+        a, b, c = zeros(npred), zeros(npred), zeros(npred)
+        for (k, block) in enumerate(model.observations)
+            r = block.rows
+            ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
+                                          scale = observation_scales(model, setting.full, k))
+            a[r] .= ak
+            b[r] .= bk
+            c[r] .= ck
+        end
+        Q = compat_precision(pre, setting.prior_values, c)
+        diagonal = [Q[i, i] for i in 1:N]
+        Qexpansion = Q
+        # GMRFLib_Qfunc_wrapper adds control.inla's diagonal (or the trust
+        # region's damping, which replaces it) to Qfunc's diagonal.
+        adds = added_diagonal(setting, damping, N)
+        if adds !== nothing
+            Q = copy(Q)
+            for i in 1:N
+                Q[i, i] += adds[i]
+            end
+        end
+        problem = try
+            gmrflib_problem(pre.symbolic, Q, compat_linear_term(pre, b, setting.bp), pre.constraint;
+                            diagonal = setting.δ)
+        catch e
+            e isa PosDefException || rethrow()
+            return nothing, diagonal
+        end
+        x̂ = problem.mean_constr
+        err = gmrflib_step_rms(x̂, x)
+        isfinite(err) || return nothing, diagonal
+        converged = setting.gaussian_data || err < setting.tolerance
+        !converged && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
+        step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
+        newton_update!(x, step, x̂, setting.numerics)
+        if converged
+            setting.gaussian_data && (a = compat_gaussian_data_constants(setting, pre, x))
+            lp = ((gmrflib_dsum(a) - gmrflib_logdensity_at_zero(problem, sparse(Q'))) +
+                  compat_mean_constant(model, setting.full)) + log_extra(model, setting.θ, setting.numerics)
+            Qfull = with_values(s, compat_full_values(pre, Q, nnz(s.pattern)))
+            g = try
+                ConditionedGaussian(Qfull, SparseCholesky(Qfull, true), compat_linear_term(pre, b, setting.bp),
+                                    model.constraints; δ = setting.δ)
+            catch e
+                e isa PosDefException || rethrow()
+                nothing                          # TAUCS's factor only (laplace_gaussian)
+            end
+            return LaplaceResult(setting.θ, copy(x̂), g, setting.Qp, lp, iteration,
+                                 GMRFLibApproximation(problem, Qexpansion, setting.diagonal)), diagonal
+        end
+        err_previous = err
+    end
+    return nothing, diagonal
+end
+
+# gaussian_data_constants on the compat predictor of the new point.
+function compat_gaussian_data_constants(setting, pre::CompatPreopt, x)
+    model = setting.model
+    η = compat_likelihood_predictor(pre, x)
+    a = zeros(likelihood_rows(pre))
+    for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
+        aux = observation_aux(block.aux, i)
+        o = model.offset[row]
+        scales = observation_scales(model, setting.full, k)
+        f(t) = scales === nothing ? loglik(block.likelihood, block.y[i], o + t, setting.full[k], aux, setting.numerics) :
+               lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], t, setting.full[k], aux, setting.numerics)
+        f0, df, ddf = inla_three_point_derivatives(f, η[row])
+        a[row] = first(inla_taylor_coefficients(f0, df, ddf, η[row], block.weights[i]))
+    end
+    return a
+end
+
+# The diagonal entry of node i in the pre-opt pattern.
+compat_diagonal_terms(pre::CompatPreopt, i::Integer) =
+    pre.like[pattern_position(pre.pattern, i, i)]
+
+"""
+    compat_initial_latent(model, pre, θ, numerics)
+
+[`initial_latent`](@ref) as inla.c computes it on the pre-opt
+representation: the pseudo-observations, the scales `1/(1 + Σᵣ A[r, i]²)`
+(the terms `A[r, i] A[r, i]` of `AᵀA` by GMRFLib_dsum, or with a
+`control.predictor` matrix the squares of `pAA`'s column by GMRFLib_dssqr),
+and the gradient steps with the likelihood's rows of the predictor, `Aᵀe`
+and the dot products of GMRFLib and ArmPL.
+"""
+function compat_initial_latent(model::LatentGaussianModel, pre::CompatPreopt, θ::AbstractVector, numerics::Numerics)
+    full = component_theta(model, θ)
+    npred = likelihood_rows(pre)
+    target = zeros(npred)
+    for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
+        iszero(block.weights[i]) && continue
+        aux = observation_aux(block.aux, i)
+        o = model.offset[row]
+        scales = observation_scales(model, full, k)
+        ℓx(x) = scales === nothing ? loglik(block.likelihood, block.y[i], o + x, full[k], aux, numerics) :
+                lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], x, full[k], aux, numerics)
+        target[row] = pseudo_observation(ℓx, o)
+    end
+    n = nlatent(model)
+    squares(i) = pre.mpred > 0 ? gmrflib_dssqr(pre.cols[i].val) : gmrflib_dsum(compat_diagonal_terms(pre, i).val)
+    scale = [1.0 / (1.0 + max(0.0, squares(i))) for i in 1:n]
+    x = zeros(n)
+    bb = zeros(n)
+    norm_initial = 0.0
+    for iteration in 0:5
+        η = compat_likelihood_predictor(pre, x)
+        e = target .- η
+        norm = sqrt(gmrflib_dssqr(e) / npred)
+        for i in 1:n
+            isempty(pre.cols[i].idx) || (bb[i] = idxval_dot(pre.cols[i], e))
+        end
+        d = bb .* scale
+        Ad = compat_likelihood_predictor(pre, d)
+        sum1 = gmrflib_ddot(Ad, e)
+        sum2 = gmrflib_dssqr(Ad)
+        γ = max(0.0, min(2.0, sum1 / (Float64(eps(Float32)) + sum2)))
+        iteration == 0 && (norm_initial = norm)
+        x .= fma.(γ, d, x)
+        iteration > 0 && (norm_initial - norm) / norm_initial < 0.05 && break
+        norm_initial = norm
+    end
+    return x
+end

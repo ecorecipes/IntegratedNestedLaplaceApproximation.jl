@@ -1,0 +1,129 @@
+---
+title: "Generalised linear mixed models: germinating seeds"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+---
+
+Crowder's seeds data record the number of seeds `r` that germinated out of
+`n` on each of 21 plates, in a 2 × 2 factorial design: seed type `x1` and
+root extract `x2`. The plates vary more than the binomial allows, so the
+model has an independent random effect per plate:
+
+$$
+r_i \sim \text{Binomial}(n_i, p_i), \qquad
+\text{logit}(p_i) = \beta_0 + \beta_1 x_{1i} + \beta_2 x_{2i} + \beta_{12} x_{1i} x_{2i} + u_i, \qquad
+u_i \sim N(0, \tau^{-1}).
+$$
+
+The [R companion](R/01_glmm.qmd) fits the same models with R-INLA.
+
+```{julia}
+#| label: setup
+using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, CairoMakie
+include("../parity.jl")
+seeds = CSV.read("seeds.csv", DataFrame)
+first(seeds, 6)
+```
+
+## The default prior
+
+`@inlaformula` quotes an R-INLA formula: fixed effects as in StatsModels.jl
+(`x1 * x2` expands to both main effects and their interaction) and random
+effects as `f(column, model)`. `inla` fits it to the data, with R-INLA's
+other arguments as keywords (column names as symbols, `Ntrials = :n`). As in
+R-INLA, the precision $\tau$ has a log-gamma(1, 5e-5) prior by default.
+
+```{julia}
+#| label: fit-default
+formula = @inlaformula(r ~ x1 * x2 + f(plate, IID()))
+fit = inla(formula, seeds; family = Binomial(), Ntrials = :n, cmin = 0, dic = true, waic = true)
+```
+
+```{julia}
+fit.summary_hyperpar
+```
+
+## A penalised-complexity prior
+
+A PC prior puts the probability that the random-effect standard deviation
+exceeds 1 at 0.01:
+
+```{julia}
+#| label: fit-pc
+formula_pc = @inlaformula(r ~ x1 * x2 + f(plate, IID(; precision = PCPrecision(1, 0.01))))
+fit_pc = inla(formula_pc, seeds; family = Binomial(), Ntrials = :n, cmin = 0, dic = true, waic = true)
+fit_pc.summary_hyperpar
+```
+
+The posterior of the random-effect standard deviation $\sigma = \tau^{-1/2}$
+under each prior:
+
+```{julia}
+#| label: fig-sigma
+#| fig-cap: "Posterior of the plate standard deviation."
+sigma(f) = transform_marginal(τ -> 1 / sqrt(τ), f.marginals_hyperpar["Precision for plate"])
+s = range(0.001, 1; length = 300)
+figure = Figure(size = (600, 350))
+axis = Axis(figure[1, 1]; xlabel = "σ", ylabel = "density")
+lines!(axis, s, pdf.(sigma(fit_pc), s); label = "PC prior")
+lines!(axis, s, pdf.(sigma(fit), s); linestyle = :dash, label = "default prior")
+axislegend(axis)
+figure
+```
+
+## Comparison with R-INLA
+
+`numerics = INLACompat()` reproduces R-INLA's own approximations, with
+R-INLA's GPL-licensed numerics from the companion package INLACompatGPL
+(loaded above); the fits above used exact numerics, the default.
+
+```{julia}
+#| label: fit-compat
+options = (family = Binomial(), Ntrials = :n, cmin = 0, dic = true, waic = true, numerics = INLACompat())
+fit_compat = inla(formula, seeds; options...)
+fit_pc_compat = inla(formula_pc, seeds; options...)
+r = r_results()                       # R-INLA, fmesher and inlabru with the fixes
+r_official = r_results("official")     # the official builds
+side_by_side(fit_compat.summary_fixed, r.default.summary_fixed)
+```
+
+Under `INLACompat()` the fits are R-INLA's bit for bit: every summary,
+both log marginal likelihoods, DIC and WAIC. That holds for R-INLA with
+the fixes of the bugs that this package fixes, the reference (see the
+[vignettes' README](../README.md)). The official R-INLA differs from it in
+its last digits, by up to 8e-7 posterior standard deviations: its
+skewness correction of the hyperparameters' standard deviations starts one
+of its two evaluations of $\log\tilde\pi(\theta \mid y)$ from the latent
+field that the other left ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)), and its VB correction of the mean takes
+its steps in the units of the nodes' variances ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)), which here changes
+the summaries by about 1e-8. The modes of transformed marginals (those of
+the hyperparameters and fitted values: hrue/r-inla#130, item 15) differ
+too, and the tables leave them out. Exact numerics differ where R-INLA approximates: most
+visibly in the log marginal likelihood, whose "integration" estimate in
+R-INLA carries an offset from its integration design, and in the summaries
+of weakly identified hyperparameters and of the effects that depend on
+them.
+
+The largest differences from R-INLA, in units of R-INLA's posterior
+standard deviation (absolute differences for the marginal likelihood, DIC
+and WAIC; 0 is bit for bit): `INLACompat()` against R-INLA with the fixes
+and against the official R-INLA, and exact numerics against R-INLA with
+the fixes. With the default prior:
+
+```{julia}
+parity(r.default, r_official.default; INLACompat = fit_compat, Exact = fit)
+```
+
+and with the PC prior:
+
+```{julia}
+parity(r.pc, r_official.pc; INLACompat = fit_pc_compat, Exact = fit_pc)
+```

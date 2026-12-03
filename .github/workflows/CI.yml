@@ -1,0 +1,86 @@
+# The test suite on GitHub-hosted runners: without INLACompatGPL
+# on macOS, Linux and Windows, and with it, R-INLA's parity, on macOS arm64;
+# and the check that the code and docs cite only public sources.
+# Written for the published repository, whose Project.toml has no [sources]:
+# the companion comes from EcorecipesRegistry (README.md here).
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  actions: write    # julia-actions/cache deletes its old caches
+  contents: read
+jobs:
+  public-refs:
+    name: Public sources only
+    # dev/check_public_refs.jl: no file may refer to the development
+    # repository's private notes, their decision records or draft bug
+    # reports, nor to paths on a developer's machine (plain Julia, no
+    # packages; docs/src/design.md, "Testing").
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - name: No references to private material
+        run: julia --color=yes --startup-file=no dev/check_public_refs.jl
+  standalone:
+    name: Without INLACompatGPL (MIT only), ${{ matrix.os }}
+    # An environment without the companion (ci/test_standalone.jl,
+    # INLA_TEST_GPL=false), so these jobs need neither it nor its JLL.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    # Linux and Windows have not run the suite yet. INLACompat's checks that
+    # need no companion call the platform's C maths library where R-INLA's
+    # stack does (glibc's libm on Linux, openlibm on Windows) and compare with
+    # goldens made on macOS arm64, so some may differ in the last bits there.
+    # Their failures do not fail the workflow until they pass (README.md here).
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26          # arm64, the goldens' platform
+            experimental: false
+          - os: ubuntu-latest
+            experimental: true
+          - os: windows-latest
+            experimental: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: The suite without the companion
+        run: julia --color=yes --startup-file=no ci/test_standalone.jl
+  companion:
+    name: With INLACompatGPL (R-INLA parity), macos-26
+    # The parity suite: bit for bit with the goldens of R-INLA's official
+    # macOS arm64 binary. If Apple's libm on the runner image differs from the
+    # reference machine's in a function the goldens use, a self-hosted runner
+    # on that machine is the fallback.
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Registries (General, EcorecipesRegistry)
+        run: julia --color=yes -e 'using Pkg; Pkg.Registry.add("General"); Pkg.Registry.add(url = "https://github.com/ecorecipes/EcorecipesRegistry.git")'
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: false   # instrumentation would double the suite's time

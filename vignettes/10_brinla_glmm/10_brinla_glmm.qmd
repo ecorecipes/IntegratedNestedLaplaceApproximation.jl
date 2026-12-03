@@ -1,0 +1,310 @@
+---
+title: "Mixed models: reeds, reading scores, water fleas and wheezing"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+---
+
+The examples follow the mixed-model chapters of Faraway, Wang and Yue
+(2018), *Bayesian Regression Modeling with INLA*, and their script
+[`glmm.R`](https://julianfaraway.github.io/brinla/scripts/glmm.R): a
+Gaussian model with one random effect, a longitudinal model with random
+intercepts and slopes used for prediction, a Poisson model with a random
+effect per subject, and a binary model with an AR(1) process per subject.
+The [R companion](R/10_brinla_glmm.qmd) fits the same models with R-INLA.
+The reeds, reading and Ohio data come from the book's R package, brinla,
+whose licence does not allow them to be redistributed here: the
+companion's `data.R` downloads them and writes the CSV files read below
+(see the [README](README.md)), so render the companion first.
+
+```{julia}
+#| label: setup
+using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, CairoMakie, Statistics
+include("../parity.jl")
+reeds = CSV.read("reeds.csv", DataFrame)
+reading = CSV.read("reading.csv", DataFrame)
+nitrofen = CSV.read("nitrofen.csv", DataFrame)
+ohio = CSV.read("ohio.csv", DataFrame)
+nothing
+```
+
+## A single random effect: nitrogen in reeds
+
+Five reeds were sampled at each of three sites and their nitrogen content
+(%) measured. The sites are a random sample of possible sites, so the
+model has a random effect per site:
+
+$$
+y_{ij} = \mu + u_i + \epsilon_{ij}, \qquad u_i \sim N(0, \sigma_u^2), \qquad
+\epsilon_{ij} \sim N(0, \sigma^2).
+$$
+
+With only three sites $\sigma_u$ is poorly determined, and its prior
+matters. A penalised-complexity (PC) prior for the precision $\tau_u =
+\sigma_u^{-2}$ shrinks towards no site effect and puts $P(\sigma_u > U) =
+0.01$; as in the book, $U$ is three times the standard deviation of the
+data. The sites are strings, so `f(site, IID())` has one value per site.
+
+```{julia}
+#| label: fit-reeds
+U = 3 * std(reeds.nitrogen)
+formula_reeds = @inlaformula(nitrogen ~ 1 + f(site, IID(; precision = PCPrecision(U, 0.01))))
+fit_reeds = inla(formula_reeds, reeds; cmin = 0, dic = true, waic = true)
+```
+
+The posteriors of the standard deviations, from those of the precisions:
+
+```{julia}
+#| label: reeds-sd
+sd_marginal(m) = transform_marginal(τ -> 1 / sqrt(τ), m)
+sigmas = (error = sd_marginal(fit_reeds.marginals_hyperpar["Precision for the Gaussian observations"]),
+          site = sd_marginal(fit_reeds.marginals_hyperpar["Precision for site"]))
+insertcols!(DataFrame(summarise.([sigmas.error, sigmas.site])), 1, :standard_deviation => ["error", "site"])
+```
+
+```{julia}
+#| label: fig-reeds
+#| fig-cap: "Posteriors of the error and site standard deviations of the reeds model."
+s = range(0.01, 1.5; length = 300)
+figure = Figure(size = (600, 350))
+axis = Axis(figure[1, 1]; xlabel = "nitrogen (%)", ylabel = "density")
+lines!(axis, s, pdf.(sigmas.error, s); label = "error")
+lines!(axis, s, pdf.(sigmas.site, s); linestyle = :dash, label = "site")
+axislegend(axis)
+figure
+```
+
+## Longitudinal data: predicting a child's reading score
+
+The reading scores `piat` (Peabody Individual Achievement Test) of 89
+children were recorded at ages 6.5, 8.5 and 10.5 (`agegrp`). The scores of
+each child follow their own straight line in age, centred at 8.5
+(`cagegrp`), so each child has a random intercept and a random slope,
+which may be correlated:
+
+$$
+\text{piat}_{ij} = \beta_0 + \beta_1 c_{ij} + a_i + b_i c_{ij} + \epsilon_{ij}, \qquad
+(a_i, b_i) \sim N_2(0, \Sigma).
+$$
+
+As in R-INLA, the correlated pairs are an `IID2D` effect of length $2n$,
+the first $n$ values being the $a_i$ and the last $n$ the $b_i$; the
+slopes enter the predictor through a `Copy` of the second half, weighted
+by $c_{ij}$. The prior of $\Sigma^{-1}$ is R-INLA's default Wishart prior.
+A new child (90) scored 18 and 25 at ages 6.5 and 8.5; its score at 10.5
+is missing, so the fitted value of that row is a prediction that uses the
+child's own scores.
+
+```{julia}
+#| label: fit-reading
+new_child = DataFrame(id = [90, 90, 90], agegrp = [6.5, 8.5, 10.5], piat = [18, 25, missing],
+                      cagegrp = [-2.0, 0.0, 2.0])
+reading = vcat(reading, new_child)
+nid = maximum(reading.id)
+reading.numid = reading.id
+reading.slopeid = reading.id .+ nid
+formula_reading = @inlaformula(piat ~ cagegrp + f(numid, IID2D(2nid)) + f(slopeid, Copy(:numid); weights = cagegrp))
+fit_reading = inla(formula_reading, reading; cmin = 0, dic = true, waic = true)
+fit_reading.summary_fixed
+```
+
+```{julia}
+fit_reading.summary_hyperpar
+```
+
+The fitted values of the new child's rows, the posteriors of its mean
+score at each age:
+
+```{julia}
+#| label: reading-prediction
+prediction = fit_reading.summary_fitted_values[reading.id .== 90, :]
+```
+
+```{julia}
+#| label: fig-reading
+#| fig-cap: "Reading scores of the 89 children (grey), and the new child's scores (points) with the posterior mean and 95% interval of its line."
+ages = [6.5, 8.5, 10.5]
+figure = Figure(size = (600, 400))
+axis = Axis(figure[1, 1]; xlabel = "age", ylabel = "PIAT score")
+for child in groupby(reading[reading.id .<= 89, :], :id)
+    lines!(axis, child.agegrp, child.piat; color = (:grey, 0.5))
+end
+lines!(axis, ages, prediction.mean; color = :black, linewidth = 2)
+lines!(axis, ages, prediction[!, "0.025quant"]; color = :black, linestyle = :dash)
+lines!(axis, ages, prediction[!, "0.975quant"]; color = :black, linestyle = :dash)
+scatter!(axis, [6.5, 8.5], [18, 25]; color = :black)
+figure
+```
+
+## A Poisson GLMM: water fleas and nitrofen
+
+Fifty water fleas (*Ceriodaphnia dubia*) were kept, ten each, at five
+concentrations `conc` of the herbicide nitrofen, and their live offspring
+`live` counted in each of three broods. The counts are Poisson, with a log
+rate that depends on the scaled concentration `sconc` (`conc`/300), the
+brood and their interaction, and a random effect per flea:
+
+$$
+\text{live}_{ij} \sim \text{Poisson}(\lambda_{ij}), \qquad
+\log\lambda_{ij} = \beta_j + \gamma_j\,\text{sconc}_i + u_i, \qquad u_i \sim N(0, \sigma_u^2),
+$$
+
+for flea $i$ and brood $j$, with R-INLA's default priors. The broods are
+numbered, so they are made strings to be a factor, as R's `factor(brood)`.
+
+```{julia}
+#| label: fit-nitrofen
+nitrofen.brood = string.(nitrofen.brood)
+formula_nitrofen = @inlaformula(live ~ sconc * brood + f(id, IID()))
+fit_nitrofen = inla(formula_nitrofen, nitrofen; family = Poisson(), cmin = 0, dic = true, waic = true, cpo = true)
+fit_nitrofen.summary_fixed
+```
+
+```{julia}
+fit_nitrofen.summary_hyperpar
+```
+
+The rate falls with the concentration in the second and third broods but
+not in the first. The conditional predictive ordinates (CPO) flag the
+observations that the model predicts worst from the others:
+
+```{julia}
+#| label: fig-nitrofen
+#| fig-cap: "Log CPO of the observations of the nitrofen model."
+figure = Figure(size = (600, 350))
+axis = Axis(figure[1, 1]; xlabel = "observation", ylabel = "log CPO")
+scatter!(axis, log.(fit_nitrofen.cpo.cpo))
+figure
+```
+
+```{julia}
+nitrofen[argmin(fit_nitrofen.cpo.cpo), :]
+```
+
+## A binary GLMM with AR(1) effects: wheezing children
+
+The Ohio data record whether each of 537 children wheezed (`resp`) at ages
+7, 8, 9 and 10 (`age` -2 to 1), and whether their mother smoked in the
+first year of the study (`smoke`). The log odds of wheezing depend on age
+(as a factor) and smoking, plus a stationary AR(1) process over each
+child's four visits (`obst`). `replicate = repl` gives each child an
+independent copy of the process, with shared hyperparameters. As strings,
+the ages are sorted as text, so they are written with two digits ("07" to
+"10") to keep R's order of levels, with age 7 as the reference.
+
+```{julia}
+#| label: fit-ohio
+ohio.agef = lpad.(string.(ohio.age .+ 9), 2, "0")
+formula_ohio = @inlaformula(resp ~ agef + smoke + f(obst, AR1(); replicate = repl))
+fit_ohio = inla(formula_ohio, ohio; family = Binomial(), cmin = 0, dic = true, waic = true)
+fit_ohio.summary_fixed
+```
+
+```{julia}
+fit_ohio.summary_hyperpar
+```
+
+The correlation between a child's successive visits is close to 1, so the
+AR(1) processes behave almost like random intercepts.
+
+## Comparison with R-INLA
+
+`numerics = INLACompat()` reproduces R-INLA's own approximations, with
+R-INLA's GPL-licensed numerics from the companion package INLACompatGPL
+(loaded above); the fits above used exact numerics, the default.
+
+```{julia}
+#| label: fit-compat
+compat = (cmin = 0, numerics = INLACompat())
+fit_reeds_compat = inla(formula_reeds, reeds; compat..., dic = true, waic = true)
+fit_reading_compat = inla(formula_reading, reading; compat..., dic = true, waic = true)
+fit_nitrofen_compat = inla(formula_nitrofen, nitrofen; family = Poisson(), compat..., dic = true, waic = true,
+                           cpo = true)
+fit_ohio_compat = inla(formula_ohio, ohio; family = Binomial(), compat..., dic = true, waic = true)
+r = r_results()                       # R-INLA, fmesher and inlabru with the fixes
+r_official = r_results("official")     # the official builds
+side_by_side(fit_nitrofen_compat.summary_fixed, r.nitrofen.summary_fixed)
+```
+
+Under `INLACompat()` the four fits are R-INLA's bit for bit: every
+summary, both log marginal likelihoods, DIC, WAIC and the CPO and PIT
+values. That holds for R-INLA with the fixes of the bugs that this package
+fixes, the reference (see the [vignettes' README](../README.md)), and for
+the flat posteriors of the reading and Ohio models too (below), where
+R-INLA's results depend on the last bits of its arithmetic. The official
+R-INLA differs from it by up to 9.6e-4 posterior standard deviations and
+2.3e-3 in DIC (the reading model), through the fix of its skewness
+correction of the hyperparameters' standard deviations, which starts one of
+its two evaluations of $\log\tilde\pi(\theta \mid y)$ from the latent field
+that the other left ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)), and for the water fleas, by up to 2e-7,
+through that of its VB correction of the mean ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)). The modes of
+transformed marginals (hrue/r-inla#130, item 15) differ too, and the tables
+leave them out. Exact numerics differ where R-INLA approximates (the mode, at
+which R-INLA's optimiser stops within its tolerance, the log posterior,
+the tabulation of the marginals and the "integration" estimate of the log
+marginal likelihood, which carries an offset from R-INLA's design). The
+largest differences from R-INLA, in units of R-INLA's posterior standard
+deviation (absolute differences for the marginal likelihood, DIC, WAIC
+and PIT, relative ones for CPO; 0 is bit for bit): `INLACompat()` against
+R-INLA with the fixes and against the official R-INLA, and exact numerics
+against R-INLA with the fixes. Reeds:
+
+```{julia}
+parity(r.reeds, r_official.reeds; INLACompat = fit_reeds_compat, Exact = fit_reeds)
+```
+
+With three sites the posterior of their precision is wide and skewed (its
+95% interval spans a factor of 30), and the posterior standard deviations
+of the intercept and of the site effects, mixtures over that posterior,
+are where exact numerics differ most, by about 2%.
+
+Reading scores:
+
+```{julia}
+parity(r.reading, r_official.reading; INLACompat = fit_reading_compat, Exact = fit_reading)
+```
+
+Exact numerics differ most in the left tail of the correlation $\rho$
+between the children's intercepts and slopes, which is close to 1, and in
+the predictions and the DIC, which depend on it (R-INLA's summaries and
+those of exact numerics):
+
+```{julia}
+side_by_side(fit_reading.summary_hyperpar, r.reading.summary_hyperpar)
+```
+
+As in the Gaussian models of the regression vignette, R-INLA's
+$\log\tilde\pi(\theta \mid y)$ carries rounding noise of a few $10^{-4}$
+here (from finite differences of the likelihood at scores of up to 64), and
+the posterior of $\theta$ is flat along $\rho$, so R-INLA's results depend
+on the last bits of its arithmetic: refitting with the rows of the data in
+a random order moves its 0.025 quantile of $\rho$ by 0.2 to 0.6 posterior
+standard deviations, and its DIC by up to about 0.2. `INLACompat()`
+computes as R-INLA does and reproduces its fit bit for bit.
+
+Water fleas:
+
+```{julia}
+parity(r.nitrofen, r_official.nitrofen; INLACompat = fit_nitrofen_compat, Exact = fit_nitrofen)
+```
+
+Wheezing (R's AR(1) values and fitted values are not in its results):
+
+```{julia}
+parity(r.ohio, r_official.ohio; INLACompat = fit_ohio_compat, Exact = fit_ohio)
+```
+
+The autocorrelation is again close to 1, and exact numerics differ most
+in the 0.025 quantile of $\rho$. With 2148 binary observations R-INLA's
+$\log\tilde\pi(\theta \mid y)$ has rounding noise of about $10^{-6}$,
+which its finite-difference Hessian amplifies: R-INLA's own results move
+by up to about $3\times 10^{-2}$ standard deviations in the hyperparameters,
+and its DIC (about 1415) by up to about 0.02, when the rows of the data are
+reordered, while `INLACompat()` reproduces them bit for bit.

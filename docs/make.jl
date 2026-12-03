@@ -1,0 +1,58 @@
+using Documenter
+using IntegratedNestedLaplaceApproximation
+
+# The published repository; its CI deploys the pages to gh-pages.
+const REPO = "github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl"
+
+makedocs(;
+    sitename = "IntegratedNestedLaplaceApproximation.jl",
+    modules = [IntegratedNestedLaplaceApproximation],
+    repo = Remotes.GitHub("ecorecipes", "IntegratedNestedLaplaceApproximation.jl"),
+    format = Documenter.HTML(; prettyurls = get(ENV, "CI", nothing) == "true", size_threshold = 1_000_000,
+                             size_threshold_warn = 300_000, search_size_threshold_warn = 2_000_000,
+                             canonical = "https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/",
+                             edit_link = "main", repolink = "https://$REPO"),
+    pages = [
+        "Home" => "index.md",
+        "Guide" => [
+            "Fitting models" => "guide/models.md",
+            "R-INLA models" => "guide/inla.md",
+            "Porting from R-INLA" => "guide/porting.md",
+            "Spatial models" => "guide/spatial.md",
+            "inlabru models" => "guide/bru.md",
+            "inlabru and fmesher coverage" => "guide/inlabru_coverage.md",
+            "Adding a likelihood" => "guide/likelihoods.md",
+            "Numerics and parity" => "guide/numerics.md",
+            "Family parity with R-INLA" => "guide/family_parity.md",
+            "R-INLA coverage" => "guide/rinla_coverage.md",
+        ],
+        "API reference" => [
+            "Front end" => "api/front_end.md",
+            "inlabru" => "api/inlabru.md",
+            "Latent models" => "api/latent_models.md",
+            "Extended latent models" => "api/extended_latent_models.md",
+            "Likelihoods" => "api/likelihoods_and_links.md",
+            "Links" => "api/links.md",
+            "More likelihood families" => "api/more_likelihood_families.md",
+            "Likelihood families" => "api/families.md",
+            "Hyperparameters and priors" => "api/hyperparameters_and_priors.md",
+            "Meshes and SPDE models" => "api/meshes_and_spde_models.md",
+            "3-D meshes" => "api/meshes_3d.md",
+            "Domains, grids and mesh tools" => "api/domains_grids_and_mesh_tools.md",
+            "Coordinate reference systems" => "api/coordinate_reference_systems.md",
+            "Model and inference" => "api/model_and_inference.md",
+            "Marginals and model criteria" => "api/marginals_and_model_criteria.md",
+            "Numerics and Gaussian Markov random fields" => "api/numerics_and_gaussian_markov_random_fields.md",
+            "Module" => "api/module.md",
+        ],
+        "Design notes" => "design.md",
+        "Upstream bugs and fixes" => "upstream_fixes.md",
+        "Licences" => "licences.md",
+    ],
+    checkdocs = :exports,
+)
+
+# GitHub Actions deploys the pages (.github/workflows/Documentation.yml);
+# local builds do not try.
+get(ENV, "GITHUB_ACTIONS", nothing) == "true" &&
+    deploydocs(; repo = "$REPO.git", devbranch = "main", push_preview = false)

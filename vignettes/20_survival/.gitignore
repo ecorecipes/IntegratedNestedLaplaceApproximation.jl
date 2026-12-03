@@ -1,0 +1,5 @@
+# brinla's and smcure's data (GPL), downloaded by data.R when the R companion
+# is rendered.
+*.rda
+larynx.csv
+bmt.csv

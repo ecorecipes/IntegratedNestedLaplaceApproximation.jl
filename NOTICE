@@ -1,0 +1,280 @@
+IntegratedNestedLaplaceApproximation.jl
+Copyright (c) 2026 Simon Frost and contributors
+
+The package is distributed under the MIT License (LICENSE), except the files
+listed in section 1, which are subject to the Mozilla Public License,
+version 2.0 (LICENSES/MPL-2.0.txt). It contains code ported from the
+projects below, used under their licences, whose notices follow:
+
+  1. fmesher (MPL-2.0)
+  2. R-INLA (MIT)
+  3. Arm Optimized Routines (MIT)
+  4. TAUCS (the TAUCS License)
+  5. LAPACK and the reference BLAS (modified BSD)
+  6. METIS and GKlib (Apache-2.0)
+  7. Public-domain sources
+
+The GPL-licensed code with which INLACompat() reproduces R-INLA bit for bit
+(the ports of GSL, of R and its Rmath, and of inlabru) is not part of this
+package. It is in the separate, optional package INLACompatGPL
+(GPL-3.0-or-later), whose NOTICE.md gives those projects' notices. This
+package never loads it: its extension INLAGPLExt connects the two when a
+user loads INLACompatGPL. The package's inlabru layer (src/bru, outside
+section 1) is the package's own code, written to inlabru's behaviour.
+
+The vignettes' datasets have their own sources and licences, given in
+vignettes/README.md and in each vignette's README.md.
+
+1. fmesher (MPL-2.0)
+====================
+
+The files below are derived from fmesher (https://github.com/inlabru-org/fmesher),
+version 0.8.0.9005, with the fixes of its fork
+(https://github.com/ecorecipes/fmesher), Copyright (c) Finn Lindgren, and
+ported to Julia by the IntegratedNestedLaplaceApproximation.jl contributors.
+Each is subject to the terms of the Mozilla Public License, v. 2.0, as its
+header says; the licence is in LICENSES/MPL-2.0.txt and at
+https://mozilla.org/MPL/2.0/. Their Source Code Form is this repository.
+With the package's other files, which are under the MIT License, they form a
+Larger Work (MPL-2.0, section 3.3).
+
+fmesher's notices: its C++ sources say "Copyright Finn Lindgren (2010-2024)",
+and its DESCRIPTION "Copyright: 2010-2026 Finn Lindgren, except
+src/predicates.cc by Jonathan Richard Shewchuk, 1996". Shewchuk placed his
+robust geometric predicates, from which fmesher's predicates.cc and so
+src/spde/fmesher/predicates.jl derive, in the public domain.
+src/spde/mesh_helpers.jl also ports R-INLA's inla.mesh.query and
+inla.mesh.assessment (MIT, section 2).
+
+  src/bru/integration.jl
+  src/bru/sphere_integration.jl
+  src/spde/barycentric.jl
+  src/spde/basis.jl
+  src/spde/basis_extras.jl
+  src/spde/bspline.jl
+  src/spde/crs.jl
+  src/spde/delaunay.jl
+  src/spde/evaluator.jl
+  src/spde/fem.jl
+  src/spde/fem_extras.jl
+  src/spde/fmesher/FmesherRCDT.jl
+  src/spde/fmesher/mesh.jl
+  src/spde/fmesher/meshc.jl
+  src/spde/fmesher/predicates.jl
+  src/spde/fmesher/rcdt.jl
+  src/spde/fmesher_locator.jl
+  src/spde/lattice.jl
+  src/spde/lattice_basis.jl
+  src/spde/manifold.jl
+  src/spde/matern.jl
+  src/spde/mesh_3d.jl
+  src/spde/mesh_domain.jl
+  src/spde/mesh_generation.jl
+  src/spde/mesh_helpers.jl
+  src/spde/mesh_intersection.jl
+  src/spde/mesh_utilities.jl
+  src/spde/meshes.jl
+  src/spde/nonconvex_hull.jl
+  src/spde/raw_basis.jl
+  src/spde/reproject.jl
+  src/spde/segment_polygons.jl
+  src/spde/segments.jl
+  src/spde/simplify.jl
+  src/spde/sphere.jl
+  src/spde/split_lines.jl
+  src/spde/tensor.jl
+  src/spde/wkt.jl
+  ext/INLAProjExt.jl
+
+2. R-INLA (MIT)
+===============
+
+Algorithms are ported from R-INLA (https://github.com/hrue/r-inla), and the
+tables in data/ are copied from its sources: fgn-table-3.txt, fgn-table-4.txt
+and fgn-prior-table.txt from inlaprog/src/fgn-tables-3.h, fgn-tables-4.h and
+fgn-prior-tables.h, and pc-dof-table.txt and pc-sn-table.txt from
+inlaprog/src/pc-priors.c. R-INLA is distributed under the following licence:
+
+Copyright 2025 Haavard Rue
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+“Software”), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+3. Arm Optimized Routines (MIT)
+===============================
+
+The exponential, logarithms, power and error function in src/numerics/amath.jl
+are ported from Arm Optimized Routines
+(https://github.com/ARM-software/optimized-routines; its math/ routines,
+whose files carry Arm Limited's copyright, e.g. "Copyright (c) 2018-2025, Arm
+Limited.", and "SPDX-License-Identifier: MIT OR Apache-2.0 WITH
+LLVM-exception"). It is used here under the MIT licence:
+
+Copyright (c) 1999-2022, Arm Limited.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+4. TAUCS (the TAUCS License)
+============================
+
+The sparse Cholesky factorisation in src/gmrf/taucs.jl is derived from TAUCS
+(version 2.2 as bundled with R-INLA's GMRFLib, gmrflib/taucs in
+https://github.com/hrue/r-inla). TAUCS is distributed under the GNU LGPL or,
+at the user's choice, under the following licence, under which it is used
+here:
+
+TAUCS Version 1.0, November 29, 2001. Copyright (c) 2001 by Sivan Toledo,
+Tel-Aviv Univesity, stoledo@tau.ac.il. All Rights Reserved.
+
+TAUCS License:
+
+Your use or distribution of TAUCS or any derivative code implies that you
+agree to this License OR to the GNU LGPL.
+
+THIS MATERIAL IS PROVIDED AS IS, WITH ABSOLUTELY NO WARRANTY EXPRESSED OR
+IMPLIED. ANY USE IS AT YOUR OWN RISK.
+
+Permission is hereby granted to use or copy this program, provided that the
+Copyright, this License, and the Availability of the original version is
+retained on all copies. User documentation of any code that uses this code
+or any derivative code must cite the Copyright, this License, the
+Availability note, and "Used by permission." If this code or any derivative
+code is accessible from within MATLAB, then typing "help taucs" must cite
+the Copyright, and "type taucs" must also cite this License and the
+Availability note. Permission to modify the code and to distribute modified
+code is granted, provided the Copyright, this License, and the Availability
+note are retained, and a notice that the code was modified is included. This
+software is provided to you free of charge.
+
+Availability: http://www.tau.ac.il/~stoledo/taucs/ (the version this code is
+derived from: gmrflib/taucs of https://github.com/hrue/r-inla).
+
+Used by permission. Modified: translated to Julia and reduced to the
+supernodal multifrontal LLᵀ factorisation, its symbolic analysis and the
+solves that GMRFLib uses, with GMRFLib's changes to them.
+
+5. LAPACK and the reference BLAS (modified BSD)
+===============================================
+
+src/numerics/reference_lapack.jl (dgesv as R's reference LAPACK computes it),
+the 2 x 2 LU factorisation and solve and the small matrix products in
+src/spde/barrier.jl, and the dense kernels in src/gmrf/armpl_kernels.jl
+follow the loops of LAPACK's and the reference BLAS's routines (LAPACK
+3.12.1, https://github.com/Reference-LAPACK/lapack). LAPACK and the
+reference BLAS are distributed under the following licence:
+
+Copyright (c) 1992-2025 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2025 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2025 The University of Colorado Denver.  All rights
+                        reserved.
+
+$COPYRIGHT$
+
+Additional copyrights may follow
+
+$HEADER$
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+6. METIS and GKlib (Apache-2.0)
+===============================
+
+The fill-reducing ordering in src/gmrf/metis/ is derived from METIS 5.2.1
+and its GKlib (https://github.com/KarypisLab/METIS,
+https://github.com/KarypisLab/GKlib), ported to Julia and reduced to the
+code paths of R-INLA's call; each file says what was changed. METIS and
+GKlib are distributed under the following licence, whose text is in
+LICENSES/Apache-2.0.txt:
+
+METIS: Copyright 1995-2013, Regents of the University of Minnesota
+GKlib: Copyright 1995-2018, Regents of the University of Minnesota
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+implied. See the License for the specific language governing
+permissions and limitations under the License.
+
+7. Public-domain sources
+========================
+
+No notice is required for these; they are listed for provenance.
+
+* Jonathan Richard Shewchuk's robust geometric predicates, as fmesher builds
+  them (src/spde/fmesher/predicates.jl, section 1).
+* Forsythe, Malcolm and Moler's subroutine SPLINE (netlib fmm/spline.f), in
+  src/numerics/fmm_splines.jl.

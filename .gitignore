@@ -1,0 +1,26 @@
+Manifest.toml
+Manifest-v*.toml
+/docs/build/
+# ci/test_standalone.jl's environment
+/ci/env-standalone/
+# The opt-in test groups' environments (test/optional/runtests.jl)
+/test/optional/env-*/
+/docs/Manifest*.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+.DS_Store
+# Rendered vignette outputs: GFM (.md) renders and their figure dirs are
+# checked in for browsing on GitHub; html/pdf renders are local-only.
+vignettes/**/*.html
+vignettes/**/*.pdf
+vignettes/**/*_files/libs/
+vignettes/**/*_files/figure-html/
+vignettes/**/*_files/figure-pdf/
+/test/reference/cloglike/
+# Shared libraries the R companion of vignette 21 compiles from its C code.
+vignettes/21_custom_likelihood/R/build/
+# R-INLA built from source (test/reference/build_inla): its compiler, build
+# trees and binaries live in BUILD_ROOT, outside the repository by default
+/test/reference/build_inla/build/
+/test/reference/build_inla/__pycache__/

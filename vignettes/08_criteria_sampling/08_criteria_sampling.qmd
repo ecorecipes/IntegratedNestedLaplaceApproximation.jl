@@ -1,0 +1,160 @@
+---
+title: "Model criteria and posterior sampling: epileptic seizures"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+---
+
+Thall and Vail's data record the numbers of epileptic seizures `y` of 59
+patients (`Ind`) in four two-week periods (`V4` is 1 for the fourth), with
+their treatment (`Trt`: progabide or placebo), baseline seizure count
+(`Base`) and age (`Age`). As in R-INLA's version of the BUGS example, the
+covariates are centred: `ClBase4` (the log of a quarter of the baseline
+count), `CTrt`, their product `CBT`, `ClAge` (log age) and `CV4`. The
+model has a random effect per patient and one per observation, for
+overdispersion:
+
+$$
+y_{jk} \sim \text{Poisson}(\mu_{jk}), \qquad
+\log \mu_{jk} = \beta_0 + \beta_1\,\text{ClBase4}_j + \beta_2\,\text{CTrt}_j + \beta_3\,\text{CBT}_j
++ \beta_4\,\text{ClAge}_j + \beta_5\,\text{CV4}_k + b_j + e_{jk}.
+$$
+
+The [R companion](R/08_criteria_sampling.qmd) fits the same models with
+R-INLA.
+
+```{julia}
+#| label: setup
+using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, CairoMakie, Random, Statistics
+include("../parity.jl")
+epil = CSV.read("epil.csv", DataFrame)
+effect = IID(; precision = PCPrecision(1, 0.01))
+formula = @inlaformula(y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, effect) + f(rand, effect))
+options = (family = Poisson(), cmin = 0, dic = true, waic = true, cpo = true)
+fit = inla(formula, epil; options...)
+fit.summary_fixed
+```
+
+## Model criteria
+
+Is the observation-level effect needed? The deviance information
+criterion (DIC), the widely applicable information criterion (WAIC) and
+the log score of the leave-one-out predictive densities (CPO) all favour
+it:
+
+```{julia}
+#| label: criteria
+formula_patient = @inlaformula(y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, effect))
+fit_patient = inla(formula_patient, epil; options...)
+criteria(f) = (DIC = f.dic.dic, WAIC = f.waic.waic, log_score = -sum(log, f.cpo.cpo))
+hcat(DataFrame(model = ["patient and observation effects", "patient effect only"]),
+     DataFrame([criteria(fit), criteria(fit_patient)]))
+```
+
+The probability integral transform (PIT) values of a calibrated model are
+roughly uniform:
+
+```{julia}
+#| label: fig-pit
+#| fig-cap: "PIT values of the model with both random effects."
+figure = Figure(size = (500, 350))
+hist(figure[1, 1], fit.cpo.pit; bins = 10, axis = (xlabel = "PIT", ylabel = "count"))
+figure
+```
+
+## Posterior sampling
+
+Joint samples from the approximate posterior (R-INLA's
+`inla.posterior.sample`) give any function of the parameters, here the
+rate ratio of the treatment, $\exp(\beta_2)$, and the probability that the
+treatment reduces the rate of seizures:
+
+```{julia}
+#| label: sampling
+samples = posterior_sample(Xoshiro(20261125), fit, 4000)
+β = vec(samples["CTrt"])
+rate_ratio = exp.(β)
+sampled = (rate_ratio_mean = mean(rate_ratio), rate_ratio_sd = std(rate_ratio),
+           rate_ratio_quantiles = quantile(rate_ratio, [0.025, 0.5, 0.975]), prob_reduction = mean(β .< 0))
+```
+
+## Comparison with R-INLA
+
+The same models under `INLACompat()`, which reproduces R-INLA's
+approximations with R-INLA's GPL-licensed numerics from the companion
+package INLACompatGPL (loaded above):
+
+```{julia}
+#| label: fit-compat
+compat = INLACompat()
+fit_compat = inla(formula, epil; options..., numerics = compat)
+fit_patient_compat = inla(formula_patient, epil; options..., numerics = compat)
+r = r_results()                       # R-INLA, fmesher and inlabru with the fixes
+r_official = r_results("official")     # the official builds
+side_by_side(fit_compat.summary_fixed, r.full.summary_fixed)
+```
+
+Under `INLACompat()` both fits are R-INLA's bit for bit: every summary,
+both log marginal likelihoods, DIC, WAIC and the CPO and PIT values. That
+holds for R-INLA with the fixes of the bugs that this package fixes, the
+reference (see the [vignettes' README](../README.md)). The official R-INLA
+differs from it in its last digits, by up to 1.8e-5 posterior standard
+deviations (the hyperparameters, with both random effects) and 2.5e-5 in
+the CPO values (relative): with both random effects through the fix of its
+skewness correction of the hyperparameters' standard deviations, which
+starts one of its two evaluations from the latent field that the other left
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)), and with the patient effect only through that of its VB
+correction of the mean, which takes its steps in the units of the nodes'
+variances ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)). The modes of transformed marginals (hrue/r-inla#130,
+item 15) differ too, and the tables leave them out. Exact numerics differ where R-INLA approximates: most visibly in the
+log marginal likelihood, whose "integration" estimate in R-INLA carries an
+offset from its integration design, and in the summaries of weakly
+identified hyperparameters.
+
+The largest differences from R-INLA, in units of R-INLA's posterior
+standard deviation (absolute differences for the marginal likelihood, DIC,
+WAIC and PIT values; CPO values relative to R-INLA's; 0 is bit for bit):
+`INLACompat()` against R-INLA with the fixes and against the official
+R-INLA, and exact numerics against R-INLA with the fixes. Both random
+effects:
+
+```{julia}
+parity(r.full, r_official.full; INLACompat = fit_compat, Exact = fit)
+```
+
+and the patient effect only:
+
+```{julia}
+parity(r.patient, r_official.patient; INLACompat = fit_patient_compat, Exact = fit_patient)
+```
+
+Posterior samples are Monte Carlo estimates, which differ between any two
+samplers, and between any two of R-INLA's runs: `inla.posterior.sample`'s
+draws change from run to run, with either build, although the companion
+gives it a seed (between two renders of the companion, its estimates of
+the rate ratio moved by up to 4e-3). So the samplers are compared within a Monte Carlo tolerance:
+their estimates should differ by less than three standard errors of the
+difference ($|z| < 3$), against the R companion's draws with the fixed
+builds (`z`, and the column `within_3_se`) and with the official ones
+(`z_official`):
+
+```{julia}
+#| label: sampling-parity
+function z_scores(s)
+    se_mean = sqrt(sampled.rate_ratio_sd^2 / length(β) + s.rate_ratio_sd^2 / s.n)
+    p = (sampled.prob_reduction + s.prob_reduction) / 2
+    se_prob = sqrt(p * (1 - p) * (1 / length(β) + 1 / s.n))
+    return [(sampled.rate_ratio_mean - s.rate_ratio_mean) / se_mean, (sampled.prob_reduction - s.prob_reduction) / se_prob]
+end
+s, s_official = r.sampled, r_official.sampled
+DataFrame(quantity = ["mean rate ratio", "P(treatment reduces seizures)"],
+          R = [s.rate_ratio_mean, s.prob_reduction], Julia = [sampled.rate_ratio_mean, sampled.prob_reduction],
+          z = z_scores(s), z_official = z_scores(s_official), within_3_se = abs.(z_scores(s)) .< 3)
+```

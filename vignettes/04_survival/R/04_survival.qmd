@@ -1,0 +1,87 @@
+---
+title: "Survival models with R-INLA: recurrent kidney infections"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: knitr
+---
+
+This is the R companion of the [Julia vignette](../04_survival.qmd), which
+fits the same models with IntegratedNestedLaplaceApproximation.jl and
+compares the results.
+
+McGilchrist and Aisbett's data record the times (in days) to the first and
+second recurrence of kidney infection in 38 patients on portable dialysis
+(`ID`). `event` is 1 for a recurrence and 0 when the time is censored.
+The covariates are `age`, `sex` (1 for female) and indicators `dis1`,
+`dis2` and `dis3` of three of the four types of kidney disease. A frailty,
+an independent random effect per patient, is shared by each patient's two
+times.
+
+```{r}
+#| label: setup
+#| message: false
+source("../../common.R")
+kidney <- read.csv("../kidney.csv")
+head(kidney)
+```
+
+## A Weibull model
+
+The hazard is Weibull, $h(t) = \alpha t^{\alpha - 1} \exp(\eta)$, with
+linear predictor
+
+$$
+\eta_{ij} = \beta_0 + \beta_1\,\text{age}_{ij} + \beta_2\,\text{sex}_i
++ \beta_3\,\text{dis1}_i + \beta_4\,\text{dis2}_i + \beta_5\,\text{dis3}_i + u_i,
+\qquad u_i \sim N(0, \tau^{-1}),
+$$
+
+and a PC prior for the frailty precision putting the probability that its
+standard deviation exceeds 1 at 0.01.
+
+```{r}
+#| label: fit-weibull
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula <- inla.surv(time, event) ~ age + sex + dis1 + dis2 + dis3 + f(ID, model = "iid", hyper = pc)
+fit_weibull <- inla(formula, family = "weibullsurv", data = kidney,
+                    control.compute = list(dic = TRUE, waic = TRUE), control.inla = list(cmin = 0))
+summary(fit_weibull)
+```
+
+## A Cox proportional hazards model
+
+The baseline hazard is piecewise constant on 15 intervals, and its
+logarithm is a first-order random walk; R-INLA fits the model as a Poisson
+regression on data expanded to one row per patient and interval at risk.
+
+```{r}
+#| label: fit-cox
+fit_cox <- inla(formula, family = "coxph", data = kidney,
+                control.hazard = list(model = "rw1", n.intervals = 15),
+                control.compute = list(dic = TRUE, waic = TRUE), control.inla = list(cmin = 0))
+fit_cox$summary.fixed
+fit_cox$summary.hyperpar
+```
+
+```{r}
+#| label: fig-hazard
+#| fig-cap: "Baseline hazard of the Cox model: posterior mean of the log hazard and its 95% interval, per interval."
+h <- fit_cox$summary.random$baseline.hazard
+plot(h$ID, h$mean, type = "s", ylim = range(h$`0.025quant`, h$`0.975quant`), xlab = "days",
+     ylab = "log baseline hazard")
+lines(h$ID, h$`0.025quant`, type = "s", lty = 3)
+lines(h$ID, h$`0.975quant`, type = "s", lty = 3)
+```
+
+```{r}
+#| label: export
+#| include: false
+write_results(weibull = inla_results(fit_weibull), cox = inla_results(fit_cox))
+```

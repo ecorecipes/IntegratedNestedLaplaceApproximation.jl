@@ -1,0 +1,64 @@
+# Workflows
+
+GitHub Actions on GitHub-hosted runners.
+
+| workflow | what |
+|---|---|
+| `CI.yml`, job `public-refs` | `dev/check_public_refs.jl`: the code and docs cite only public sources, never the development repository's private notes or a developer's paths (Linux, a minute) |
+| `CI.yml`, job `standalone` | the suite without INLACompatGPL (`ci/test_standalone.jl`: an environment without the companion, `INLA_TEST_GPL=false`) on macOS arm64 (`macos-26`), Linux (`ubuntu-latest`) and Windows (`windows-latest`) |
+| `CI.yml`, job `companion` | the suite with INLACompatGPL (`Pkg.test()`, R-INLA's parity) on macOS arm64; the companion from EcorecipesRegistry |
+| `Documentation.yml` | builds the documentation and deploys it to GitHub Pages (`deploydocs` in `docs/make.jl`: `main` as `dev/`, tags as their versions) |
+| `TagBot.yml` | tags and GitHub releases of the versions registered in EcorecipesRegistry, daily (its `scripts/sync_registry.jl` commits versions without the Registrator comments that trigger TagBot in General) |
+| `CompatHelper.yml` | weekly pull requests widening `[compat]`, against General and EcorecipesRegistry |
+
+The companion's own workflows are those of
+[INLACompatGPL.jl](https://github.com/ecorecipes/INLACompatGPL.jl): its tests on macOS (arm64 and Intel),
+Linux (x64 and arm64) and Windows, TagBot and CompatHelper.
+
+## Platforms
+
+INLACompat's parity with R-INLA is defined on macOS arm64, where R-INLA's
+official binary was built and the goldens were made (macOS 27, Apple M1
+Max), so the parity suite (`companion`) runs on `macos-26`, GitHub's arm64
+image. If Apple's libm there differs from the reference machine's in a
+function the goldens use, its bit-for-bit checks will say so; a self-hosted
+runner on the reference machine is then the fallback.
+
+The standalone suite has run only on macOS arm64 so far. Its checks of
+`INLACompat` that need no companion (fmesher's meshes, R-INLA's own code)
+call the platform's C maths library where R-INLA's stack does: Apple's on
+macOS, glibc's on Linux and openlibm on Windows
+(`src/numerics/system_libm.jl`), and they compare with the macOS goldens,
+bit for bit where they can. The Linux and Windows jobs therefore have
+`continue-on-error` (`experimental` in the matrix): their failures show in
+the run without failing it. Once they pass, or their platform-dependent
+checks are made platform-aware, set `experimental: false`.
+
+## The owner's settings
+
+* **`DOCUMENTER_KEY`** (optional): an SSH deploy key with write access, its
+  private half as the secret `DOCUMENTER_KEY` (`DocumenterTools.genkeys()`
+  prints both). With it, TagBot's tags trigger the documentation's
+  deployment and CompatHelper's pull requests trigger CI; the companion's
+  CompatHelper reads `COMPATHELPER_PRIV`, a deploy key of its own
+  repository. The ecorecipes organisation disables deploy keys, so both
+  are unset: the documentation deploys with `GITHUB_TOKEN`, and versions
+  are tagged by hand, which deploys their documentation.
+* **Pages**: Settings → Pages → deploy from the branch `gh-pages`, after
+  the first deployment has made it.
+* **Workflow permissions**: the organisation keeps the workflows' default
+  token read-only, and a repository cannot raise it, so each workflow
+  declares the permissions it needs (TagBot: contents and issues write,
+  pull requests read).
+* **The first tag**: GitHub refuses `GITHUB_TOKEN` tags and releases of a
+  commit that changes workflow files, as the first release's root commit
+  does, so `v0.1.0` is tagged and released by hand; TagBot tags later
+  versions.
+
+## INLACompatGPL from the registry
+
+The companion and its JLL come from EcorecipesRegistry: the jobs that
+install them add it first, and `Project.toml` has no `[sources]` entries.
+To work on the core against an unreleased change of the companion,
+`Pkg.develop(path = "path/to/INLACompatGPL.jl")` in the environment
+overrides the registry's version.

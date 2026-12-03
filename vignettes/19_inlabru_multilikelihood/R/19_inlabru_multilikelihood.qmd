@@ -1,0 +1,233 @@
+---
+title: "Multiple likelihoods and non-linear predictors with inlabru: gorilla nests"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: knitr
+---
+
+This is the R companion of the [Julia
+vignette](../19_inlabru_multilikelihood.qmd), which fits the same models
+with IntegratedNestedLaplaceApproximation.jl and compares the results.
+
+inlabru (Bachl, Lindgren, Borchers and Illian, 2019, *Methods in Ecology
+and Evolution* 10, 760–766) fits models with several likelihoods sharing
+components, and predictors that are non-linear in the components. The
+first two models follow inlabru's vignette ["LGCPs - Multiple
+Likelihoods"](https://inlabru-org.github.io/inlabru/articles/2d_lgcp_multilikelihood.html):
+the 647 gorilla nests in the Kagwene Gorilla Sanctuary, Cameroon, were
+built by two groups of gorillas, major and minor, whose nests form two
+log-Gaussian Cox processes sharing an intercept and a common field. The
+third fits the counts of nests in 28 plots, whose expected values are
+integrals of the intensity over the plots: a predictor that is non-linear
+in the field.
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+source("../../common.R")
+suppressPackageStartupMessages({
+    library(inlabru)
+    library(fmesher)
+    library(sf)
+})
+gorillas <- inlabru::gorillas_sf
+nests <- gorillas$nests
+mesh <- gorillas$mesh
+boundary <- gorillas$boundary
+table(nests$group)
+mesh$n
+```
+
+## Two point patterns sharing components
+
+With $\lambda_{\text{major}}$ and $\lambda_{\text{minor}}$ the intensities
+of the two groups' nests,
+
+$$
+\log \lambda_{\text{major}}(s) = \beta_0 + c(s) + \tfrac12 d(s), \qquad
+\log \lambda_{\text{minor}}(s) = \beta_0 + c(s) - \tfrac12 d(s),
+$$
+
+where the common field $c$ and the difference field $d$ are Matérn fields
+with the same PC priors: the probability that the range is below 0.1 km is
+0.01, and the probability that the standard deviation exceeds 1 is 0.01.
+Each group is a Cox-process likelihood (`"cp"`) over the survey area, and
+the two share the intercept and both fields. (The vignette names its
+likelihoods the other way round; the models are the same.)
+
+```{r}
+#| label: fit-joint
+#| warning: false
+matern <- inla.spde2.pcmatern(mesh, prior.range = c(0.1, 0.01), prior.sigma = c(1, 0.01))
+cmp <- ~ Common(geometry, model = matern) + Difference(geometry, model = matern) + Intercept(1)
+lik_major <- bru_obs("cp", formula = geometry ~ Intercept + Common + Difference / 2,
+                     data = nests[nests$group == "major", ], samplers = boundary, domain = list(geometry = mesh))
+lik_minor <- bru_obs("cp", formula = geometry ~ Intercept + Common - Difference / 2,
+                     data = nests[nests$group == "minor", ], samplers = boundary, domain = list(geometry = mesh))
+fit_joint <- bru(cmp, lik_major, lik_minor, options = bru_parity)
+fit_joint$summary.fixed
+fit_joint$summary.hyperpar
+length(fit_joint$bru_iinla$states)
+```
+
+The vignette fits with `int.strategy = "eb"` and `bru_max_iter = 1` to be
+quick; here the hyperparameters are integrated out with R-INLA's default
+design. inlabru does not detect that `Difference / 2` is linear, so it
+fits the model by iterated INLA, as it would a non-linear predictor
+(`r length(fit_joint$bru_iinla$states)` INLA runs here); the predictor's
+linearisation is exact, so each run fits the same model from a different
+starting point.
+
+```{r}
+#| label: fig-joint
+#| fig-cap: "Posterior means of the common field (left) and the difference field (right), with the major (black) and minor (red) nests."
+#| fig-width: 9
+#| fig-height: 4.5
+outline <- st_coordinates(boundary)[, c("X", "Y")]
+field_map <- function(values, ...) {
+    grid <- fm_evaluator(mesh, xlim = range(outline[, 1]), ylim = range(outline[, 2]), dims = c(150, 150))
+    z <- fm_evaluate(grid, field = values)
+    z[sp::point.in.polygon(grid$lattice$loc[, 1], grid$lattice$loc[, 2], outline[, 1], outline[, 2]) == 0] <- NA
+    image(grid$x, grid$y, matrix(z, 150), asp = 1, xlab = "", ylab = "", col = hcl.colors(64), ...)
+    lines(outline)
+}
+xy <- st_coordinates(nests)
+par(mfrow = c(1, 2), mar = c(2, 2, 2, 1))
+field_map(fit_joint$summary.random$Common$mean, main = "common")
+points(xy, pch = 20, cex = 0.3, col = ifelse(nests$group == "major", "black", "red"))
+field_map(fit_joint$summary.random$Difference$mean, main = "difference")
+points(xy, pch = 20, cex = 0.3, col = ifelse(nests$group == "major", "black", "red"))
+```
+
+## One point pattern over space and group
+
+The same model is a single Cox process over the product of space and a
+group indicator $g$ (1 for major, 0 for minor), integrated over $g \in
+\{0, 1\}$:
+
+$$
+\log \lambda(s, g) = \beta_0 + c(s) + (g - \tfrac12)\, d(s).
+$$
+
+```{r}
+#| label: fit-product
+#| warning: false
+nests$group_major <- nests$group == "major"
+lik_product <- bru_obs("cp", formula = geometry + group_major ~ Intercept + Common + (group_major - 0.5) * Difference,
+                       data = nests, samplers = boundary,
+                       domain = list(geometry = mesh, group_major = c(0, 1)))
+fit_product <- bru(cmp, lik_product, options = bru_parity)
+fit_product$summary.hyperpar
+length(fit_product$bru_iinla$states)
+```
+
+The two fits agree up to the numerical error of the approximations:
+
+```{r}
+#| label: compare
+data.frame(two_likelihoods = fit_joint$summary.hyperpar$mean, one_likelihood = fit_product$summary.hyperpar$mean,
+           row.names = rownames(fit_joint$summary.hyperpar))
+c(common = max(abs(fit_joint$summary.random$Common$mean - fit_product$summary.random$Common$mean)),
+  difference = max(abs(fit_joint$summary.random$Difference$mean - fit_product$summary.random$Difference$mean)))
+```
+
+## Counts in plots: a non-linear predictor
+
+Suppose only the numbers of nests in 28 square plots had been recorded
+(`gorillas_sf$plotsample$counts`). Under the log-Gaussian Cox process with
+intensity $\lambda(s) = \exp\{\beta_0 + u(s)\}$, the count in plot $P_j$
+is Poisson with mean
+
+$$
+\Lambda_j = \int_{P_j} \lambda(s)\, ds \approx \sum_k w_{jk} \exp\{\beta_0 + u(s_{jk})\},
+$$
+
+with integration points $s_{jk}$ and weights $w_{jk}$ over the plot
+(fmesher's `fm_int`). The predictor, $\log \Lambda_j$, is a log-sum-exp of
+the latent field, non-linear, so inlabru fits it by iterated INLA:
+`aggregate = "logsumexp"` evaluates $\beta_0 + u$ at the integration
+points (blocks given by the plots) and aggregates it into the plots' rows.
+
+```{r}
+#| label: fit-counts
+#| warning: false
+counts <- gorillas$plotsample$counts
+plots <- gorillas$plotsample$plots
+counts$count
+cmp_counts <- ~ field(geometry, model = matern) + Intercept(1)
+lik_counts <- bru_obs(count ~ Intercept + field, family = "poisson", response_data = counts,
+                      samplers = plots, domain = list(geometry = mesh), aggregate = "logsumexp")
+fit_counts <- bru(cmp_counts, lik_counts, options = bru_parity)
+fit_counts$summary.fixed
+fit_counts$summary.hyperpar
+length(fit_counts$bru_iinla$states)
+```
+
+The posterior expected counts in the plots, from 1000 posterior samples
+(Monte Carlo estimates, which depend on the seed), against the observed
+counts:
+
+```{r}
+#| label: predict-counts
+#| warning: false
+ips <- fm_int(list(geometry = mesh), samplers = plots)
+expected <- predict(fit_counts, ips, ~ tapply(weight * exp(Intercept + field), .block, sum),
+                    n.samples = 1000, seed = 20261125)
+cbind(observed = counts$count, round(expected[, c("mean", "q0.025", "q0.5", "q0.975")], 1))
+```
+
+The posterior means exceed the counts in the plots with many nests: the
+field's standard deviation is about 2, so the posteriors of the expected
+counts are right-skewed, and their medians are closer to the counts.
+
+```{r}
+#| label: export
+#| include: false
+## inlabru's data (GPL >= 2) and the mesh, for the Julia vignette; not
+## checked in. Numbers are written exactly (the shortest decimals that a
+## correctly rounded parser, such as Julia's, reads back as the same
+## doubles).
+exact <- function(df) {
+    df[] <- lapply(df, function(v) {
+        if (!is.double(v)) return(v)
+        s <- sprintf("%.15g", v)
+        inexact <- as.numeric(s) != v
+        s[inexact] <- sprintf("%.17g", v[inexact])
+        s
+    })
+    df
+}
+out <- function(df, file) write.csv(df, file.path("..", file), row.names = FALSE, quote = FALSE)
+out(exact(data.frame(x = mesh$loc[, 1], y = mesh$loc[, 2])), "mesh_vertices.csv")
+out(setNames(as.data.frame(mesh$graph$tv), c("v1", "v2", "v3")), "mesh_triangles.csv")
+out(exact(data.frame(x = xy[, "X"], y = xy[, "Y"], group = nests$group)), "nests.csv")
+out(exact(data.frame(x = outline[, 1], y = outline[, 2])), "boundary.csv")
+plot_xy <- st_coordinates(plots)
+out(cbind(plot = plot_xy[, "L3"], exact(data.frame(x = plot_xy[, "X"], y = plot_xy[, "Y"]))), "plots.csv")
+out(exact(data.frame(plot = seq_len(nrow(counts)), count = counts$count, exposure = counts$exposure)), "counts.csv")
+ips_xy <- st_coordinates(ips)
+out(cbind(plot = ips$.block, exact(data.frame(x = ips_xy[, "X"], y = ips_xy[, "Y"], weight = ips$weight))),
+    "plot_integration_points.csv")
+## The fields have 1500 nodes each: every fifth row of each field's
+## summary is kept, under summary_random_rows with its row number.
+results <- function(fit) {
+    res <- bru_results(fit)
+    res$summary_random_rows <- lapply(fit$summary.random, function(s) {
+        rows <- seq(1, nrow(s), by = 5)
+        c(list(row = rows), as.list(s[rows, c("ID", "mean", "sd", "0.025quant", "0.5quant", "0.975quant")]))
+    })
+    res$summary_random <- setNames(list(), character(0))
+    res
+}
+## The expected counts are Monte Carlo estimates, which depend on the
+## random numbers (Julia's are not R's), so they are not exported.
+write_results(joint = results(fit_joint), product = results(fit_product), counts = results(fit_counts))
+```

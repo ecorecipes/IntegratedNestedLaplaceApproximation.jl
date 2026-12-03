@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+## R-INLA's inla binary with a constant clock preloaded (macOS), so that its
+## timing-based tuning takes the same branch in every run (see ../README.md).
+## INLA_BIN: the inla binary (set by use_deterministic.R); INLA_LIBDIR: the
+## directory of its libmimalloc (default: ../lib beside the binary's bin/).
+HERE=$(cd "$(dirname "$0")" && pwd)
+INLA=${INLA_BIN:?set INLA_BIN to the reference inla binary}
+LIBDIR=${INLA_LIBDIR:-$(dirname "$INLA")/../lib}
+mimalloc=$(find "$LIBDIR" -name 'libmimalloc*' 2>/dev/null | tail -n1)
+exec /usr/bin/env DYLD_INSERT_LIBRARIES="$HERE/libfakeclock.dylib${mimalloc:+:$mimalloc}" "$INLA" "$@"

@@ -1,0 +1,164 @@
+---
+title: "Log-Gaussian Cox processes: gorilla nests"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+---
+
+The data are the locations of 647 gorilla nests in the Kagwene Gorilla
+Sanctuary, Cameroon, within the boundary of the survey area. A
+log-Gaussian Cox process has intensity $\lambda(s) = \exp\{\beta_0 + u(s)\}$,
+with $u$ a Matérn field (an SPDE model on the mesh), and log-likelihood
+$\sum_i \log \lambda(s_i) - \int \lambda(s)\, ds$, the integral over the
+survey area. The [R companion](R/07_lgcp.qmd) fits the same models with
+inlabru.
+
+```{julia}
+#| label: setup
+using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, CairoMakie
+using IntegratedNestedLaplaceApproximation: Polygon
+include("../parity.jl")
+vertices = Matrix(CSV.read("mesh_vertices.csv", DataFrame))
+triangles = Matrix(CSV.read("mesh_triangles.csv", DataFrame))
+mesh = TriangleMesh(vertices, triangles)
+nests = CSV.read("nests.csv", DataFrame)
+boundary = Polygon(Matrix(CSV.read("boundary.csv", DataFrame)))
+(nests = nrow(nests), mesh_nodes = size(vertices, 1))
+```
+
+## The whole survey area
+
+The PC priors put the probability that the field's standard deviation
+exceeds 0.1 at 0.01, and the probability that its range is below 0.01 km
+at 0.01. `lgcp` integrates the intensity over the boundary polygon with
+fmesher's scheme, projected onto the mesh nodes.
+
+```{julia}
+#| label: fit
+spde = spde2_pcmatern(mesh; prior_range = (0.01, 0.01), prior_sigma = (0.1, 0.01))
+effects = @inlaformula(~ field((x, y), spde) + Intercept(1))
+domain = [(:x, :y) => mesh]
+fit = lgcp(effects, nests; domain, samplers = [(:x, :y) => boundary], cmin = 0)
+fit.summary_fixed
+```
+
+```{julia}
+fit.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-field
+#| fig-cap: "Posterior mean of the log intensity on the mesh, with the nests."
+η = fit.summary_fixed.mean[1] .+ fit.summary_random["field"].mean
+figure = Figure(size = (600, 520))
+axis = Axis(figure[1, 1]; xlabel = "easting (km)", ylabel = "northing (km)", aspect = DataAspect())
+plot = mesh!(axis, vertices, triangles; color = η, colormap = :viridis)
+scatter!(axis, nests.x, nests.y; color = :black, markersize = 2)
+Colorbar(figure[1, 2], plot; label = "log intensity")
+figure
+```
+
+## Plot sampling
+
+Suppose only 28 square plots had been surveyed: the nests in them, with the
+plots as samplers, so that the integral runs over the plots alone.
+
+```{julia}
+#| label: fit-plots
+plots = [Polygon(Matrix(p[:, [:x, :y]])) for p in groupby(CSV.read("plots.csv", DataFrame), :plot)]
+plot_nests = CSV.read("plot_nests.csv", DataFrame)
+fit_plots = lgcp(effects, plot_nests; domain, samplers = [(:x, :y) => plots], cmin = 0)
+fit_plots.summary_fixed
+```
+
+```{julia}
+fit_plots.summary_hyperpar
+```
+
+## Comparison with inlabru
+
+The same models under `INLACompat()`, which follows inlabru's iterations
+and R-INLA's approximations, with R-INLA's and R's GPL-licensed numerics
+from the companion package INLACompatGPL (loaded above):
+
+```{julia}
+#| label: fit-compat
+compat = INLACompat()
+fit_compat = lgcp(effects, nests; domain, samplers = [(:x, :y) => boundary], cmin = 0, numerics = compat)
+fit_plots_compat = lgcp(effects, plot_nests; domain, samplers = [(:x, :y) => plots], cmin = 0, numerics = compat)
+r = r_results()                       # R-INLA, fmesher and inlabru with the fixes
+r_official = r_results("official")     # the official builds
+side_by_side(fit_compat.summary_hyperpar, r.boundary.summary_hyperpar)
+```
+
+Under `INLACompat()` both fits are bit for bit those of inlabru with
+R-INLA, fmesher and inlabru with the fixes of the bugs that this package
+fixes, the reference (see the [vignettes' README](../README.md)): every
+summary and both log marginal likelihoods. The official builds differ in
+the last digits, by up to 6e-5 posterior standard deviations (the field,
+for the plots): the official R-INLA's skewness correction of the
+hyperparameters' standard deviations starts one of its two evaluations of
+$\log\tilde\pi(\theta \mid y)$ from the latent field that the other left
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start); its VB correction of the mean, [R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units), adds 2e-8). The modes of
+transformed marginals (hrue/r-inla#130, item 15) differ too, and the tables
+leave them out. Over the whole
+survey area exact numerics differ where R-INLA approximates: in the log
+marginal likelihood, whose "integration" estimate in R-INLA carries an
+offset from its integration design, and in the summaries of the
+hyperparameters. For the plots they find another mode (below).
+
+The largest differences from inlabru, in units of its posterior standard
+deviation (absolute differences for the marginal likelihood; 0 is bit for
+bit): `INLACompat()` against inlabru with the fixed builds and against the
+official ones, and exact numerics against the fixed builds. The whole
+survey area:
+
+```{julia}
+parity(r.boundary, r_official.boundary; INLACompat = fit_compat, Exact = fit)
+```
+
+and the plots:
+
+```{julia}
+parity(r.plots, r_official.plots; INLACompat = fit_plots_compat, Exact = fit_plots)
+```
+
+For the plots, R-INLA's search for the mode of the hyperparameters stops
+at a local mode, where the field almost vanishes (its posterior median
+standard deviation is 0.03), and `INLACompat`, which takes R-INLA's
+path, stops at the same point. One
+point of the integration design around it, at a range of 2.0 km and a
+standard deviation of 1.6, has a log posterior 187 higher: R-INLA reports
+that point as its mode (`mode$theta`), but its summaries are those of the
+local mode, and its "integration" estimate of the marginal likelihood drops
+the excess (it normalises the design's densities by their maximum but adds
+back the log posterior at the mode). `ExactNumerics` restarts its search
+from that point and finds the posterior mode, 203 higher in
+$\log\tilde\pi(\theta \mid y)$ than the local one, where the field resembles
+the one fitted over the whole survey area (posterior mean range 1.7 km and
+standard deviation 0.9, against 1.8 and 1.1). Its two estimates of the
+marginal likelihood agree, 200 above R-INLA's, and its summaries differ
+from R-INLA's by up to 18 posterior standard deviations. The posterior
+medians of the hyperparameters:
+
+```{julia}
+#| label: plots-hyperpar
+DataFrame(name = String.(r.plots.summary_hyperpar[:name]), R = numbers(r.plots.summary_hyperpar[Symbol("0.5quant")]),
+          INLACompat = fit_plots_compat.summary_hyperpar[!, "0.5quant"], Exact = fit_plots.summary_hyperpar[!, "0.5quant"])
+```
+
+and the marginal likelihoods:
+
+```{julia}
+#| label: mlik-plots
+DataFrame(estimate = ["integration", "Gaussian"], R = [r.plots.mlik.integration, r.plots.mlik.gaussian],
+          INLACompat = [fit_plots_compat.mlik.integration, fit_plots_compat.mlik.gaussian],
+          Exact = [fit_plots.mlik.integration, fit_plots.mlik.gaussian])
+```

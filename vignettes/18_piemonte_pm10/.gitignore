@@ -1,0 +1,10 @@
+# The data have no licence that allows redistributing them: the R companion
+# downloads them from the R-INLA case-study page at render time, and writes
+# the mesh built from them. The Julia vignette reads the same files.
+/Piemonte_data_byday.csv
+/Piemonte_data_byday_validation.csv
+/coordinates.csv
+/coordinates_validation.csv
+/Piemonte_borders.csv
+/mesh_vertices.csv
+/mesh_triangles.csv

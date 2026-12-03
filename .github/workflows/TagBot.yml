@@ -1,0 +1,27 @@
+# Tags and GitHub releases for the versions registered in EcorecipesRegistry.
+# The registry's scripts/sync_registry.jl commits versions directly, without
+# the comments of General's Registrator that trigger TagBot there, so TagBot
+# runs daily. An SSH deploy key in DOCUMENTER_KEY would let its tags trigger
+# the documentation's deployment, which tags pushed with GITHUB_TOKEN do not;
+# the ecorecipes organisation disables deploy keys, so versions are tagged
+# by hand (.github/workflows/README.md).
+name: TagBot
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+# The organisation's default token is read-only: the tags and releases need
+# contents, and TagBot reports problems in an issue.
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+jobs:
+  TagBot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: JuliaRegistries/TagBot@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          registry: ecorecipes/EcorecipesRegistry
+          ssh: ${{ secrets.DOCUMENTER_KEY }}

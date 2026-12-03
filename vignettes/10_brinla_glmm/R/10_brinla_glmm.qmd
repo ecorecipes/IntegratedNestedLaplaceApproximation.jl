@@ -1,0 +1,221 @@
+---
+title: "Mixed models with R-INLA: reeds, reading scores, water fleas and wheezing"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: knitr
+---
+
+This is the R companion of the [Julia vignette](../10_brinla_glmm.qmd),
+which fits the same models with IntegratedNestedLaplaceApproximation.jl and
+compares the results.
+
+The examples follow the mixed-model chapters of Faraway, Wang and Yue
+(2018), *Bayesian Regression Modeling with INLA*, and their script
+[`glmm.R`](https://julianfaraway.github.io/brinla/scripts/glmm.R): a
+Gaussian model with one random effect, a longitudinal model with random
+intercepts and slopes used for prediction, a Poisson model with a random
+effect per subject, and a binary model with an AR(1) process per subject.
+The reeds, reading and ohio data come from the book's R package, brinla,
+whose licence does not allow them to be redistributed here: `../data.R`
+downloads them from the book's repository. The nitrofen data come from the
+boot package. `../data.R` makes the data frames used here and writes them
+to the CSV files that the Julia vignette reads (see the
+[README](../README.md)).
+
+```{r}
+#| label: setup
+#| message: false
+source("../../common.R")
+source("../data.R", chdir = TRUE)    # the data frames reeds, reading, nitrofen and ohio
+```
+
+## A single random effect: nitrogen in reeds
+
+Five reeds were sampled at each of three sites and their nitrogen content
+(%) measured. The sites are a random sample of possible sites, so the
+model has a random effect per site:
+
+$$
+y_{ij} = \mu + u_i + \epsilon_{ij}, \qquad u_i \sim N(0, \sigma_u^2), \qquad
+\epsilon_{ij} \sim N(0, \sigma^2).
+$$
+
+With only three sites $\sigma_u$ is poorly determined, and its prior
+matters. A penalised-complexity (PC) prior for the precision
+$\tau_u = \sigma_u^{-2}$ shrinks towards no site effect and puts
+$P(\sigma_u > U) = 0.01$; as in the book, $U$ is three times the standard
+deviation of the data:
+
+```{r}
+#| label: fit-reeds
+U <- 3 * sd(reeds$nitrogen)
+pc <- list(prec = list(prior = "pc.prec", param = c(U, 0.01)))
+fit_reeds <- inla(nitrogen ~ 1 + f(site, model = "iid", hyper = pc), data = reeds,
+                  control.compute = list(dic = TRUE, waic = TRUE), control.inla = list(cmin = 0))
+summary(fit_reeds)
+```
+
+The posteriors of the standard deviations, from those of the precisions:
+
+```{r}
+#| label: reeds-sd
+sd_marginal <- function(m) inla.tmarginal(function(tau) 1 / sqrt(tau), m)
+sigmas <- lapply(fit_reeds$marginals.hyperpar, sd_marginal)
+names(sigmas) <- c("error", "site")
+t(sapply(sigmas, function(m) unlist(inla.zmarginal(m, silent = TRUE))))
+```
+
+```{r}
+#| label: fig-reeds
+#| fig-cap: "Posteriors of the error and site standard deviations of the reeds model."
+plot(sigmas$error, type = "l", xlim = c(0, 1.5), xlab = "nitrogen (%)", ylab = "density")
+lines(sigmas$site, lty = 2)
+legend("topright", c("error", "site"), lty = 1:2)
+```
+
+## Longitudinal data: predicting a child's reading score
+
+The reading scores `piat` (Peabody Individual Achievement Test) of 89
+children were recorded at ages 6.5, 8.5 and 10.5 (`agegrp`). The scores
+of each child follow their own straight line in age, centred at 8.5
+(`cagegrp`), so each child has a random intercept and a random slope,
+which may be correlated:
+
+$$
+\text{piat}_{ij} = \beta_0 + \beta_1 c_{ij} + a_i + b_i c_{ij} + \epsilon_{ij}, \qquad
+(a_i, b_i) \sim N_2(0, \Sigma).
+$$
+
+In R-INLA, correlated pairs are an `iid2d` effect of length $2n$, the
+first $n$ values being the $a_i$ and the last $n$ the $b_i$. The slopes
+enter the predictor through a `copy` of the second half, weighted by
+$c_{ij}$. The prior of the precision matrix $\Sigma^{-1}$ is R-INLA's
+default Wishart prior.
+
+A new child (90) scored 18 and 25 at ages 6.5 and 8.5; its score at 10.5
+is unknown. Its rows are added to the data with a missing score at 10.5,
+so the fitted value of that row is a prediction that uses the child's
+own scores:
+
+```{r}
+#| label: fit-reading
+reading <- rbind(reading, data.frame(id = 90, agegrp = c(6.5, 8.5, 10.5), piat = c(18, 25, NA),
+                                     cagegrp = c(-2, 0, 2)))
+nid <- max(reading$id)
+reading$numid <- reading$id
+reading$slopeid <- reading$id + nid
+fit_reading <- inla(piat ~ cagegrp + f(numid, model = "iid2d", n = 2 * nid) + f(slopeid, cagegrp, copy = "numid"),
+                    data = reading, control.predictor = list(compute = TRUE),
+                    control.compute = list(dic = TRUE, waic = TRUE), control.inla = list(cmin = 0))
+fit_reading$summary.fixed
+fit_reading$summary.hyperpar
+```
+
+The fitted values of the new child's rows, the posteriors of its mean
+score at each age:
+
+```{r}
+#| label: reading-prediction
+prediction <- fit_reading$summary.fitted.values[reading$id == 90, ]
+prediction
+```
+
+```{r}
+#| label: fig-reading
+#| fig-cap: "Reading scores of the 89 children (grey), and the new child's scores (points) with the posterior mean and 95% interval of its line."
+plot(piat ~ agegrp, data = reading, type = "n", xlab = "age", ylab = "PIAT score")
+for (i in 1:89) lines(piat ~ agegrp, data = reading[reading$id == i, ], col = "grey")
+points(c(6.5, 8.5), c(18, 25), pch = 19)
+lines(c(6.5, 8.5, 10.5), prediction$mean, lwd = 2)
+lines(c(6.5, 8.5, 10.5), prediction$`0.025quant`, lty = 2)
+lines(c(6.5, 8.5, 10.5), prediction$`0.975quant`, lty = 2)
+```
+
+The book first fits random intercepts alone. With R-INLA's default
+log-gamma(1, 5e-5) prior for their precision, that model's posterior has
+a second, spurious mode near the mode of the prior (a precision of
+$1/(5\times 10^{-5}) = 20\,000$, i.e. no random effect), and from its
+default initial value R-INLA's optimiser finds that mode rather than the
+main one; a PC prior or another initial value avoids it.
+
+## A Poisson GLMM: water fleas and nitrofen
+
+Fifty water fleas (*Ceriodaphnia dubia*) were kept, ten each, at five
+concentrations `conc` of the herbicide nitrofen, and their live offspring
+`live` counted in each of three broods. The counts are Poisson, with a log
+rate that depends on the scaled concentration `sconc` (`conc`/300), the
+brood and their interaction, and a random effect per flea for the
+variation between fleas:
+
+$$
+\text{live}_{ij} \sim \text{Poisson}(\lambda_{ij}), \qquad
+\log\lambda_{ij} = \beta_j + \gamma_j\,\text{sconc}_i + u_i, \qquad u_i \sim N(0, \sigma_u^2),
+$$
+
+for flea $i$ and brood $j$, here with R-INLA's default priors.
+
+```{r}
+#| label: fit-nitrofen
+nitrofen$brood <- factor(nitrofen$brood)
+fit_nitrofen <- inla(live ~ sconc * brood + f(id, model = "iid"), family = "poisson", data = nitrofen,
+                     control.compute = list(dic = TRUE, waic = TRUE, cpo = TRUE), control.inla = list(cmin = 0))
+fit_nitrofen$summary.fixed
+fit_nitrofen$summary.hyperpar
+```
+
+The rate falls with the concentration in the second and third broods but
+not in the first. The conditional predictive ordinates (CPO) flag the
+observations that the model predicts worst from the others:
+
+```{r}
+#| label: fig-nitrofen
+#| fig-cap: "Log CPO of the observations of the nitrofen model."
+plot(log(fit_nitrofen$cpo$cpo), xlab = "observation", ylab = "log CPO")
+nitrofen[which.min(fit_nitrofen$cpo$cpo), ]
+```
+
+## A binary GLMM with AR(1) effects: wheezing children
+
+The Ohio data record whether each of 537 children wheezed (`resp`) at
+ages 7, 8, 9 and 10 (`age` -2 to 1), and whether their mother smoked in
+the first year of the study (`smoke`). The log odds of wheezing depend on
+age (as a factor) and smoking, plus a stationary AR(1) process over each
+child's four visits (`obst`). `replicate = repl` gives each child an
+independent copy of the process, with shared hyperparameters:
+
+```{r}
+#| label: fit-ohio
+ohio$agef <- factor(ohio$age)
+fit_ohio <- inla(resp ~ agef + smoke + f(obst, model = "ar1", replicate = repl), family = "binomial", data = ohio,
+                 control.compute = list(dic = TRUE, waic = TRUE), control.inla = list(cmin = 0))
+fit_ohio$summary.fixed
+fit_ohio$summary.hyperpar
+```
+
+The correlation between a child's successive visits is close to 1, so
+the AR(1) processes behave almost like random intercepts. The odds ratios
+of the age groups and of maternal smoking:
+
+```{r}
+#| label: ohio-odds
+exp(fit_ohio$summary.fixed[-1, c("0.025quant", "0.5quant", "0.975quant")])
+```
+
+```{r}
+#| label: export
+#| include: false
+## The 2148 AR(1) values and fitted values of the Ohio model are left out of
+## the results.
+ohio_results <- inla_results(fit_ohio)
+ohio_results$summary_random <- setNames(list(), character(0))
+ohio_results$summary_fitted_values <- NULL
+write_results(reeds = inla_results(fit_reeds), reading = inla_results(fit_reading),
+              nitrofen = inla_results(fit_nitrofen), ohio = ohio_results)
+```

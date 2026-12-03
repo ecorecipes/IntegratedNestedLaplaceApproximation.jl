@@ -1,0 +1,9 @@
+# inlabru's gorillas_sf data (GPL >= 2) and mesh, written by the R companion
+# at render time for the Julia vignette; not checked in.
+/mesh_vertices.csv
+/mesh_triangles.csv
+/nests.csv
+/boundary.csv
+/plots.csv
+/counts.csv
+/plot_integration_points.csv
