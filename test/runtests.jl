@@ -170,6 +170,10 @@ include("impact/include_test.jl")
     @testset "posterior sampling" begin
         include_test("inference/test_sampling.jl")
     end
+    # The excursions package's excursion sets, contour credible regions, contour maps and Gaussian integrals
+    @testset "excursion sets and contour maps" begin
+        include_test("excursions/test_excursions.jl")
+    end
     @testset "inlabru" begin
         include_test("bru/test_bru.jl")
         include_test("bru/test_lgcp.jl")
