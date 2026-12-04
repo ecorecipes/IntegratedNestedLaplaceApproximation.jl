@@ -1,0 +1,333 @@
+---
+title: "Bayesian linear regression"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Linear regression is the simplest latent Gaussian model. With a Gaussian
+likelihood, the response $y_i$ has mean $\mu_i = x_i^\top \beta$ and
+precision $\tau = 1/\sigma^2$:
+
+$$
+y_i \sim N(\mu_i, \sigma^2), \qquad
+\mu_i = \beta_0 + \beta_1 x_{1i} + \dots + \beta_p x_{pi},
+$$
+
+with Gaussian priors on the coefficients and a prior on $\tau$, the
+model's only hyperparameter. The latent field is the coefficients and the
+linear predictor, and INLA's approximations are then nearly exact. The
+Bayesian treatment adds priors that can carry information from outside
+the data, predictions with their full uncertainty, robust likelihoods and
+correlated errors, all of which this vignette shows.
+
+| Term | Meaning |
+|:--|:--|
+| $\beta_0$, $\beta_j$ | the intercept, and the change in the mean per unit of covariate $j$ |
+| $\sigma$ | the standard deviation of the errors |
+| $\nu$ | the degrees of freedom of Student's t errors |
+| $\rho$ | the lag-one correlation of AR(1) errors |
+
+The vignette follows the linear regression chapter of
+@wang2018bayesian [ch. 3] and its script, with the data of the book's R
+package [@faraway2023brinla], and @gomezrubio2020bayesianinference
+[§2.3.1]. It fits the models with IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package that implements INLA [@rue2009approximate],
+and draws the figures with Plots.jl [@christ2023plots]. The
+[R vignette](R/02_linear_regression.qmd) fits the same models with R-INLA
+[@rue2026inla] in R [@rcoreteam2026r].
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, LinearAlgebra, Plots
+```
+
+## Data
+
+The data come from the book's R package, whose licence does not allow
+them to be redistributed here: the R vignette downloads them and writes
+the CSV files that this vignette reads, so render it first (see the
+[README](README.md)). `usair` gives the sulphur dioxide concentration
+`SO2` (μg/m³) of 41 US cities, with the negated mean annual temperature
+`negtemp` (°F), the number of manufacturers with at least 20 workers
+`manuf`, the population `pop` (thousands), the mean wind speed `wind`
+(mph), the annual precipitation `precip` (inches) and the number of days
+with precipitation `days` [@hand1994handbook]:
+
+```{julia}
+usair = CSV.read("usair.csv", DataFrame)
+first(usair, 5)
+```
+
+`nzunemploy` gives the quarterly unemployment rates (%) of 15–19 year-olds,
+`youth`, and of adults, `adult`, in New Zealand from 1986 to 2011, and the
+minimum wage `policy`: "Different" while young people had a lower minimum
+wage, then "Equal". The data add a time index `time` and the adult rate
+centred on its mean, `centeredadult`:
+
+```{julia}
+nz = CSV.read("nzunemploy.csv", DataFrame)
+first(nz, 5)
+```
+
+## The model
+
+`SO2` is related to all the covariates but the population, which is
+strongly correlated with `manuf`:
+
+$$
+\text{SO2}_i \sim N(\mu_i, \sigma^2), \qquad
+\mu_i = \beta_0 + \beta_1\,\text{negtemp}_i + \beta_2\,\text{manuf}_i
++ \beta_3\,\text{wind}_i + \beta_4\,\text{precip}_i + \beta_5\,\text{days}_i .
+$$
+
+The priors are R-INLA's defaults: a flat prior on the intercept, Gaussian
+priors of precision 0.001 (variance 1000) on the other coefficients, and a
+log-gamma prior on $\log \tau$: a gamma prior with shape 1 and rate
+$5 \times 10^{-5}$ on $\tau$. The Gaussian likelihood is the default
+family.
+
+Three new cities, with the covariates below and a missing response, are
+added to the data: their fitted values are predictions.
+`control_predictor = (link = 1,)` gives the rows without a response the
+link of the first likelihood (the identity here), as R-INLA's
+`control.predictor = list(link = 1)` does:
+
+```{julia}
+new_cities = DataFrame(city = ["new 1", "new 2", "new 3"], SO2 = [missing, missing, missing],
+                       negtemp = [-50.0, -60.0, -40.0], manuf = [150, 100, 400], pop = [200, 100, 300],
+                       wind = [6.0, 7.0, 8.0], precip = [10.0, 30.0, 20.0], days = [20, 100, 40])
+usair_new = vcat(usair, new_cities)
+formula = @inlaformula(SO2 ~ negtemp + manuf + wind + precip + days)
+```
+
+## Fitting the model
+
+```{julia}
+criteria = (dic = true, waic = true, cpo = true)
+fit = inla(formula, usair_new; control_predictor = (link = 1,), criteria...)
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit.summary_fixed
+```
+
+With these vague priors, the posterior means are close to the least
+squares estimates of the classical linear model:
+
+```{julia}
+X = hcat(ones(nrow(usair)), Matrix(usair[:, [:negtemp, :manuf, :wind, :precip, :days]]))
+DataFrame(name = fit.summary_fixed.name, posterior_mean = fit.summary_fixed.mean,
+          least_squares = X \ usair.SO2)
+```
+
+SO2 falls with the temperature, by about 1.8 μg/m³ for each °F (the
+coefficient of the negated temperature), rises with the number of
+manufacturers, by about 0.026 μg/m³ for each, and falls with the wind
+speed, by about 3.7 μg/m³ for each mph, though the 95% credible interval
+of the wind's coefficient just reaches 0. The precipitation and the
+number of days with precipitation have no clear effect.
+
+### Hyperparameters
+
+```{julia}
+fit.summary_hyperpar
+```
+
+The standard deviation of the errors, $\sigma = \tau^{-1/2}$:
+
+```{julia}
+precision = fit.marginals_hyperpar["Precision for the Gaussian observations"]
+summarise(transform_marginal(τ -> 1 / sqrt(τ), precision))
+```
+
+### Random effects
+
+This model has none; the regression with autoregressive errors below has
+one.
+
+### Fitted values
+
+The last three fitted values are the predictions of the mean SO2 of the
+new cities:
+
+```{julia}
+fit.summary_fitted_values[42:44, :]
+```
+
+## Informative priors
+
+`control_fixed` sets the Gaussian priors of the coefficients: here mean
+100 and precision 0.01 for the intercept, means 2 for `negtemp` and $-3$
+for `wind` and 0 for the others, all with precision 1. The prior of the
+error precision belongs to the likelihood: here a standard normal on
+$\log \tau$:
+
+```{julia}
+priors = (mean_intercept = 100, prec_intercept = 0.01, mean = Dict("negtemp" => 2, "wind" => -3, "default" => 0),
+          prec = 1)
+informative = Likelihood(Normal; precision = GaussianPrior(0, 1))
+fit_priors = inla(formula, usair; family = informative, control_fixed = priors, criteria...)
+fit_priors.summary_fixed
+```
+
+```{julia}
+fit_priors.summary_hyperpar
+```
+
+These priors are strong. The intercept moves from 135 to 102, close to
+its prior mean of 100, with a posterior standard deviation of 10 instead
+of 50, and the coefficient of the wind speed from $-3.7$ to $-3.0$, near
+its prior mean of $-3$. The other coefficients move with the intercept,
+with which they are correlated: that of the negated temperature falls to
+1.38, away from its prior mean of 2. The standard normal prior on
+$\log \tau$, centred on $\tau = 1$, pulls the error precision up, from
+0.0042 to 0.0053.
+
+## Robust regression with Student-t errors
+
+Student's t errors (`family = TDist`, R-INLA's `"T"`) make the model
+robust to outlying cities. The likelihood has a second hyperparameter, the
+degrees of freedom $\nu$, whose default prior is a PC prior. The t
+likelihood is not log-concave: far from the fit its curvature is
+negative, and with R-INLA's default, `cmin = -Inf`, the precision matrix
+of the Gaussian approximation can lose its positive definiteness.
+`cmin = 0` floors the curvature of each observation at zero:
+
+```{julia}
+fit_t = inla(formula, usair; family = TDist, cmin = 0, criteria...)
+fit_t.summary_fixed
+```
+
+```{julia}
+fit_t.summary_hyperpar
+```
+
+The deviance information criterion [DIC, @spiegelhalter2002bayesian], the
+widely applicable information criterion [WAIC, @watanabe2010asymptotic]
+and the logarithmic score of the leave-one-out predictive densities
+compare the two error models; smaller is better:
+
+```{julia}
+observed(v) = [x for x in v if !ismissing(x) && !isnan(x)]
+fits = [fit, fit_t]
+DataFrame(errors = ["normal", "Student t"], DIC = [f.dic.dic for f in fits], WAIC = [f.waic.waic for f in fits],
+          log_score = [-sum(log, observed(f.cpo.cpo)) for f in fits])
+```
+
+With t errors the coefficients move by up to about half a posterior
+standard deviation, and the posterior of the degrees of freedom, with a
+median of about 8 and a 95% credible interval from 3.6 to 29, says that
+the errors have heavier tails than normal ones. All three criteria prefer
+the t errors: DIC by about 6, WAIC by about 8 and the logarithmic score
+by 4.3.
+
+## Regression with autoregressive errors
+
+The youth unemployment rate is regressed on the centred adult rate and
+the policy, with an interaction, and errors $u_t$ that follow a
+stationary AR(1) process over the quarters:
+
+$$
+\text{youth}_t = \beta_0 + \beta_1\,\text{centeredadult}_t + \beta_2\,\text{Equal}_t
++ \beta_3\,\text{centeredadult}_t\,\text{Equal}_t + u_t, \qquad
+u_t = \rho\,u_{t-1} + \epsilon_t .
+$$
+
+The AR(1) model's hyperparameters are the marginal precision of $u_t$ and
+$\rho$. The precision of the Gaussian likelihood is fixed at a large value,
+$e^8$ (`initial` is on the log scale), which leaves the AR(1) process as
+the only error:
+
+```{julia}
+formula_ar1 = @inlaformula(youth ~ centeredadult * policy + f(time, AR1()))
+fixed_noise = Likelihood(Normal; precision = (initial = 8, fixed = true))
+fit_ar1 = inla(formula_ar1, nz; family = fixed_noise)
+fit_ar1.summary_fixed
+```
+
+```{julia}
+fit_ar1.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-ar1
+#| fig-cap: "Youth against adult unemployment under each minimum wage policy, with the posterior mean regression lines."
+β = fit_ar1.summary_fixed.mean
+equal = nz.policy .== "Equal"
+scatter(nz.centeredadult[.!equal], nz.youth[.!equal]; label = "different minimum wage", markercolor = :white,
+        xlabel = "centred adult rate (%)", ylabel = "youth rate (%)", legend = :topleft)
+scatter!(nz.centeredadult[equal], nz.youth[equal]; label = "equal minimum wage", marker = :utriangle)
+plot!(a -> β[1] + β[2] * a, extrema(nz.centeredadult)...; color = :black, label = "")
+plot!(a -> β[1] + β[3] + (β[2] + β[4]) * a, extrema(nz.centeredadult)...; color = :black, linestyle = :dash,
+      label = "")
+```
+
+While young people had a lower minimum wage, the youth rate rose by 1.5
+points for each point of the adult rate; with equal minimum wages it rose
+by 4.1 points, from a level 9.0 points higher at the mean adult rate.
+The errors of successive quarters are correlated, with a lag-one
+correlation of about 0.5 (95% credible interval 0.31 to 0.67).
+
+## Comparison with R-INLA
+
+The [R vignette](R/02_linear_regression.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the regression with
+normal errors is also fitted with `INLACompat()`, which reproduces
+R-INLA's approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_compat = inla(formula, usair_new; control_predictor = (link = 1,), criteria..., numerics = INLACompat())
+comparison_table(fit, fit_compat, "gaussian")
+```
+
+`INLACompat()` reproduces the forked build's results, and the official
+build differs from it by at most $1.3 \times 10^{-4}$ posterior standard
+deviations; the R vignette's section "Official and forked R-INLA" names
+the fixes behind that. The default numerics agree with R-INLA to within
+0.002 posterior standard deviations. Their log marginal likelihood is
+0.38 lower, as R-INLA's estimate includes an offset that depends on its
+integration design; the two Gaussian estimates agree to 0.004 (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a Bayesian linear regression of SO2 concentrations on climate
+   and industry, with R-INLA's default priors, and compared it with least
+   squares.
+2. Predicted the mean SO2 of new cities from rows with a missing
+   response.
+3. Set informative priors on the coefficients and on the error
+   precision.
+4. Replaced the normal errors by Student's t, and compared the two models
+   with DIC, WAIC and the logarithmic score.
+5. Fitted a regression with AR(1) errors to quarterly unemployment rates.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

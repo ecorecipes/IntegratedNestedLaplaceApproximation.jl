@@ -240,7 +240,7 @@ any attribution its licence asks for. Cite the source in both vignettes.
   in. The R vignette downloads or writes them in its `## Data` section when it
   is rendered (so render it first), and the files are listed, with a comment
   saying why, in a `.gitignore` in the vignette's directory (as
-  `09_brinla_regression/.gitignore`). The README's table says "written at
+  `02_linear_regression/.gitignore`). The README's table says "written at
   render time".
 
 ## Rendering
