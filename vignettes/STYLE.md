@@ -276,7 +276,12 @@ From `vignettes/`, one render at a time:
    Stop Quarto's Julia server after each Julia render (`quarto call engine
    julia kill` if `stop` refuses). Otherwise it stays up for five minutes and
    the next render reuses it, with the environment (depot, variables) it was
-   started with.
+   started with. The server belongs to the user account: two people or
+   agents rendering at once on one account share it, so give each its own
+   (Quarto keeps it under `$HOME/Library/Caches/quarto/julia` on macOS, so a
+   separate `HOME`, with `QUARTO_JULIA` naming the Julia binary). Set
+   `GKSwstype=nul` for headless renders: otherwise GR may start its Qt
+   viewer for an SVG figure and wait for it for ever.
 4. Check the `.md` files: no errors, warnings or "Precompiling" output, and
    every number quoted in the prose. Delete figures that the render no longer
    makes from `*_files/figure-commonmark/`; Quarto leaves them there. The PDF
@@ -286,7 +291,19 @@ From `vignettes/`, one render at a time:
    `R/results_*.json` files (HTML and PDF renders are not checked in), after
    `julia dev/check_public_refs.jl` from the repository's root.
 
-R-INLA's results repeat from render to render with the settings of the Setup.
-Its start-up tuning of a few routines is still timed, so in principle the last
-digits can change between runs; if `INLACompat()` and the forked build ever
-differ in the last digits, render the R vignette again.
+R-INLA's results repeat from render to render with the settings of the Setup,
+as long as the machine is not too busy: its start-up tuning of a few routines
+is still timed, and under heavy load it can take another branch, which moved
+a hyperparameter's summaries by 4e-5 posterior sd in one render. The
+committed renders therefore run both builds' programs through the constant
+clock of `test/reference/deterministic` (see `test/reference/README.md`):
+`INLA_CALL` and `INLA_FORK_CALL` name a wrapper per build that runs its `inla`
+binary with the clock and the build's `libmimalloc` preloaded,
+
+```bash
+exec /usr/bin/env DYLD_INSERT_LIBRARIES="<clock>/libfakeclock.dylib:<build>/lib/libmimalloc.dylib" "<build>/bin/inla" "$@"
+```
+
+kept as `<wrapper>/bin/inla.run` beside a link to the build's `BUILDINFO`, so
+that the results still record the build. `INLACompat()` then reproduces the
+forked build bit for bit.
