@@ -386,3 +386,16 @@ p = conflict_pvalues(r, :region)  # one p-value per region; small ones flag conf
 s = posterior_sample(r, 1000)     # joint samples: s["t"], s["Predictor"], s.theta
 hyperparameter_sample(r, 1000)    # DataFrame of hyperparameters on the user scale
 ```
+
+## Excursion sets
+
+Where the field exceeds a level jointly, rather than node by node, is an
+excursion set, and the uncertainty of a contour map is measured likewise
+(the R package excursions' `excursions.inla` and `contourmap.inla`):
+
+```julia
+ex = excursions(r, "t"; u = 0, method = :QC, alpha = 0.05)   # ex.E, ex.F
+m = contour_map(r, "t"; n_levels = 3, measures = (:P2,))
+```
+
+[Excursion sets and contour maps](@ref) describes them.

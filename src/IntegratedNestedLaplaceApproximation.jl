@@ -340,6 +340,12 @@ include("frontend/knmodels.jl")
 # Small R-INLA helpers (inla.link.invqpoisson).
 include("frontend/rinla_helpers.jl")
 include("frontend/rinla_names.jl")
+# Excursion sets, contour credible regions and contour maps (the R package
+# excursions), after the fits and stacks they take.
+include("excursions/gaussian_integration.jl")
+include("excursions/excursion_sets.jl")
+include("excursions/contour_maps.jl")
+include("excursions/fits.jl")
 include("frontend/deprecated.jl")
 
 # MIT implementations that replace GPL-derived and Numerical Recipes code
@@ -469,6 +475,9 @@ export latent_graph, priors_used, scopy_summary, nmix_lambda_fitted, iidkd_sampl
 export barrier_pcmatern, barrier_fem, barrier_q, barrier_polygon, BarrierFEM
 # R-INLA's inla.knmodels and inla.knmodels.sample.
 export knmodels, knmodels_sample
+# The excursions package's excursion sets, contour credible regions, contour
+# maps and Gaussian integrals.
+export excursions, Excursions, contour_map, ContourMap, gaussian_probability
 # R-INLA's graph files.
 export read_graph, write_graph, debug_graph, geobugs2inla
 # R-INLA's model and SPDE helpers.
