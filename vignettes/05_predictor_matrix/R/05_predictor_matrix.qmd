@@ -1,0 +1,493 @@
+---
+title: "The predictor matrix, linear combinations, constraints and stacks in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+In a latent Gaussian model each observation depends on the latent field
+through its linear predictor. By default the formula builds it: each
+observation gets the intercept, its covariates times their coefficients,
+and one node of each random effect. INLA can also combine the latent
+field more freely, and compute the posteriors of combinations of it
+[@gomezrubio2020bayesianinference, ch. 6]:
+
+| Feature | R-INLA | Use |
+|:--|:--|:--|
+| predictor matrix | `control.predictor = list(A = A)` | observations that are linear combinations of the predictor |
+| a term's matrix | `f(..., A.local = A)` | a term that enters an observation through several of its nodes |
+| values | `f(..., values = v)` | the values at which a term is defined |
+| linear combinations | `lincomb = inla.make.lincombs(...)` | the posteriors of linear combinations of the latent field |
+| constraints | `f(..., constr, extraconstr)` | linear constraints, which make terms identifiable |
+| data stacks | `inla.stack()` | blocks of data, each with its own predictor matrix |
+
+The main example is a classic of smoothing binary time series: the
+rainfall in Tokyo on each day of the year [@kitagawa1987non;
+@rue2005gaussian]. Small simulated data sets, after R-INLA's vignettes
+on the A-local feature [@rue2025local], on `values` [@rue2025note] and on
+factors in stacks [@krainski2023avoiding], show the other features. The
+vignette follows @gomezrubio2020bayesianinference [§6.2, §6.3 and §6.6]
+and @krainski2019advanced [§1.6.4]. It fits the models with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2026inla], an R [@rcoreteam2026r] package, and draws the figures
+with ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../05_predictor_matrix.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+library(INLA)
+library(Matrix)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+For each day of the year, `time`, the Tokyo data give the number of the
+years 1983 and 1984 in which more than 1 mm of rain fell in Tokyo on that
+day, `y`, out of `n`: 2, or 1 for 29 February [@kitagawa1987non]:
+
+```{r}
+tokyo <- read.csv("../tokyo.csv")
+head(tokyo, 5)
+```
+
+The simulated data sets are described where they are used.
+
+## The model
+
+The number of rainy years on day $t$ is binomial, with a probability of
+rain $p_t$ that varies smoothly over the year:
+
+$$
+y_t \sim \text{Binomial}(n_t, p_t), \qquad
+\operatorname{logit}(p_t) = \beta_0 + f_t, \qquad t = 1, \dots, 366 .
+$$
+
+The smooth effect $f$ is a cyclic second-order random walk: its second
+differences $f_{t+1} - 2 f_t + f_{t-1}$ are independent $N(0, \tau^{-1})$,
+and day 366 is followed by day 1 [@rue2005gaussian]. A random walk sets
+the differences between its values but not their level, so by default
+`rw2` is constrained to sum to zero, which leaves the level to the
+intercept. The precision $\tau$ has R-INLA's default log-gamma prior:
+
+```{r}
+formula <- y ~ 1 + f(time, model = "rw2", cyclic = TRUE)
+```
+
+## Fitting the model
+
+```{r}
+fit <- inla(formula, family = "binomial", Ntrials = n, data = tokyo,
+            control.predictor = list(compute = TRUE))
+summary(fit)
+```
+
+## Results
+
+### Fixed effects
+
+The intercept is the log-odds of rain averaged over the days of the year:
+
+```{r}
+fit$summary.fixed
+```
+
+### Hyperparameters
+
+```{r}
+fit$summary.hyperpar
+```
+
+### Random effects
+
+The smooth effect of the first days of the year:
+
+```{r}
+head(fit$summary.random$time, 5)
+```
+
+### Fitted values
+
+The fitted values are the daily probabilities of rain:
+
+```{r}
+#| label: fig-tokyo
+#| fig-cap: "Posterior mean and 95% credible interval of the probability of rain on each day of the year in Tokyo, with the observed proportions of rainy years."
+p <- fit$summary.fitted.values
+ggplot(cbind(tokyo, p), aes(time)) +
+    geom_ribbon(aes(ymin = `0.025quant`, ymax = `0.975quant`), alpha = 0.3) +
+    geom_line(aes(y = mean)) +
+    geom_point(aes(y = y / n), size = 0.8, alpha = 0.5) +
+    labs(x = "day of the year", y = "probability of rain") +
+    theme_minimal()
+```
+
+The probability of rain peaks three times, in early April, in late June,
+the rainy season, and in late September, and is lowest in December and
+January.
+
+## The predictor matrix
+
+A predictor matrix $A$ makes the predictor of each observation a linear
+combination of the predictors that the formula defines, $\eta^* = A
+\eta$ [@gomezrubio2020bayesianinference, §6.2]. In `lagged.csv`,
+simulated after @rue2025local, each response depends on two nodes of an
+iid effect,
+
+$$
+y_i = 1 + x_i + x_{i-1} + \epsilon_i, \qquad i = 1, \dots, 100,
+$$
+
+with $x_0 = 0$ and standard normal $x_i$ and $\epsilon_i$. With
+$A = I + L$, where $L$ shifts the predictor down by one row,
+$\eta^*_i = \eta_i + \eta_{i-1}$:
+
+```{r}
+#| warning: false
+lagged <- read.csv("../lagged.csv")
+n <- nrow(lagged)
+shift <- sparseMatrix(i = 2:n, j = 1:(n - 1), x = 1, dims = c(n, n))
+fit_A <- inla(y ~ 1 + f(i, model = "iid"), data = lagged,
+              control.predictor = list(A = Diagonal(n) + shift, compute = TRUE))
+fit_A$summary.fixed
+```
+
+The matrix multiplies the whole predictor, the intercept included, which
+enters each observation twice: its estimate is about half that of the
+fits below. R-INLA warns about this whenever a predictor matrix is given
+with an intercept in the formula (the warning is not shown here).
+
+## A term's own matrix
+
+To let only the iid effect enter through two nodes, give the term a
+matrix of its own: `A.local` adds $\sum_j A_{ij} x_j$ to the predictor of
+observation $i$, besides the node that the term's index gives it. Here
+`A.local = shift` adds $x_{i-1}$. The same model can be written with a
+copy of the effect at the previous index, `im`
+[@gomezrubio2020bayesianinference, §6.5]:
+
+```{r}
+fit_local <- inla(y ~ 1 + f(i, model = "iid", A.local = shift), data = c(as.list(lagged), list(shift = shift)))
+lagged$im <- c(NA, 1:(n - 1))
+fit_copy <- inla(y ~ 1 + f(i, model = "iid") + f(im, copy = "i"), data = lagged)
+fits <- list(fit_A, fit_local, fit_copy)
+data.frame(model = c("predictor matrix", "term's matrix", "copy"),
+           intercept = sapply(fits, function(f) f$summary.fixed[1, "mean"]),
+           sd = sapply(fits, function(f) f$summary.fixed[1, "sd"]),
+           mlik = sapply(fits, function(f) f$mlik[1, 1]))
+```
+
+The term's own matrix and the copy fit the same model: their intercepts
+agree to five digits, consistent with the simulation's 1, and their log
+marginal likelihoods differ by 0.0007. A copy is only nearly exact:
+R-INLA ties it to the original by a large fixed precision rather than
+equating them [@rue2025local].
+
+## The values of a term
+
+A term is defined at the sorted distinct values of its index, unless
+`values` gives them [@rue2025note]. `years.csv` is simulated after
+@rue2025note: around a level of 10, an AR(1) process over the years
+2000–2025, with lag-one correlation 0.8, plus noise, without the years
+2021 and 2022:
+
+```{r}
+years <- read.csv("../years.csv")
+years$year[20:24]
+```
+
+Without `values`, an AR(1) term has a node for each year in the data,
+and treats the years on either side of the gap, 2020 and 2023, as
+neighbours. With `values = 2000:2025` it has a node for each year:
+
+```{r}
+#| warning: false
+fit_years <- inla(y ~ 1 + f(year, model = "ar1"), data = years)
+fit_values <- inla(y ~ 1 + f(year, model = "ar1", values = 2000:2025), data = years)
+fits <- list(fit_years, fit_values)
+data.frame(values = c("from the data", "2000:2025"),
+           nodes = sapply(fits, function(f) nrow(f$summary.random$year)),
+           rho = sapply(fits, function(f) f$summary.hyperpar["Rho for year", "mean"]),
+           sd = sapply(fits, function(f) f$summary.hyperpar["Rho for year", "sd"]))
+```
+
+```{r}
+#| label: fig-years
+#| fig-cap: "Posterior means of the intercept plus the AR(1) term with a node for each year, with the data."
+ar <- fit_values$summary.random$year
+ggplot(ar, aes(ID, fit_values$summary.fixed[1, "mean"] + mean)) +
+    geom_line() +
+    geom_point(aes(year, y), data = years) +
+    labs(x = "year", y = "y") +
+    theme_minimal()
+```
+
+R-INLA warns when an AR(1) term has irregular locations and no `values`
+(the warning is not shown here). The two estimates of $\rho$ hardly
+differ here, but the models do: without `values` the term has no nodes
+for 2021 and 2022, and puts 2020 and 2023 one step apart, where the
+simulation put them three. With `values`, the term's posterior means at
+2021 and 2022 interpolate between those of 2020 and 2023 (@fig-years).
+
+## Linear combinations
+
+Linear combinations of the latent field have posterior marginals of their
+own, computed with the fit but without changing it
+[@gomezrubio2020bayesianinference, §6.3; @krainski2019advanced, §1.6.4].
+In 1984, a leap year, day $t$ fell in the month given by:
+
+```{r}
+month <- as.integer(format(as.Date("1984-01-01") + tokyo$time - 1, "%m"))
+```
+
+The log-odds of rain averaged over the days of each month is the
+intercept plus the average of $f$ over the month's days: a combination
+with weight 1 on the intercept and a row of weights on the nodes of $f$,
+one row for each month:
+
+```{r}
+W <- t(sapply(1:12, function(m) (month == m) / sum(month == m)))
+lincombs <- inla.make.lincombs("(Intercept)" = rep(1, 12), time = W)
+fit_lc <- inla(formula, family = "binomial", Ntrials = n, data = tokyo, lincomb = lincombs)
+monthly <- fit_lc$summary.lincomb.derived
+data.frame(month = month.abb, mean = monthly$mean, sd = monthly$sd, lower = monthly$`0.025quant`,
+           upper = monthly$`0.975quant`)
+```
+
+The log-odds of rain is highest in June, the rainy season, at $-0.36$,
+and lowest in December and January, at $-1.99$ and $-1.81$.
+
+## Constraints
+
+The sum-to-zero constraint of the random walk makes the intercept the
+log-odds averaged over the year. Other constraints identify the random
+walk in other ways [@gomezrubio2020bayesianinference, §6.6]: here
+`constr = FALSE` drops the default constraint, and `extraconstr`, a
+matrix $A$ and a vector $e$ for the constraints $A f = e$, makes $f$
+average zero over January instead. The intercept is then January's
+log-odds:
+
+```{r}
+january <- matrix((month == 1) / 31, nrow = 1)
+formula_jan <- y ~ 1 + f(time, model = "rw2", cyclic = TRUE, constr = FALSE,
+                         extraconstr = list(A = january, e = 0))
+fit_jan <- inla(formula_jan, family = "binomial", Ntrials = n, data = tokyo,
+                control.predictor = list(compute = TRUE))
+fit_jan$summary.fixed
+```
+
+The constraint changes how the predictor is split between the intercept
+and the random walk. It also changes the fit a little, as
+@gomezrubio2020bayesianinference [§6.6] warns after @goicoa2018spatio:
+the posterior medians of the random walk's precision under the two
+constraints, and the largest change in the posterior means of the daily
+probabilities of rain, also in units of their posterior standard
+deviations:
+
+```{r}
+d <- fit_jan$summary.fitted.values$mean - fit$summary.fitted.values$mean
+list(precision = c(fit$summary.hyperpar[1, "0.5quant"], fit_jan$summary.hyperpar[1, "0.5quant"]),
+     largest_change = max(abs(d)), in_sd = max(abs(d) / fit$summary.fitted.values$sd))
+```
+
+The posterior median of the precision falls from about 15,400 to about
+11,900, and the probabilities of rain move by up to 0.012, about a fifth
+of their posterior standard deviation. The new intercept, January's
+log-odds, is $-1.80$, close to the January combination above.
+
+## Data stacks
+
+A data stack holds blocks of data, each with its own predictor matrix
+and effects, and tags their rows, so that the results of each block can
+be found after the fit [@krainski2019advanced]. A common use is
+prediction: a block with the data and a block of new cases with missing
+responses. `factors.csv`, simulated after @krainski2023avoiding, has 12
+observations of
+
+$$
+y = 3a - b + 2(d - 1) + x + \epsilon
+$$
+
+for two binary covariates $a$ and $b$, a factor $d$ with levels 0, 1 and
+2, a uniform covariate $x$ and errors $\epsilon$ of standard deviation
+0.1:
+
+```{r}
+factors <- read.csv("../factors.csv")
+factors$d <- factor(factors$d)
+head(factors, 5)
+```
+
+In a stack, a factor is safest as the columns of its design matrix
+[@krainski2023avoiding]: here the indicators of levels 1 and 2 of $d$,
+level 0 being the reference, and a column of ones for the intercept,
+`b0`. The prediction block holds two new cases:
+
+```{r}
+design <- function(df) data.frame(b0 = 1, model.matrix(~ a + b + d + x, df)[, -1])
+new_cases <- data.frame(a = c(0, 1), b = c(1, 0), d = factor(c(0, 2), levels = levels(factors$d)), x = 0.5)
+estimation <- inla.stack(data = list(y = factors$y), A = list(1), effects = list(design(factors)), tag = "est")
+prediction <- inla.stack(data = list(y = NA), A = list(1), effects = list(design(new_cases)), tag = "pred")
+stack <- inla.stack(estimation, prediction)
+fit_stack <- inla(y ~ 0 + b0 + a + b + d1 + d2 + x, data = inla.stack.data(stack),
+                  control.predictor = list(A = inla.stack.A(stack), compute = TRUE))
+fit_stack$summary.fixed
+```
+
+`inla.stack.index()` gives the rows of each tag, here those of the
+predictions:
+
+```{r}
+fit_stack$summary.fitted.values[inla.stack.index(stack, "pred")$data, ]
+```
+
+The coefficients are close to those of the simulation: $-2$ for the
+intercept, 3 for $a$, $-1$ for $b$, 2 and 4 for levels 1 and 2 of $d$,
+and 1 for $x$. The two predictions, $-2.50$ and $5.56$, are close to the
+means of the new cases, $-2.5$ and $5.5$.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variables
+`INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes' README), and
+writes the summaries of both builds' fits for the Julia vignette's
+comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(tokyo = fit, lincombs = fit_lc, january = fit_jan, predictor_matrix = fit_A,
+                      term_matrix = fit_local, copy = fit_copy, years = fit_years, values = fit_values,
+                      stack = fit_stack)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(tokyo, lagged, years, stack_data, stack_A, lincombs, january) {
+    library(Matrix)
+    n <- nrow(lagged)
+    shift <- sparseMatrix(i = 2:n, j = 1:(n - 1), x = 1, dims = c(n, n))
+    formula <- y ~ 1 + f(time, model = "rw2", cyclic = TRUE)
+    fit_tokyo <- function(formula, ...) inla(formula, family = "binomial", Ntrials = n, data = tokyo, ...)
+    fits <- list(
+        tokyo = fit_tokyo(formula, control.predictor = list(compute = TRUE)),
+        lincombs = fit_tokyo(formula, lincomb = lincombs),
+        january = fit_tokyo(y ~ 1 + f(time, model = "rw2", cyclic = TRUE, constr = FALSE,
+                                      extraconstr = list(A = january, e = 0)),
+                            control.predictor = list(compute = TRUE)),
+        predictor_matrix = inla(y ~ 1 + f(i, model = "iid"), data = lagged,
+                                control.predictor = list(A = Diagonal(n) + shift, compute = TRUE)),
+        term_matrix = inla(y ~ 1 + f(i, model = "iid", A.local = shift),
+                           data = c(as.list(lagged), list(shift = shift))),
+        copy = inla(y ~ 1 + f(i, model = "iid") + f(im, copy = "i"), data = lagged),
+        years = inla(y ~ 1 + f(year, model = "ar1"), data = years),
+        values = inla(y ~ 1 + f(year, model = "ar1", values = 2000:2025), data = years),
+        stack = inla(y ~ 0 + b0 + a + b + d1 + d2 + x, data = stack_data,
+                     control.predictor = list(A = stack_A, compute = TRUE)))
+    list(fits = fits, build = rinla_build())
+}, tokyo = tokyo, lagged = lagged, years = years, stack_data = inla.stack.data(stack),
+   stack_A = inla.stack.A(stack), lincombs = lincombs, january = january)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects, the hyperparameters and the linear
+combinations, in units of the forked build's posterior standard
+deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (NROW(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar),
+      "linear combinations (sd)" = largest(a$summary.lincomb.derived, b$summary.lincomb.derived))
+})
+knitr::kable(ifelse(is.na(differences), "", ifelse(abs(differences) >= 1, sprintf("%.0f", differences),
+                                                     sprintf("%.1e", differences))), align = "r")
+```
+
+The two builds agree to within $1.2 \times 10^{-5}$ posterior standard
+deviations. Fits of five of the models with the official program plus a
+single fix show that the fix of the skewness correction of the
+hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+explains all but about $5 \times 10^{-8}$ of the differences: it moves
+the summaries of the hyperparameters and the log marginal likelihoods,
+and through them the rest. In the binomial models of the rainfall, the
+fix of the units of the variational Bayes correction of the means
+[@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+explains the remainder, in the intercept.
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a binomial model with a cyclic second-order random walk to the
+   daily rainfall in Tokyo.
+2. Made each predictor the sum of two with a predictor matrix, and saw
+   that it multiplies every term, the intercept included.
+3. Let only one term enter through two of its nodes, with `A.local` and
+   with a copy.
+4. Defined an AR(1) term at years without data with `values`.
+5. Computed the posteriors of the monthly log-odds of rain as linear
+   combinations of the latent field.
+6. Replaced the default sum-to-zero constraint of a random walk by an
+   extra constraint.
+7. Predicted new cases from a data stack, with a factor given by its
+   design matrix.
+8. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
