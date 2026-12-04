@@ -125,6 +125,8 @@ include("impact/include_test.jl")
         include_test("frontend/test_families_gaps_inla.jl")
         # UserLatent with a mean (rgeneric's mu)
         include_test("latent/test_user_latent_mean.jl")
+        # ar1's mean hyperparameter, free and fixed, end to end
+        include_test("latent/test_ar1_mean.jl")
         # UserLikelihood: R-INLA's cloglike
         include_test("frontend/test_user_likelihood.jl")
         # R-INLA's families re-expressed with Family(...): parity with the built-ins and R-INLA
