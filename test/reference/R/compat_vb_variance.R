@@ -25,7 +25,7 @@ for (eb in c(FALSE, TRUE)) {
                  description = paste("VB variance correction, Poisson iid + rw1", if (eb) "(int.strategy eb)" else ""))
 }
 
-tokyo <- read.csv(file.path("vignettes", "02_time_series", "tokyo.csv"))
+tokyo <- read.csv(file.path("vignettes", "30_seasonal_time_series", "tokyo.csv"))
 pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
 r <- golden_inla(y ~ -1 + f(time, model = "rw1", cyclic = TRUE, scale.model = TRUE, hyper = pc), family = "binomial",
                  Ntrials = n, data = tokyo, control.compute = criteria, control.inla = list(control.vb = vb))

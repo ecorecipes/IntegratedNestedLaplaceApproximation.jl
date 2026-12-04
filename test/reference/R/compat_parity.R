@@ -12,7 +12,7 @@ inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE, safe =
 vig <- function(...) file.path("vignettes", ...)
 germany <- read.csv(vig("44_disease_mapping", "germany.csv"))
 edges <- read.csv(vig("44_disease_mapping", "germany_graph.csv"))
-drivers <- read.csv(vig("02_time_series", "drivers.csv"))
+drivers <- read.csv(vig("30_seasonal_time_series", "drivers.csv"))
 n <- nrow(germany)
 W <- sparseMatrix(i = c(edges$i, edges$j), j = c(edges$j, edges$i), x = 1, dims = c(n, n))
 pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))

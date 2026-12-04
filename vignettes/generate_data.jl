@@ -1,10 +1,11 @@
 # Simulated data for the vignettes, with fixed seeds, written as CSV files into
 # the directories of the vignettes that use them, so that the Julia and R
 # vignettes read identical inputs. Values are rounded to a few decimals, which
-# both languages read back as the same doubles. Run from this directory, for
-# every vignette or for the ones named:
+# both languages read back as the same doubles. Each generator has its own
+# seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
-#   julia --project=. generate_data.jl 05_predictor_matrix
+#   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
+using IntegratedNestedLaplaceApproximation: Poisson
 using CSV, DataFrames, Random
 
 function out(df, dir, file)
@@ -45,10 +46,23 @@ const generators = Dict{String, Function}(
         ys = 3 .* a .- b .+ 2 .* (d .- 1) .+ xs .+ 0.1 .* randn(rng, length(grid))
         out(DataFrame(a = a, b = b, d = d, x = xs, y = round.(ys; digits = 4)), dir, "factors.csv")
     end,
+    # Two responses at each of 100 times: a Gaussian measurement whose mean
+    # is a linear predictor η₁ of a covariate and a smooth effect of time,
+    # and a count whose log mean is a multiple of the same linear predictor.
+    "48_multiple_likelihoods" => function ()
+        rng = Xoshiro(20261204)
+        n = 100
+        t = 1:n
+        x = round.(randn(rng, n); digits = 3)
+        u = round.(sin.(t ./ 12) .+ 0.5 .* cos.(t ./ 5); digits = 3)
+        eta1 = 1.0 .+ 0.5 .* x .+ u
+        y1 = round.(eta1 .+ 0.3 .* randn(rng, n); digits = 3)
+        y2 = [rand(rng, Poisson(exp(0.5 + 0.8 * e))) for e in eta1]
+        out(DataFrame(t = t, x = x, u = u, y1 = y1, y2 = y2), "48_multiple_likelihoods", "joint.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
-for name in which
-    haskey(generators, name) || error("no generator for $name")
-    generators[name]()
-end
+unknown = setdiff(which, keys(generators))
+isempty(unknown) || error("no generator for ", join(unknown, ", "))
+foreach(name -> generators[name](), which)

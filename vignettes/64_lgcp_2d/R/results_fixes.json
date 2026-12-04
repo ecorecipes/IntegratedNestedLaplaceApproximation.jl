@@ -1,0 +1,34 @@
+{
+  "build": {
+    "INLA": "26.11.21",
+    "program": "26.11.21+fixes-d03d4cd",
+    "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
+    "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
+  },
+  "fits": {
+    "lgcp": {
+      "fixed": {
+        "name": ["Intercept"],
+        "mean": [0.85337216903136148],
+        "sd": [0.47645298944985165],
+        "q025": [-0.13204289199528024],
+        "q50": [0.87011933335873159],
+        "q975": [1.7425021799540044]
+      },
+      "hyperpar": {
+        "name": ["Range for field", "Stdev for field"],
+        "mean": [1.8060659086076591, 1.0865024716820011],
+        "sd": [0.21964883985175115, 0.088840319214289615],
+        "q025": [1.4173487562381104, 0.92227076158144405],
+        "q50": [1.791168225669302, 1.0828384111497875],
+        "q975": [2.2809186514590589, 1.2718254679715488]
+      },
+      "mlik": {
+        "integration": 2293.6792614025903,
+        "gaussian": 2294.1228709795937
+      },
+      "dic": null,
+      "waic": null
+    }
+  }
+}

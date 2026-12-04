@@ -66,32 +66,16 @@ nc_sids <- function() {
 }
 
 exports <- list(
-    "02_time_series" = function() {
-        data(Tokyo, Drivers, package = "INLA")
-        out(Tokyo, "02_time_series", "tokyo.csv")
-        out(Drivers, "02_time_series", "drivers.csv")
-    },
-    "44_disease_mapping" = function() {
-        data(Germany, package = "INLA")
-        out(Germany, "44_disease_mapping", "germany.csv")
-        out(graph_edges(system.file("demodata/germany.graph", package = "INLA")), "44_disease_mapping",
-            "germany_graph.csv")
-        out(germany_map(), "44_disease_mapping", "germany_map.csv", quote = FALSE)
-    },
-    "04_survival" = function() {
-        data(Kidney, package = "INLA")
-        out(Kidney, "04_survival", "kidney.csv")
-    },
-    "05_spde" = function() {
-        data(SPDEtoy, package = "INLA")
-        out(SPDEtoy, "05_spde", "spdetoy.csv")
-    },
     "01_inla_basics" = function() {
         data(Surg, package = "INLA")
         out(Surg, "01_inla_basics", "surg.csv")
     },
     "04_posterior_marginals" = function() {
         out(epil(), "04_posterior_marginals", "epil.csv")
+    },
+    "05_predictor_matrix" = function() {
+        data(Tokyo, package = "INLA")
+        out(Tokyo, "05_predictor_matrix", "tokyo.csv")
     },
     "09_model_criteria" = function() {
         out(epil(), "09_model_criteria", "epil.csv")
@@ -101,9 +85,26 @@ exports <- list(
         data(Seeds, package = "INLA")
         out(Seeds, "12_glmm_binomial", "seeds.csv")
     },
-    "05_predictor_matrix" = function() {
-        data(Tokyo, package = "INLA")
-        out(Tokyo, "05_predictor_matrix", "tokyo.csv")
+    "30_seasonal_time_series" = function() {
+        data(Tokyo, Drivers, package = "INLA")
+        out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
+        out(Drivers, "30_seasonal_time_series", "drivers.csv")
+    },
+    "44_disease_mapping" = function() {
+        data(Germany, package = "INLA")
+        out(Germany, "44_disease_mapping", "germany.csv")
+        out(graph_edges(system.file("demodata/germany.graph", package = "INLA")), "44_disease_mapping",
+            "germany_graph.csv")
+        out(germany_map(), "44_disease_mapping", "germany_map.csv", quote = FALSE)
+    },
+    "52_spde_intro" = function() {
+        data(SPDEtoy, package = "INLA")
+        out(SPDEtoy, "52_spde_intro", "spdetoy.csv")
+    },
+    ## The old vignette still to be rewritten (wave 2: 37).
+    "04_survival" = function() {
+        data(Kidney, package = "INLA")
+        out(Kidney, "04_survival", "kidney.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

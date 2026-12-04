@@ -1,0 +1,496 @@
+---
+title: "Parametric survival models in R-INLA: proportional hazards and accelerated failure times"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+**Survival analysis** models the time $T$ until an event, such as death.
+Some times are **censored**: the study ended, or the subject was lost to
+follow-up, before the event, so that we only know that $T$ exceeds the
+time observed. A distribution of $T$ can be described by its survival
+function $S(t) = P(T > t)$ or by its **hazard** $h(t)$, the rate of
+events at time $t$ among those still at risk, with
+$S(t) = \exp\{-\int_0^t h(u)\, du\}$. With $\delta_i = 1$ for an event
+and $0$ for a censored time $t_i$, the likelihood is
+
+$$
+\prod_{i} h(t_i)^{\delta_i}\, S(t_i)
+$$
+
+[@klein2003survival]. A **parametric** survival model gives $T$ a
+distribution with a few parameters, and covariates act through a linear
+predictor $\eta_i$ in one of two ways. In a **proportional hazards** (PH)
+model they multiply the hazard,
+
+$$
+h_i(t) = h_0(t)\, e^{\eta_i},
+$$
+
+and in an **accelerated failure time** (AFT) model they stretch or shrink
+time,
+
+$$
+\log T_i = \mu_i + \sigma \varepsilon_i ,
+$$
+
+with errors $\varepsilon_i$ of a fixed distribution. The Weibull
+distribution, and the exponential within it, is both a PH and an AFT
+model. R-INLA has the likelihoods of the common ones
+[@martino2011approximate; @alvares2024bayesian]:
+
+| Model | R-INLA's `family` | Survival function | Kind |
+|:--|:--|:--|:--|
+| exponential | `exponentialsurv` | $e^{-\lambda t}$ | PH and AFT |
+| Weibull (variant 0) | `weibullsurv` | $\exp(-\lambda t^\alpha)$ | PH |
+| Weibull (variant 1) | `weibullsurv` | $\exp\{-(\lambda t)^\alpha\}$ | AFT |
+| log-normal | `lognormalsurv` | $1 - \Phi\{(\log t - \eta)\sqrt{\tau}\}$ | AFT |
+| log-logistic | `loglogisticsurv` | $1 / (1 + t^\alpha / \lambda)$ | AFT |
+| Gompertz | `gompertzsurv` | $\exp\{-\lambda (e^{\alpha t} - 1)/\alpha\}$ | PH |
+
+Here $\lambda = e^{\eta}$, and $\alpha$ and $\tau$ are hyperparameters.
+
+The vignette follows the larynx cancer example of @wang2018bayesian
+[ch. 6], with the models and priors of @alvares2024bayesian [sec. 3] and
+@rustand2026bayesian [secs 2.2–2.3]; @gomezrubio2020bayesianinference
+[secs 10.3 and 10.5] fits parametric and AFT models in the same way. The
+data are the survival times of 90 men with cancer of the larynx
+[@kardaun1983statistical; @klein2003survival], from the R package brinla
+[@faraway2023brinla]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with the survival package [@therneau2026survival;
+@therneau2000modeling] for the classical fits and figures drawn by
+ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../36_parametric_survival.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(survival)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The data are distributed with brinla under the GNU General Public
+License, so they are not part of this repository: this vignette reads
+them from brinla's repository, at a fixed commit, and writes the CSV file
+that the Julia vignette reads (render this vignette first).
+
+```{r}
+brinla <- "https://raw.githubusercontent.com/julianfaraway/brinla/80c4ea33c4319f194d9212e8b9dfde34396be662"
+load(gzcon(url(paste0(brinla, "/data/larynx.rda"))))
+write.csv(larynx, "../larynx.csv", row.names = FALSE)
+head(larynx, 5)
+```
+
+The 90 men were diagnosed with cancer of the larynx at a Dutch hospital
+between 1970 and 1978 [@kardaun1983statistical]. `time` is the time from
+their first treatment to death (`delta` = 1) or to the end of the study
+(`delta` = 0), `stage` the stage of the cancer (1 to 4), and `age` and
+`diagyr` their age and year of diagnosis. The documentation of the data
+gives the times in months, but they are in years: for the men alive at
+the end of the study, the year of diagnosis plus the time is always
+between 80.2 and 81.2, as it should be if the study ended early in 1981.
+
+```{r}
+alive <- larynx$delta == 0
+c(men = nrow(larynx), deaths = sum(larynx$delta), longest = max(larynx$time))
+range(larynx$diagyr[alive] + larynx$time[alive])
+table(stage = larynx$stage, death = larynx$delta)
+```
+
+The **Kaplan–Meier** estimates of the survival functions of the four
+stages make no assumption about their shape:
+
+```{r}
+#| label: fig-km
+#| fig-cap: "Kaplan–Meier estimates of the survival functions of the four stages."
+larynx$stage <- factor(larynx$stage)
+km <- survfit(Surv(time, delta) ~ stage, data = larynx)
+km_data <- data.frame(time = c(rep(0, 4), km$time), survival = c(rep(1, 4), km$surv),
+                      stage = c(levels(larynx$stage), rep(levels(larynx$stage), km$strata)))
+ggplot(km_data, aes(time, survival, colour = stage)) +
+    geom_step() +
+    labs(x = "years", y = "survival", colour = "stage") +
+    theme_minimal()
+```
+
+Survival is worse at later stages, most of all at stage 4.
+
+## The model
+
+The main model is a Weibull PH model. The hazard of man $i$ is
+
+$$
+h_i(t) = \alpha t^{\alpha - 1} e^{\eta_i}, \qquad
+\eta_i = \beta_0 + \beta_{\text{stage}_i} + \beta_{\text{age}}\, \text{age}_i ,
+$$
+
+with $\beta_{\text{stage}} = 0$ for stage 1. The shape $\alpha$ makes the
+hazard grow ($\alpha > 1$) or fall ($\alpha < 1$) with time; $\alpha = 1$
+is the exponential model, whose hazard is constant. R-INLA's default
+prior for $\alpha$ is a penalised complexity (PC) prior
+[@simpson2017penalising] with rate $\lambda = 5$, which shrinks the model
+towards that exponential base model. The fixed effects have R-INLA's
+default priors: flat for the intercept, and $N(0, 1000)$ for the others.
+
+`inla.surv` makes the survival response from the times and the event
+indicators:
+
+```{r}
+formula <- inla.surv(time, delta) ~ stage + age
+```
+
+## Fitting the model
+
+`control.compute` asks for DIC and WAIC, and keeps what joint posterior
+sampling needs (`config = TRUE`):
+
+```{r}
+fit_weibull <- inla(formula, family = "weibullsurv", data = larynx,
+                    control.compute = list(dic = TRUE, waic = TRUE, config = TRUE))
+summary(fit_weibull)
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fit_weibull$summary.fixed
+```
+
+In a PH model, $e^{\beta}$ is a **hazard ratio**. Against stage 1, the
+hazard of death is about 5 times as high at stage 4, with a 95% credible
+interval from 2.4 to 11.5, and each year of age multiplies it by about
+1.02:
+
+```{r}
+hazard_ratios <- exp(fit_weibull$summary.fixed[-1, c("mean", "0.025quant", "0.975quant")])
+round(hazard_ratios, 3)
+```
+
+(These are the exponentials of the posterior means and quantiles of the
+coefficients; the posterior mean of a hazard ratio itself is a little
+larger.)
+
+### The shape of the hazard
+
+```{r}
+fit_weibull$summary.hyperpar
+```
+
+The posterior mean of $\alpha$ is 1.07, and its 95% credible interval
+contains 1: the hazard grows a little with time, if at all, and the
+exponential model, $\alpha = 1$, is consistent with the data. The
+posterior is skewed, with its mode near 1, where the PC prior has its
+peak.
+
+```{r}
+#| label: fig-alpha
+#| fig-cap: 'Posterior density of the Weibull shape $\alpha$.'
+alpha <- as.data.frame(inla.smarginal(fit_weibull$marginals.hyperpar[[1]]))
+ggplot(alpha, aes(x, y)) +
+    geom_line(linewidth = 1) +
+    labs(x = expression(alpha), y = "density") +
+    theme_minimal()
+```
+
+### Survival and hazard curves
+
+The survival function and the hazard of a man of a given stage and age
+are functions of the coefficients and of $\alpha$. Their posteriors come
+from joint samples of these, here 1000, for a man aged 65 at each stage.
+R-INLA's sampler takes its own seed, `seed`, besides R's, which picks the
+hyperparameters' values; with both, the samples are reproducible:
+
+```{r}
+set.seed(20261204)
+samples <- inla.posterior.sample(1000, fit_weibull, seed = 20261204L)
+t <- seq(0.05, 10, by = 0.05)
+curves <- function(stage) {
+    draws <- inla.posterior.sample.eval(function(t, stage) {
+        eta <- Intercept + c(0, stage2, stage3, stage4)[stage] + age * 65
+        alpha <- theta[1]
+        c(exp(-exp(eta) * t^alpha), alpha * t^(alpha - 1) * exp(eta))
+    }, samples, t = t, stage = stage)
+    summary_of <- function(rows) {
+        data.frame(stage = levels(larynx$stage)[stage], time = t, mean = rowMeans(draws[rows, ]),
+                   lower = apply(draws[rows, ], 1, quantile, 0.025),
+                   upper = apply(draws[rows, ], 1, quantile, 0.975))
+    }
+    list(survival = summary_of(seq_along(t)), hazard = summary_of(length(t) + seq_along(t)))
+}
+by_stage <- lapply(1:4, curves)
+survival <- do.call(rbind, lapply(by_stage, `[[`, "survival"))
+hazard <- do.call(rbind, lapply(by_stage, `[[`, "hazard"))
+```
+
+```{r}
+#| label: fig-survival
+#| fig-cap: "Survival functions of men aged 65 at each stage: posterior means and 95% credible intervals of the Weibull model, and the Kaplan–Meier estimates of all ages (steps)."
+ggplot(survival, aes(time)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = stage), alpha = 0.2) +
+    geom_line(aes(y = mean, colour = stage)) +
+    geom_step(data = km_data, aes(time, survival, colour = stage), linetype = "dashed") +
+    labs(x = "years", y = "survival", colour = "stage", fill = "stage") +
+    theme_minimal()
+```
+
+```{r}
+#| label: fig-hazard
+#| fig-cap: "Hazards of death of men aged 65 at each stage: posterior means and 95% credible intervals."
+ggplot(hazard, aes(time)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = stage), alpha = 0.2) +
+    geom_line(aes(y = mean, colour = stage)) +
+    labs(x = "years", y = "hazard (deaths per year)", colour = "stage", fill = "stage") +
+    theme_minimal()
+```
+
+The curves of the model follow the Kaplan–Meier estimates, which are
+for men of all ages. The hazards grow slowly with time, as $\alpha$ is a
+little above 1, and at stage 4 the hazard is several times that of the
+other stages, with a wide interval: only 13 of the men had cancer at
+stage 4.
+
+## Accelerated failure times
+
+In variant 1 of R-INLA's Weibull likelihood, $S(t) = \exp\{-(\lambda t)^\alpha\}$:
+$\lambda = e^{\eta}$ is a rate, so that
+$\log T = -\eta + \varepsilon / \alpha$, with $\varepsilon$ of the
+standard (minimum) Gumbel distribution. This is the Weibull model again,
+as an AFT model with $\mu = -\eta$ and $\sigma = 1/\alpha$: its
+coefficients $\gamma$ are those of variant 0 divided by $\alpha$,
+$\gamma = \beta / \alpha$.
+
+```{r}
+fit_aft <- inla(formula, family = "weibullsurv", data = larynx, control.family = list(variant = 1),
+                control.compute = list(dic = TRUE, waic = TRUE))
+fit_aft$summary.hyperpar
+alpha_aft <- fit_aft$summary.hyperpar[1, "mean"]
+data.frame(PH = fit_weibull$summary.fixed$mean, "AFT times alpha" = fit_aft$summary.fixed$mean * alpha_aft,
+           row.names = rownames(fit_aft$summary.fixed), check.names = FALSE)
+```
+
+The two fits agree closely, but not exactly: their posteriors of
+$\alpha$ differ a little, with means 1.07 and 1.02, as their vague priors
+on the coefficients, flat in each parameterisation, are not the same: a
+flat prior on $\gamma$ is not flat on $\beta = \alpha \gamma$.
+
+The AFT coefficients, negated, are **time ratios**, $e^{-\gamma}$: stage 4
+multiplies a man's survival time by about a fifth, with a 95% credible
+interval from 0.09 to 0.43:
+
+```{r}
+time_ratio <- inla.tmarginal(function(b) exp(-b), fit_aft$marginals.fixed$stage4)
+unlist(inla.zmarginal(time_ratio, silent = TRUE))[c("mean", "quant0.025", "quant0.975")]
+```
+
+The `survreg` function of the survival package fits the same AFT model
+by maximum likelihood, in the $\mu$, $\sigma$ parameterisation [@therneau2000modeling].
+Its coefficients are within a third of a posterior standard deviation of
+the posterior means of $-\gamma$, and its scale, 0.88, is a little smaller
+than the posterior mean of $1/\alpha$, 0.99, as the maximum likelihood
+estimate of $\alpha$ is not shrunk towards 1:
+
+```{r}
+ml <- survreg(Surv(time, delta) ~ stage + age, data = larynx, dist = "weibull")
+data.frame(survreg = c(coef(ml), scale = ml$scale),
+           INLA = c(-fit_aft$summary.fixed$mean,
+                    inla.emarginal(function(a) 1 / a, fit_aft$marginals.hyperpar[[1]])),
+           row.names = c(names(coef(ml)), "scale"))
+```
+
+## Other distributions
+
+The exponential, log-normal, log-logistic and Gompertz models need only
+another `family`. The log-normal model has the precision $\tau$ of
+$\log T$ as hyperparameter, with a log-gamma prior, and the log-logistic
+model a shape $\alpha$, both with R-INLA's default priors. The Gompertz
+hazard $\lambda e^{\alpha t}$ grows $e$-fold every $1/\alpha$ units of
+time, so a prior on $\alpha$ depends on the units. R-INLA's default,
+$\theta = 10 \log \alpha \sim N(0, 1)$, puts $\alpha$ between 0.82 and
+1.22 per year, a hazard that more than doubles every year, which these
+data do not support; we give $\theta$ a vague normal prior instead, of
+precision 0.001.
+
+```{r}
+fit_family <- function(family, ...) {
+    inla(formula, family = family, data = larynx, control.family = list(...),
+         control.compute = list(dic = TRUE, waic = TRUE))
+}
+vague <- list(alpha = list(prior = "normal", param = c(0, 0.001)))
+fits <- list("exponential" = fit_family("exponentialsurv"), "Weibull" = fit_weibull,
+             "log-normal" = fit_family("lognormalsurv"),
+             "log-logistic" = fit_family("loglogisticsurv"),
+             "Gompertz" = fit_family("gompertzsurv", hyper = vague))
+do.call(rbind, lapply(fits[3:5], function(f) f$summary.hyperpar[, c("mean", "sd", "0.025quant", "0.975quant")]))
+```
+
+The deviance information criterion [DIC, @spiegelhalter2002bayesian] and
+the widely applicable information criterion [WAIC, @watanabe2010asymptotic]
+compare them, smaller being better:
+
+```{r}
+data.frame(model = names(fits), DIC = sapply(fits, function(f) f$dic$dic),
+           WAIC = sapply(fits, function(f) f$waic$waic), row.names = NULL)
+```
+
+All five fit about equally well: their DIC and WAIC are within 2 of
+each other, and the data cannot tell them apart. The exponential model,
+the simplest, is as good as any, as the Weibull shape $\alpha$ is close
+to 1.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- c(fits, list("Weibull AFT" = fit_aft))
+names(official_fits) <- c("exponential", "weibull", "lognormal", "loglogistic", "gompertz", "weibull_aft")
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(larynx) {
+    formula <- inla.surv(time, delta) ~ stage + age
+    fit_family <- function(family, ...) {
+        inla(formula, family = family, data = larynx, control.family = list(...),
+             control.compute = list(dic = TRUE, waic = TRUE))
+    }
+    vague <- list(alpha = list(prior = "normal", param = c(0, 0.001)))
+    fits <- list(exponential = fit_family("exponentialsurv"),
+                 weibull = inla(formula, family = "weibullsurv", data = larynx,
+                                control.compute = list(dic = TRUE, waic = TRUE, config = TRUE)),
+                 lognormal = fit_family("lognormalsurv"), loglogistic = fit_family("loglogisticsurv"),
+                 gompertz = fit_family("gompertzsurv", hyper = vague), weibull_aft = fit_family("weibullsurv", variant = 1))
+    list(fits = fits, build = rinla_build())
+}, larynx = larynx)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(b) || nrow(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences))),
+             align = "r")
+```
+
+Five fixes explain them, as refits with the official program plus one
+fix show:
+
+* The log marginal likelihoods of the two Weibull models are higher by
+  $\lambda - \log \lambda \approx 3.39$, for the PC prior's rate
+  $\lambda = 5$: the official build's PC prior on the Weibull shape adds
+  $\lambda$ where its density has $\log \lambda$
+  ([R-INLA bug 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
+  The constant does not change the posterior.
+* The fixed effects differ by up to 2e-5 posterior standard deviations:
+  R-INLA's variational Bayes correction of the means [@vanniekerk2024low]
+  adds `FLT_EPSILON` to its matrix in the units of the nodes' variances
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+* The hyperparameters of the log-normal and log-logistic models differ in
+  the last digits, through the skewness correction of their standard
+  deviations
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+* The hyperparameters of the Weibull and Gompertz models differ by up to
+  about 3e-4 posterior standard deviations, by amounts that change from
+  run to run: R-INLA chooses a few of its routines at start-up by timing
+  them, and for these models the choice changes the last digits of the
+  mode, in both builds. With R-INLA's clock held constant, as in the
+  package's tests, single fixes account for them: fix 029 for the
+  Weibull models, through the last digits of R-INLA's search for the
+  mode, and for the Gompertz model a portability bug of the official
+  macOS build
+  ([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+  with the default `cmin = -Inf` it takes the adaptive step of the
+  likelihood's finite differences that other builds take only for
+  `cmin = Inf`.
+
+The official build also labels the log-logistic shape "alpha for
+qloglogisticsurv observations", the name of another likelihood
+([R-INLA bug 057](https://github.com/ecorecipes/r-inla/tree/fix/057-hyperparameter-labels));
+the forked build's label is "alpha for loglogisticsurv observations". All
+the differences are far smaller than the posterior uncertainty.
+
+## Summary
+
+In this vignette we:
+
+1. Read the survival times of men with cancer of the larynx, checked
+   their units, and estimated the survival of each stage by Kaplan–Meier.
+2. Fitted a Weibull proportional hazards model with a PC prior on its
+   shape, and interpreted its hazard ratios.
+3. Computed the posteriors of survival and hazard curves from joint
+   posterior samples.
+4. Fitted the same Weibull model as an accelerated failure time model,
+   related its coefficients to the proportional hazards ones, and
+   compared it with the maximum likelihood fit of `survreg`.
+5. Fitted exponential, log-normal, log-logistic and Gompertz models, and
+   compared all with DIC and WAIC.
+6. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

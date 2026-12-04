@@ -65,9 +65,11 @@ Modern Mono lacks) for every vignette.
    * Julia: `include("../figures.jl")` if the vignette has maps or other heavy
      plots (see Figures), with a sentence saying what `png_figure` does.
    * R: after the `library` lines, R-INLA's settings for reproducible results,
-     with the pilot's sentence: they make the results reproducible, since by
-     default R-INLA runs in parallel and tunes some of its routines by timing
-     them, so the last digits vary from run to run.
+     with this sentence: they make R-INLA's results reproducible, since by
+     default it runs in parallel and tunes some of its routines by timing
+     them, so the last digits vary from run to run, apart from a tuning step
+     at start-up that R-INLA always times (rarely, it changes the last digits
+     of a fit with many likelihood terms, such as a Cox process).
 
      ```r
      inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -77,6 +79,11 @@ Modern Mono lacks) for every vignette.
      `INLACompat()` fit and the forked build differed by up to 8.5e-5
      posterior sd. Leave R-INLA's other defaults alone (`cmin`, `strategy`,
      `int.strategy`, ...) unless the source tutorial changes them.
+   * R-INLA's samplers ignore `set.seed`: `inla.posterior.sample`,
+     `inla.hyperpar.sample` and inlabru's `generate` and `predict` draw from a
+     random seed unless they are given `seed =` (any positive integer). Pass
+     one in every call, so that the R vignette's numbers do not change from
+     render to render.
 3. `## Data`: load the CSV (`CSV.read("data.csv", DataFrame)` or
    `read.csv("../data.csv")`), describe the variables, and perhaps show a first
    plot.
@@ -171,6 +178,9 @@ Modern Mono lacks) for every vignette.
   `expression(P(theta > 1.2))`. R's PDF device cannot draw a Unicode θ (it
   prints a dot). In Julia, Unicode in labels is fine.
 * Colour scales: viridis in both languages, as in the pilot.
+* Line styles in Julia: dashed (`linestyle = :dash`) rather than dotted. At
+  the figures' size GR closes up the dots of `:dot`, which then looks solid in
+  the SVG.
 
 ## Tables
 

@@ -1,0 +1,494 @@
+---
+title: "Cyclic and seasonal effects in R-INLA: rain in Tokyo and road casualties in Great Britain"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Many time series repeat a pattern: through the day, the week or the year.
+Two of INLA's latent models are made for such patterns. A **cyclic random
+walk** is a smooth function of, say, the day of the year whose end joins
+its start. A **seasonal** model lets a monthly pattern repeat from year to
+year, changing slowly, alongside a trend.
+
+A second-order random walk (RW2) penalises the second differences of a
+sequence $f_1, \ldots, f_T$,
+
+$$
+f_{t-1} - 2 f_t + f_{t+1} \sim N(0, \tau^{-1}),
+$$
+
+and the cyclic RW2 does so for every $t$, with $f_0 = f_T$ and
+$f_{T+1} = f_1$, so that the sequence wraps round. The seasonal model of
+period $m$ makes every sum of $m$ consecutive values small:
+
+$$
+s_t + s_{t+1} + \cdots + s_{t+m-1} \sim N(0, \tau_s^{-1}),
+$$
+
+so that $s$ is close to a pattern that repeats every $m$ steps and sums
+to zero over a period [@rue2005gaussian, ch. 3;
+@gomezrubio2020bayesianinference, secs 3.3.9–3.3.11].
+
+The vignette fits two models. The first is a binomial model for the
+occurrence of rain in Tokyo on each day of the year, with a cyclic RW2,
+
+$$
+y_t \sim \text{Binomial}(n_t, p_t), \qquad \operatorname{logit}(p_t) = \beta_0 + f_t ,
+$$
+
+as @wang2018bayesian [ch. 7] do. The second is a Poisson model for the
+monthly number of car drivers killed or seriously injured in Great
+Britain, with a trend $u_t$, a seasonal effect $s_t$, an irregular term
+$v_t$ and the effect of the law that made seat belts compulsory:
+
+$$
+y_t \sim \text{Poisson}(\lambda_t), \qquad
+\log \lambda_t = \beta_0 + \beta_1\, \text{belt}_t + u_t + s_t + v_t .
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $p_t$ | probability of rain on day $t$ of the year |
+| $f_t$ | cyclic RW2: the smooth change of the log odds of rain through the year |
+| $\lambda_t$ | expected number of drivers killed or seriously injured in month $t$ |
+| $\beta_1$ | effect of the seat-belt law on $\log \lambda_t$ |
+| $u_t$ | trend: an RW2, or a first-order autoregression |
+| $s_t$ | seasonal effect, of period 12 months |
+| $v_t$ | irregular term: independent noise, month by month |
+
+The data are the classic Tokyo rainfall data of @kitagawa1987non and the
+road casualties of @harvey1986effects, both distributed with R-INLA after
+@rue2005gaussian. The trend, seasonal, irregular and intervention terms
+are those of the structural time series models of @harvey1986effects,
+here on the scale of a Poisson model's linear predictor. The months
+after the data end, with no counts, are forecast. The models are fitted
+with integrated nested Laplace approximations [INLA, @rue2009approximate]
+in R-INLA [@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../30_seasonal_time_series.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+### Rain in Tokyo
+
+For each day $t$ of the calendar year, `y` counts the years, of 1983 and
+1984, in which more than 1 mm of rain fell in Tokyo on that day, out of
+`n` [@kitagawa1987non]. `n` is 2, but for 29 February, which only 1984
+had:
+
+```{r}
+tokyo <- read.csv("../tokyo.csv")
+head(tokyo, 5)
+tokyo[tokyo$n == 1, ]
+```
+
+### Road casualties in Great Britain
+
+`y` is the number of car drivers killed or seriously injured in Great
+Britain in each month from January 1969 to December 1984
+[@harvey1986effects]. Wearing a seat belt became compulsory on
+31 January 1983, and `belt` is 1 from February 1983. `trend` and
+`seasonal` both number the months, for the two effects. The last 12
+rows, the months of 1985, have no counts: the model forecasts them.
+
+```{r}
+drivers <- read.csv("../drivers.csv")
+drivers$irregular <- drivers$trend
+drivers$date <- 1969 + (drivers$trend - 1) / 12
+head(drivers, 5)
+tail(drivers, 3)
+```
+
+```{r}
+#| label: fig-drivers
+#| fig-cap: "Car drivers killed or seriously injured in Great Britain each month, 1969–1984. The dashed line marks the seat-belt law."
+ggplot(subset(drivers, !is.na(y)), aes(date, y)) +
+    geom_line() +
+    geom_vline(xintercept = 1983 + 1 / 12, linetype = "dashed") +
+    labs(x = "year", y = "drivers killed or seriously injured") +
+    theme_minimal()
+```
+
+The counts peak each winter, fall slowly over the years, and drop when
+the law comes in.
+
+## The model
+
+### A cyclic random walk for the probability of rain
+
+The log odds of rain is an intercept plus a cyclic RW2 over the 366 days
+of the year. The cyclic RW2 has one direction without a penalty, a
+constant, which R-INLA's default constraint $\sum_t f_t = 0$ removes:
+the intercept $\beta_0$ is the overall level and $f$ the changes
+through the year.
+
+::: {.callout-note}
+Without the intercept, the constraint would hold the average log odds
+of rain at 0, a probability of one half.
+:::
+
+The random walk is scaled (`scale.model = TRUE`), so that its precision
+$\tau$ is that of the marginal standard deviation of $f$, whatever the
+number of days [@sorbye2014scaling]. Its standard deviation
+$\sigma = \tau^{-1/2}$ has a penalised complexity (PC) prior, which
+shrinks $f$ towards a constant [@simpson2017penalising], with
+$P(\sigma > 1) = 0.01$:
+
+```{r}
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula_tokyo <- y ~ 1 + f(time, model = "rw2", cyclic = TRUE, scale.model = TRUE, hyper = pc)
+```
+
+### Trend, season and the seat-belt law
+
+The log of the expected count has four terms besides the intercept:
+
+* the law, a step $\beta_1\, \text{belt}_t$ with a vague normal prior;
+* a trend $u_t$, an RW2 over the months, which extrapolates the latest
+  slope into the future;
+* a seasonal effect $s_t$ of period 12;
+* an irregular term $v_t \sim N(0, \tau_v^{-1})$, independent from
+  month to month, for the variation that the other terms leave, as the
+  counts vary more than a Poisson distribution would.
+
+All three random effects are scaled, with the same PC prior on their
+standard deviations. Each needs its own index column, so `irregular` is
+a copy of the months:
+
+```{r}
+formula_drivers <- y ~ 1 + belt + f(trend, model = "rw2", scale.model = TRUE, hyper = pc) +
+    f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE, hyper = pc) +
+    f(irregular, model = "iid", hyper = pc)
+```
+
+## Fitting the models
+
+`Ntrials` gives the binomial number of trials, and `control.predictor`
+asks for the fitted values. `link = 1` computes the fitted values of the
+months without counts with the model's link, so that they are expected
+counts; `control.compute` asks for DIC and WAIC.
+
+```{r}
+fit_tokyo <- inla(formula_tokyo, family = "binomial", Ntrials = n, data = tokyo,
+                  control.predictor = list(compute = TRUE))
+summary(fit_tokyo)
+```
+
+```{r}
+fit_drivers <- inla(formula_drivers, family = "poisson", data = drivers,
+                    control.predictor = list(compute = TRUE, link = 1),
+                    control.compute = list(dic = TRUE, waic = TRUE))
+summary(fit_drivers)
+```
+
+## Results
+
+### The probability of rain
+
+```{r}
+fit_tokyo$summary.fixed
+fit_tokyo$summary.hyperpar
+```
+
+The intercept is a log odds of rain of about $-1.08$, a probability of
+0.25. The posterior of the precision is wide: the data, two years of
+days, say little about how wiggly the curve is. Its median gives the
+posterior median of the standard deviation $\sigma$:
+
+```{r}
+1 / sqrt(fit_tokyo$summary.hyperpar["Precision for time", "0.5quant"])
+```
+
+The fitted values are the probabilities $p_t$:
+
+```{r}
+#| label: fig-tokyo
+#| fig-cap: "Probability of rain in Tokyo through the year: posterior mean and 95% credible interval, and the proportion of the two years with rain on each day."
+tokyo$p_mean <- fit_tokyo$summary.fitted.values$mean
+tokyo$p_lower <- fit_tokyo$summary.fitted.values$`0.025quant`
+tokyo$p_upper <- fit_tokyo$summary.fitted.values$`0.975quant`
+ggplot(tokyo, aes(time)) +
+    geom_point(aes(y = y / n), colour = "grey50", size = 0.8) +
+    geom_ribbon(aes(ymin = p_lower, ymax = p_upper), alpha = 0.25) +
+    geom_line(aes(y = p_mean), linewidth = 1) +
+    labs(x = "day of the year", y = "probability of rain") +
+    theme_minimal()
+```
+
+Rain is least likely at the turn of the year, with a probability of
+about 0.15, and most likely at the end of June, in the rainy season, at
+about 0.37.
+
+### The seat-belt law
+
+```{r}
+fit_drivers$summary.fixed
+```
+
+The law multiplied the expected number of drivers killed or seriously
+injured by $e^{\beta_1}$, a reduction of about a quarter:
+
+```{r}
+round(exp(unlist(fit_drivers$summary.fixed["belt", c("mean", "0.025quant", "0.975quant")])), 3)
+```
+
+### Hyperparameters
+
+```{r}
+fit_drivers$summary.hyperpar
+```
+
+The posterior medians of the standard deviations of the trend, the
+seasonal and the irregular terms:
+
+```{r}
+round(1 / sqrt(fit_drivers$summary.hyperpar[, "0.5quant"]), 3)
+```
+
+The seasonal term's standard deviation is the smallest: the pattern of
+the months hardly changes from year to year. The irregular term's
+standard deviation, about 0.06, is that of the month-to-month variation
+of the log rate that the other terms leave.
+
+### Trend and season
+
+```{r}
+#| label: fig-components
+#| fig-cap: "The trend (top) and the seasonal effect (bottom) on the log scale: posterior means and 95% credible intervals. The last 12 months are forecasts."
+component <- function(effect, name) {
+    s <- fit_drivers$summary.random[[effect]]
+    data.frame(component = name, date = 1969 + (s$ID - 1) / 12, mean = s$mean,
+               lower = s$`0.025quant`, upper = s$`0.975quant`)
+}
+components <- rbind(component("trend", "trend"), component("seasonal", "seasonal"))
+components$component <- factor(components$component, levels = c("trend", "seasonal"))
+ggplot(components, aes(date)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(aes(y = mean)) +
+    facet_wrap(~ component, ncol = 1, scales = "free_y") +
+    labs(x = "year", y = "effect on log rate") +
+    theme_minimal()
+```
+
+The trend rises until the end of 1972, falls until about 1976 and
+changes little until the law; it then rises again, and the forecasts
+carry that rise into 1985. The law's step is in the fixed effect, not in
+the trend. The seasonal effect is nearly the same every year: the log
+rate is highest in November and December, about 0.2 above the average,
+and lowest in April.
+
+## Forecasting
+
+The rows of 1985 have no counts, so their fitted values are forecasts of
+the expected counts. The RW2 trend carries on with its latest slope, and
+its uncertainty grows with the horizon. A first-order autoregression
+(AR(1)), $u_t = \rho u_{t-1} + \epsilon_t$, is a common alternative for a
+trend: it is stationary, and its forecasts return to the overall level
+[@gomezrubio2020bayesianinference, sec. 3.3.11]. Its marginal standard
+deviation takes the same PC prior, and $\rho$ R-INLA's default prior:
+
+```{r}
+formula_ar1 <- y ~ 1 + belt + f(trend, model = "ar1", hyper = pc) +
+    f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE, hyper = pc) +
+    f(irregular, model = "iid", hyper = pc)
+fit_ar1 <- inla(formula_ar1, family = "poisson", data = drivers,
+                control.predictor = list(compute = TRUE, link = 1),
+                control.compute = list(dic = TRUE, waic = TRUE))
+fit_ar1$summary.hyperpar
+```
+
+The autoregression is strong, with $\rho$ about 0.95, so that the AR(1)
+trend, too, follows the slow changes of the counts.
+
+```{r}
+#| label: fig-forecast
+#| fig-cap: "Counts from 1980, and the expected counts with their forecasts for 1985 (after the dotted line): posterior means and 95% credible intervals, with an RW2 or an AR(1) trend."
+forecast <- function(fit, trend) {
+    s <- fit$summary.fitted.values
+    data.frame(trend = trend, date = drivers$date, y = drivers$y, mean = s$mean,
+               lower = s$`0.025quant`, upper = s$`0.975quant`)
+}
+forecasts <- subset(rbind(forecast(fit_drivers, "RW2"), forecast(fit_ar1, "AR(1)")), date >= 1980)
+ggplot(forecasts, aes(date)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = trend), alpha = 0.25) +
+    geom_line(aes(y = mean, colour = trend)) +
+    geom_point(aes(y = y), size = 0.8, na.rm = TRUE) +
+    geom_vline(xintercept = 1985, linetype = "dotted") +
+    labs(x = "year", y = "drivers killed or seriously injured", colour = "trend", fill = "trend") +
+    theme_minimal()
+```
+
+The two forecasts are close for the first months of 1985, and the RW2's
+interval widens faster. These intervals are for the expected counts; the
+counts themselves would vary around them, by Poisson and irregular noise.
+
+The irregular term matters. Without it, the trend has to follow the
+month-to-month variation of the counts, and becomes wiggly, with wild
+forecasts. The deviance information criterion [DIC,
+@spiegelhalter2002bayesian] and the widely applicable information
+criterion [WAIC, @watanabe2010asymptotic], smaller for a better model,
+compare the three:
+
+```{r}
+formula_no_irregular <- y ~ 1 + belt + f(trend, model = "rw2", scale.model = TRUE, hyper = pc) +
+    f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE, hyper = pc)
+fit_no_irregular <- inla(formula_no_irregular, family = "poisson", data = drivers,
+                         control.predictor = list(compute = TRUE, link = 1),
+                         control.compute = list(dic = TRUE, waic = TRUE))
+fits <- list("RW2 trend, no irregular term" = fit_no_irregular, "RW2 trend" = fit_drivers,
+             "AR(1) trend" = fit_ar1)
+data.frame(model = names(fits), DIC = sapply(fits, function(f) f$dic$dic),
+           WAIC = sapply(fits, function(f) f$waic$waic),
+           "forecast, December 1985" = sapply(fits, function(f) f$summary.fitted.values$mean[204]),
+           row.names = NULL, check.names = FALSE)
+```
+
+The two models with an irregular term fit about equally well, and much
+better than the model without one, whose forecast for December 1985 is
+far above anything seen before.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(tokyo = fit_tokyo, drivers = fit_drivers, drivers_ar1 = fit_ar1,
+                      drivers_no_irregular = fit_no_irregular)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(tokyo, drivers) {
+    pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    fit_counts <- function(formula) {
+        inla(formula, family = "poisson", data = drivers,
+             control.predictor = list(compute = TRUE, link = 1),
+             control.compute = list(dic = TRUE, waic = TRUE))
+    }
+    fits <- list(
+        tokyo = inla(y ~ 1 + f(time, model = "rw2", cyclic = TRUE, scale.model = TRUE, hyper = pc),
+                     family = "binomial", Ntrials = n, data = tokyo,
+                     control.predictor = list(compute = TRUE)),
+        drivers = fit_counts(y ~ 1 + belt + f(trend, model = "rw2", scale.model = TRUE, hyper = pc) +
+                                 f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE, hyper = pc) +
+                                 f(irregular, model = "iid", hyper = pc)),
+        drivers_ar1 = fit_counts(y ~ 1 + belt + f(trend, model = "ar1", hyper = pc) +
+                                     f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE,
+                                       hyper = pc) +
+                                     f(irregular, model = "iid", hyper = pc)),
+        drivers_no_irregular = fit_counts(y ~ 1 + belt + f(trend, model = "rw2", scale.model = TRUE, hyper = pc) +
+                                              f(seasonal, model = "seasonal", season.length = 12,
+                                                scale.model = TRUE, hyper = pc)))
+    list(fits = fits, build = rinla_build())
+}, tokyo = tokyo, drivers = drivers)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+colnames(differences) <- c("Tokyo", "drivers, RW2", "drivers, AR(1)", "drivers, no irregular")
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+Two fixes explain them, as refits with the official program plus one
+fix show:
+
+* The skewness correction of the hyperparameters' standard deviations
+  starts one of its two evaluations of the posterior of the
+  hyperparameters from the latent field that the other left
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+  Its fix accounts for all the differences in the hyperparameters, up to
+  3e-4 posterior standard deviations, and in the log marginal
+  likelihoods.
+* R-INLA's variational Bayes correction of the means
+  [@vanniekerk2024low] adds `FLT_EPSILON` (about $1.2 \times 10^{-7}$)
+  to its matrix in the units of the nodes' variances
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+  Its fix accounts for most of the differences in the fixed effects, up
+  to 4e-5 posterior standard deviations, in the model with the AR(1)
+  trend.
+
+Both are far smaller than the posterior uncertainty.
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a binomial model with a cyclic second-order random walk to the
+   daily occurrence of rain in Tokyo, and saw why it needs an intercept.
+2. Built a Poisson model for monthly road casualties from a trend, a
+   seasonal effect, an irregular term and the effect of the seat-belt
+   law, the parts of a structural time series model.
+3. Estimated that the law reduced the number of drivers killed or
+   seriously injured by about a quarter.
+4. Forecast the counts of 1985 from the rows without counts, with an RW2
+   or an AR(1) trend, and compared the models with DIC and WAIC.
+5. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
