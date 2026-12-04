@@ -502,7 +502,7 @@ for (fit, label) in ((fit_drivers, "RW2 trend"), (fit_ar1, "AR(1) trend"))
 end
 seen = recent .& observed
 scatter!(p, drivers.date[seen], drivers.y[seen]; color = :black, markersize = 2, label = "")
-vline!(p, [1985]; linestyle = :dot, color = :black, label = "")
+vline!(p, [1985]; linestyle = :dash, color = :black, label = "")
 ```
 
 <div id="fig-forecast">
@@ -510,7 +510,7 @@ vline!(p, [1985]; linestyle = :dot, color = :black, label = "")
 ![](30_seasonal_time_series_files/figure-commonmark/fig-forecast-output-1.svg)
 
 Figure 4: Counts from 1980, and the expected counts with their forecasts
-for 1985 (after the dotted line): posterior means and 95% credible
+for 1985 (after the dashed line): posterior means and 95% credible
 intervals, with an RW2 or an AR(1) trend.
 
 </div>
