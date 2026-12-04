@@ -56,10 +56,6 @@ exports <- list(
         data(Kidney, package = "INLA")
         out(Kidney, "04_survival", "kidney.csv")
     },
-    "05_spde" = function() {
-        data(SPDEtoy, package = "INLA")
-        out(SPDEtoy, "05_spde", "spdetoy.csv")
-    },
     "08_criteria_sampling" = function() {
         ## Epil with the centred covariates of R-INLA's example, computed here
         ## so that both sides read the same values.
@@ -76,6 +72,10 @@ exports <- list(
         data(Tokyo, Drivers, package = "INLA")
         out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
         out(Drivers, "30_seasonal_time_series", "drivers.csv")
+    },
+    "52_spde_intro" = function() {
+        data(SPDEtoy, package = "INLA")
+        out(SPDEtoy, "52_spde_intro", "spdetoy.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
