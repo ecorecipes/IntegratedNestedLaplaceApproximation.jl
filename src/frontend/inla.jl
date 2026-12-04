@@ -409,6 +409,10 @@ end
 # term's nodes, observed through `control.predictor = list(A = A)`. R-INLA's
 # likelihood then sees the projector times the formula's rows, whose
 # intercept column holds the projector's row sums as R-INLA rounds them.
+# That is the same model only when every row of the projector sums to one
+# (fmesher's barycentric weights do); other matrices, such as a lag's
+# `I + L` or a row outside the mesh, would scale the intercept, and keep the
+# term's own columns (R-INLA's `A.local` with a missing index).
 # Returns the projector and the formula's rows, or nothing.
 function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
     (numerics isa INLACompat && length(random_terms) == 1) || return nothing
@@ -417,6 +421,7 @@ function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
     (r.group === nothing && r.replicate === nothing && r.weights === nothing) || return nothing
     names in (String[], ["(Intercept)"]) || return nothing
     P = only(blocks)
+    isempty(names) || all(s -> isapprox(s, 1; atol = sqrt(eps())), sum(P; dims = 2)) || return nothing
     N = size(P, 2)
     return P, [sparse(1.0I, N, N) sparse(ones(N, length(names)))]
 end
