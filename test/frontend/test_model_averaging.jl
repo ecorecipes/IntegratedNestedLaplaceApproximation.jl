@@ -142,6 +142,21 @@ end
     # The posterior of β: the conditional fits averaged over the kept draws.
     @test c.summary_fixed.mean ≈ sum(fit(b).summary_fixed.mean for b in c.samples) / 15 rtol = 1e-13
     @test sum(probs(c.marginals_fixed["x"])) ≈ 1 && length(c.merged.fits) == length(unique(c.samples))
+    # keep = :marginals: the same chain and averages from the fits reduced to
+    # their summaries and marginals.
+    light = MetropolisFits(Xoshiro(7), fit, 0.5; proposal, prior = Uniform(-1, 2.5), n = 15, burnin = 6, thin = 2,
+                           keep = :marginals)
+    @test light.samples == c.samples && light.accepted == c.accepted && light.logposterior == c.logposterior
+    @test all(r -> isempty(r.theta.configurations) && isempty(r.latent.configurations), light.fits)
+    for part in (:summary_fixed, :summary_hyperpar, :internal_summary_hyperpar, :summary_linear_predictor)
+        @test getproperty(light, part) == getproperty(c, part)
+    end
+    @test [pdf(light.marginals_fixed["x"], t) for t in (0.3, 0.5, 0.7)] ==
+          [pdf(c.marginals_fixed["x"], t) for t in (0.3, 0.5, 0.7)]
+    @test [cdf(light.marginals_linear_predictor[3], t) for t in (0.5, 1.0)] ==
+          [cdf(c.marginals_linear_predictor[3], t) for t in (0.5, 1.0)]
+    @test Base.summarysize(light.fits) < Base.summarysize(c.fits)
+    @test_throws ArgumentError MetropolisFits(fit, 0.5; proposal, keep = :all)
     # An asymmetric proposal: logit-normal steps for the parameter mapped to (0, 1).
     u(b) = (b + 1) / 3.5
     q(r) = LogitNormal(log(r / (1 - r)), 0.5)
@@ -215,6 +230,13 @@ sids_mlik(r, ρ) = r.mlik.integration + sids_logdet(ρ) / 2
         TEST_GPL && @test r.theta.best_θ == gvec(f.theta)
         @test sids_logdet(ρ[k]) ≈ gscalar(f.logdet) rtol = 1e-13
     end
+    # A fit reduced to its summaries and marginals: two thirds of the memory
+    # (0.79 of 1.16 MB, 2026-12-04; the nodes' marginals take most of it).
+    reduced = IntegratedNestedLaplaceApproximation.reduced_fit(fits[50])
+    @test Base.summarysize(reduced) < 0.75 * Base.summarysize(fits[50])
+    @test reduced.summary_random["CARidx"] == fits[50].summary_random["CARidx"]
+    @test pdf(reduced.marginals_hyperpar["Precision for CARidx"], 9.0) ==
+          pdf(fits[50].marginals_hyperpar["Precision for CARidx"], 9.0)
     for (part, use) in ((:bma, eachindex(ρ)), (:bma_subgrid, Int.(gvec(SIDS_BMA.inputs.subgrid))))
         a = AveragedFits(fits[use], ρ[use]; mlik = sids_mlik)
         b = o[part]
@@ -248,7 +270,7 @@ end
     n = gint(SIDS_MH.inputs.n_sim)
     c = MetropolisFits(Xoshiro(20261204), sids_fit, gscalar(SIDS_MH.inputs.init); mlik = sids_mlik,
                        proposal = ρ -> LogitNormal(logit(ρ), σ), prior = Uniform(0, 1), n,
-                       burnin = gint(SIDS_MH.inputs.n_burnin))
+                       burnin = gint(SIDS_MH.inputs.n_burnin), keep = :marginals)
     ρR = gvec(o.rho)
     @test length(c.samples) == length(ρR) == n && length(c.accepted) == length(o.accepted)
     within_mc(a, b) = abs(mean(a) - mean(b)) < 4 * hypot(batch_se(a), batch_se(b))

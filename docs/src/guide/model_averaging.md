@@ -86,7 +86,10 @@ chain.summary_fixed
 
 A proposal outside the prior's support is rejected without a fit, and a fit
 that throws is rejected too (up to `max_errors` of them, as INLAMH's
-`n.errors`).
+`n.errors`). The chain keeps the fit of each distinct draw;
+`keep = :marginals` keeps only their summaries, marginals and marginal
+likelihoods, which the averages need, and not what posterior sampling
+needs.
 
 ## Comparison with R's INLABMA
 
@@ -127,9 +130,10 @@ rarely, so their standard deviations vary much from chain to chain.
 The two packages differ by design in what they report beyond the means:
 
 * INLABMA's summaries average each column of the conditional summaries,
-  standard deviations and quantiles included. The package's are the
-  mixture's, whose variance adds the spread of the conditional means, as
-  `MergedFits`' are (R-INLA's `inla.merge`).
+  standard deviations and quantiles included, so that their standard
+  deviations are too small (its own averaged marginals have the mixture's).
+  The package's are the mixture's, whose variance adds the spread of the
+  conditional means, as `MergedFits`' are (R-INLA's `inla.merge`).
 * INLABMA does not average `summary.hyperpar`; the package does.
 * INLABMA interpolates the density of `ρ` and the averaged marginals on
   grids of 100 points; the package's are a spline of the log density and
@@ -140,7 +144,9 @@ The two packages differ by design in what they report beyond the means:
   `Normal(mean(avg.parameter), std(avg.parameter))` is a normal
   approximation of the posterior.
 * `MetropolisFits` keeps each distinct fit of the chain, as INLAMH keeps
-  its models: 408 fits of 1.2 MB each here. Thinning keeps fewer.
+  its models: 408 fits of 1.2 MB each here. `keep = :marginals` keeps only
+  their summaries, marginals and marginal likelihoods (0.8 MB each), and
+  thinning keeps fewer.
 
 The book's `control.inla = list(tolerance = 1e-20, h = 1e-4)` makes R-INLA
 26.11.21's optimiser diverge or fail at most values of `ρ`, so the

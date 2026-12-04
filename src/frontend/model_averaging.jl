@@ -231,7 +231,7 @@ AveragedFits(fit, values::AbstractVector{<:Real}; kwargs...) =
 
 """
     MetropolisFits([rng], fit, init; proposal, prior = nothing, n = 1000, burnin = 100, thin = 1,
-                   mlik = (fit, b) -> fit.mlik.integration, max_errors = 20, verbose = false)
+                   mlik = (fit, b) -> fit.mlik.integration, max_errors = 20, keep = :fits, verbose = false)
 
 INLA within Metropolis–Hastings (Gómez-Rubio and Rue 2018; INLABMA's
 `INLAMH`): a Markov chain over parameters `b` that the model is fitted
@@ -254,6 +254,15 @@ are properties of the result, as for [`AveragedFits`](@ref). Its fields:
 `samples` (the kept draws), `accepted` (whether each step moved, burn-in
 included), `logposterior` (the log marginal likelihood plus log prior of
 each kept draw), `fits` (each kept draw's fit) and `errors`.
+
+The chain keeps each distinct fit of its draws. `keep = :marginals` keeps
+only what the averages need, each fit reduced by [`reduced_fit`](@ref) to
+its summaries, marginals, hyperparameters' posterior and marginal
+likelihoods; the default, `keep = :fits`, keeps the whole fits, for
+posterior sampling and the other functions of fits. The marginals of the
+nodes remain: for the SIDS example of the guide, a reduced fit takes 0.8 MB
+of the whole fit's 1.2 MB under [`INLACompat`](@ref) (0.17 of 0.40 MB
+under [`ExactNumerics`](@ref)). Thinning keeps fewer fits.
 """
 struct MetropolisFits{T}
     samples::Vector{T}
@@ -279,10 +288,13 @@ end
 
 function MetropolisFits(rng::AbstractRNG, fit, init; proposal, prior = nothing, n::Integer = 1000,
                         burnin::Integer = 100, thin::Integer = 1, mlik = conditional_mlik,
-                        max_errors::Integer = 20, verbose::Bool = false)
+                        max_errors::Integer = 20, keep::Symbol = :fits, verbose::Bool = false)
     n >= 1 && burnin >= 0 && thin >= 1 || throw(ArgumentError("need n ≥ 1, burnin ≥ 0 and thin ≥ 1"))
+    keep in (:fits, :marginals) || throw(ArgumentError("keep is :fits or :marginals, not :$keep"))
+    kept(r) = keep === :marginals ? reduced_fit(r) : r
     b = chain_state(init)
     r, ℓ = conditional_fit(fit, mlik, b)
+    r = kept(r)
     ℓ += prior_logdensity(prior, b, 0)
     isfinite(ℓ) || throw(ArgumentError("the initial value has log posterior density $ℓ"))
     total = burnin + n * thin
@@ -306,7 +318,7 @@ function MetropolisFits(rng::AbstractRNG, fit, init; proposal, prior = nothing, 
                 r′, ℓ′ = candidate[1], candidate[2] + lp
                 logα = ℓ′ - ℓ + logpdf(proposal(b′), b) - logpdf(q, b′)
                 if log(rand(rng)) < logα
-                    b, r, ℓ = b′, r′, ℓ′
+                    b, r, ℓ = b′, kept(r′), ℓ′
                     accepted[it] = true
                 end
             end
@@ -322,6 +334,27 @@ function MetropolisFits(rng::AbstractRNG, fit, init; proposal, prior = nothing, 
         end
     end
     return MetropolisFits(samples, Vector{Bool}(accepted), logpost, fits, errors, merge_draws(fits))
+end
+
+"""
+    reduced_fit(fit)
+
+`fit` reduced to what its summaries, marginals and averages need: without
+the Gaussian approximations of its θ design's configurations, the
+arguments of its call and its selection's joint marginal, which posterior
+sampling, refits and the other functions of a fit's configurations use.
+Its summaries, marginals (`marginals_fixed`, ...), hyperparameters'
+posterior and marginal likelihoods are `fit`'s.
+"""
+function reduced_fit(r::INLAResult)
+    lp, tp = getfield(r, :latent), getfield(r, :theta)
+    latent = LatentPosterior(LatentConfiguration[], lp.latent, lp.predictor, lp.predictor_moments, lp.fitted_maps,
+                             lp.lincombs, lp.lincomb_covariance, lp.numerics)
+    theta = ThetaPosterior(tp.mode, tp.design, ThetaConfiguration[], tp.weights, tp.predictor_weights, tp.marginals,
+                           tp.transforms, tp.names, tp.log_marginal_likelihood, tp.numerics, tp.best_θ, tp.latent_mode,
+                           tp.control, tp.opt_directions)
+    part(f) = f === :latent ? latent : f === :theta ? theta : f in (:args, :selection) ? nothing : getfield(r, f)
+    return INLAResult((part(f) for f in fieldnames(INLAResult))...)
 end
 
 # The fits of the kept draws merged, each distinct fit weighted by its

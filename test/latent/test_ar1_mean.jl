@@ -7,7 +7,9 @@
 using DataFrames: DataFrame
 using Distributions: MvNormal, logpdf
 using IntegratedNestedLaplaceApproximation: LatentTerm, bind, has_prior_mean, hyperparameters, log_normalizing_constant,
-    nhyper, precision, prior_linear_term, prior_mean
+    nhyper, precision, prior_linear_term, prior_mean, LatentGaussianModel, FixedEffects, ObservationBlock, bind_values,
+    component_theta, initial_theta, compat_prior_mean
+using SparseArrays: sparse
 
 @testset "ar1 mean: the model" begin
     m = AR1(5)
@@ -30,6 +32,23 @@ using IntegratedNestedLaplaceApproximation: LatentTerm, bind, has_prior_mean, hy
     @test first(prior_linear_term(t, θ)) ≈ Q * μ rtol = 1e-14
     @test log_normalizing_constant(t, θ) ≈ logpdf(MvNormal(μ, Symmetric(inv(Q))), zeros(10)) rtol = 1e-12
     @test nhyper(bind(free, 7)) == 3 && !bind(free, 7).mean.fixed
+end
+
+# The prior mean that INLACompat's VB correction takes (GMRFLib_prior_mean_get)
+# repeats a term's mean over its groups and replicates, as the linear term
+# does: an ar1 with groups and replicates, and an mec with replicates.
+@testset "ar1 mean: the VB correction's prior mean over groups and replicates" begin
+    w = [0.2, 1.1, -0.4]
+    terms = [LatentTerm("t", AR1(4; mean = (initial = 0.7,)); group = GroupAR1(2), nrep = 3),
+             LatentTerm("w", bind_values(MEC(; mean_x = (initial = 0.5,)), w); nrep = 2)]
+    n = 4 * 2 * 3 + 3 * 2
+    model = LatentGaussianModel(terms, FixedEffects(["(Intercept)"]), sparse([ones(1, n) 1.0]),
+                                [ObservationBlock(Likelihood(Poisson), [1], [2.0])])
+    full = component_theta(model, initial_theta(model))
+    μ = compat_prior_mean(model, full)
+    @test μ[model.ranges[1]] == fill(0.7, 24)
+    @test μ[model.ranges[2]] == repeat(prior_mean(terms[2].model, full[3], INLACompat()), 2)
+    @test μ[model.ranges[2]] == last(prior_linear_term(terms[2], full[3], INLACompat()))
 end
 
 const AR1_MEAN_CASES = (
