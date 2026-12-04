@@ -45,11 +45,6 @@ exports <- list(
         data(Seeds, package = "INLA")
         out(Seeds, "01_glmm", "seeds.csv")
     },
-    "02_time_series" = function() {
-        data(Tokyo, Drivers, package = "INLA")
-        out(Tokyo, "02_time_series", "tokyo.csv")
-        out(Drivers, "02_time_series", "drivers.csv")
-    },
     "03_disease_mapping" = function() {
         data(Germany, package = "INLA")
         out(Germany, "03_disease_mapping", "germany.csv")
@@ -76,6 +71,11 @@ exports <- list(
         Epil$ClAge <- center(log(Epil$Age))
         Epil$CBT <- center(Epil$Trt * Epil$ClBase4)
         out(Epil, "08_criteria_sampling", "epil.csv")
+    },
+    "30_seasonal_time_series" = function() {
+        data(Tokyo, Drivers, package = "INLA")
+        out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
+        out(Drivers, "30_seasonal_time_series", "drivers.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

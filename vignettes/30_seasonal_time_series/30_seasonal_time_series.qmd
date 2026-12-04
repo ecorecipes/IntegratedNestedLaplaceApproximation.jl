@@ -1,0 +1,413 @@
+---
+title: "Cyclic and seasonal effects: rain in Tokyo and road casualties in Great Britain"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Many time series repeat a pattern: through the day, the week or the year.
+Two of INLA's latent models are made for such patterns. A **cyclic random
+walk** is a smooth function of, say, the day of the year whose end joins
+its start. A **seasonal** model lets a monthly pattern repeat from year to
+year, changing slowly, alongside a trend.
+
+A second-order random walk (RW2) penalises the second differences of a
+sequence $f_1, \ldots, f_T$,
+
+$$
+f_{t-1} - 2 f_t + f_{t+1} \sim N(0, \tau^{-1}),
+$$
+
+and the cyclic RW2 does so for every $t$, with $f_0 = f_T$ and
+$f_{T+1} = f_1$, so that the sequence wraps round. The seasonal model of
+period $m$ makes every sum of $m$ consecutive values small:
+
+$$
+s_t + s_{t+1} + \cdots + s_{t+m-1} \sim N(0, \tau_s^{-1}),
+$$
+
+so that $s$ is close to a pattern that repeats every $m$ steps and sums
+to zero over a period [@rue2005gaussian, ch. 3;
+@gomezrubio2020bayesianinference, secs 3.3.9–3.3.11].
+
+The vignette fits two models. The first is a binomial model for the
+occurrence of rain in Tokyo on each day of the year, with a cyclic RW2,
+
+$$
+y_t \sim \text{Binomial}(n_t, p_t), \qquad \operatorname{logit}(p_t) = \beta_0 + f_t ,
+$$
+
+as @wang2018bayesian [ch. 7] do. The second is a Poisson model for the
+monthly number of car drivers killed or seriously injured in Great
+Britain, with a trend $u_t$, a seasonal effect $s_t$, an irregular term
+$v_t$ and the effect of the law that made seat belts compulsory:
+
+$$
+y_t \sim \text{Poisson}(\lambda_t), \qquad
+\log \lambda_t = \beta_0 + \beta_1\, \text{belt}_t + u_t + s_t + v_t .
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $p_t$ | probability of rain on day $t$ of the year |
+| $f_t$ | cyclic RW2: the smooth change of the log odds of rain through the year |
+| $\lambda_t$ | expected number of drivers killed or seriously injured in month $t$ |
+| $\beta_1$ | effect of the seat-belt law on $\log \lambda_t$ |
+| $u_t$ | trend: an RW2, or a first-order autoregression |
+| $s_t$ | seasonal effect, of period 12 months |
+| $v_t$ | irregular term: independent noise, month by month |
+
+The data are the classic Tokyo rainfall data of @kitagawa1987non and the
+road casualties of @harvey1986effects, both distributed with R-INLA after
+@rue2005gaussian. The trend, seasonal, irregular and intervention terms
+are those of the structural time series models of @harvey1986effects,
+here on the scale of a Poisson model's linear predictor. The months
+after the data end, with no counts, are forecast. The models are fitted
+with integrated nested Laplace approximations [INLA, @rue2009approximate]
+in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/30_seasonal_time_series.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Statistics
+```
+
+## Data
+
+### Rain in Tokyo
+
+For each day $t$ of the calendar year, `y` counts the years, of 1983 and
+1984, in which more than 1 mm of rain fell in Tokyo on that day, out of
+`n` [@kitagawa1987non]. `n` is 2, but for 29 February, which only 1984
+had:
+
+```{julia}
+tokyo = CSV.read("tokyo.csv", DataFrame)
+first(tokyo, 5)
+```
+
+```{julia}
+tokyo[tokyo.n .== 1, :]
+```
+
+### Road casualties in Great Britain
+
+`y` is the number of car drivers killed or seriously injured in Great
+Britain in each month from January 1969 to December 1984
+[@harvey1986effects]. Wearing a seat belt became compulsory on
+31 January 1983, and `belt` is 1 from February 1983. `trend` and
+`seasonal` both number the months, for the two effects. The last 12
+rows, the months of 1985, have no counts: the model forecasts them.
+
+```{julia}
+drivers = CSV.read("drivers.csv", DataFrame; missingstring = "NA")
+drivers.irregular = drivers.trend
+drivers.date = 1969 .+ (drivers.trend .- 1) ./ 12
+first(drivers, 5)
+```
+
+```{julia}
+last(drivers, 3)
+```
+
+```{julia}
+#| label: fig-drivers
+#| fig-cap: "Car drivers killed or seriously injured in Great Britain each month, 1969–1984. The dashed line marks the seat-belt law."
+observed = .!ismissing.(drivers.y)
+plot(drivers.date[observed], drivers.y[observed]; xlabel = "year", ylabel = "drivers killed or seriously injured",
+     legend = false, color = :black)
+vline!([1983 + 1 / 12]; linestyle = :dash, color = :black)
+```
+
+The counts peak each winter, fall slowly over the years, and drop when
+the law comes in.
+
+## The model
+
+### A cyclic random walk for the probability of rain
+
+The log odds of rain is an intercept plus a cyclic RW2 over the 366 days
+of the year. The cyclic RW2 has one direction without a penalty, a
+constant, which the package's default constraint $\sum_t f_t = 0$, as
+R-INLA's, removes: the intercept $\beta_0$ is the overall level and $f$
+the changes through the year.
+
+::: {.callout-note}
+Without the intercept, the constraint would hold the average log odds
+of rain at 0, a probability of one half.
+:::
+
+The random walk is scaled (`scale_model = true`), so that its precision
+$\tau$ is that of the marginal standard deviation of $f$, whatever the
+number of days [@sorbye2014scaling]. Its standard deviation
+$\sigma = \tau^{-1/2}$ has a penalised complexity (PC) prior, which
+shrinks $f$ towards a constant [@simpson2017penalising], with
+$P(\sigma > 1) = 0.01$:
+
+```{julia}
+pc = PCPrecision(1, 0.01)
+formula_tokyo = @inlaformula(y ~ 1 + f(time, RW2(; cyclic = true, scale_model = true, precision = pc)))
+```
+
+### Trend, season and the seat-belt law
+
+The log of the expected count has four terms besides the intercept:
+
+* the law, a step $\beta_1\, \text{belt}_t$ with a vague normal prior;
+* a trend $u_t$, an RW2 over the months, which extrapolates the latest
+  slope into the future;
+* a seasonal effect $s_t$ of period 12;
+* an irregular term $v_t \sim N(0, \tau_v^{-1})$, independent from
+  month to month, for the variation that the other terms leave, as the
+  counts vary more than a Poisson distribution would.
+
+All three random effects are scaled, with the same PC prior on their
+standard deviations. Each needs its own index column, so `irregular` is
+a copy of the months:
+
+```{julia}
+season = Seasonal(; period = 12, scale_model = true, precision = pc)
+formula_drivers = @inlaformula(y ~ 1 + belt + f(trend, RW2(; scale_model = true, precision = pc)) +
+                               f(seasonal, season) + f(irregular, IID(; precision = pc)))
+```
+
+## Fitting the models
+
+`Ntrials` gives the binomial number of trials. `control_predictor =
+(link = 1,)` computes the fitted values of the months without counts with
+the model's link, so that they are expected counts; `dic` and `waic` ask
+for DIC and WAIC.
+
+```{julia}
+fit_tokyo = inla(formula_tokyo, tokyo; family = Binomial(), Ntrials = :n)
+```
+
+```{julia}
+fit_drivers = inla(formula_drivers, drivers; family = Poisson(), control_predictor = (link = 1,), dic = true,
+                   waic = true)
+```
+
+## Results
+
+### The probability of rain
+
+```{julia}
+fit_tokyo.summary_fixed
+```
+
+```{julia}
+fit_tokyo.summary_hyperpar
+```
+
+The intercept is a log odds of rain of about $-1.08$, a probability of
+0.25. The posterior of the precision is wide: the data, two years of
+days, say little about how wiggly the curve is. Its median gives the
+posterior median of the standard deviation $\sigma$:
+
+```{julia}
+1 / sqrt(fit_tokyo.summary_hyperpar[1, "0.5quant"])
+```
+
+The fitted values are the probabilities $p_t$:
+
+```{julia}
+#| label: fig-tokyo
+#| fig-cap: "Probability of rain in Tokyo through the year: posterior mean and 95% credible interval, and the proportion of the two years with rain on each day."
+p = fit_tokyo.summary_fitted_values
+scatter(tokyo.time, tokyo.y ./ tokyo.n; color = :grey, markersize = 2, markerstrokewidth = 0, label = "")
+plot!(tokyo.time, p.mean; ribbon = (p.mean .- p[!, "0.025quant"], p[!, "0.975quant"] .- p.mean),
+      fillalpha = 0.25, color = :black, linewidth = 2, xlabel = "day of the year", ylabel = "probability of rain",
+      legend = false)
+```
+
+Rain is least likely at the turn of the year, with a probability of
+about 0.15, and most likely at the end of June, in the rainy season, at
+about 0.37.
+
+### The seat-belt law
+
+```{julia}
+fit_drivers.summary_fixed
+```
+
+The law multiplied the expected number of drivers killed or seriously
+injured by $e^{\beta_1}$, a reduction of about a quarter:
+
+```{julia}
+belt = fit_drivers.summary_fixed[fit_drivers.summary_fixed.name .== "belt", :]
+map(x -> round(exp(x); digits = 3), (mean = belt.mean[1], lower = belt[1, "0.025quant"], upper = belt[1, "0.975quant"]))
+```
+
+### Hyperparameters
+
+```{julia}
+fit_drivers.summary_hyperpar
+```
+
+The posterior medians of the standard deviations of the trend, the
+seasonal and the irregular terms:
+
+```{julia}
+round.(1 ./ sqrt.(fit_drivers.summary_hyperpar[!, "0.5quant"]); digits = 3)
+```
+
+The seasonal term's standard deviation is the smallest: the pattern of
+the months hardly changes from year to year. The irregular term's
+standard deviation, about 0.06, is that of the month-to-month variation
+of the log rate that the other terms leave.
+
+### Trend and season
+
+```{julia}
+#| label: fig-components
+#| fig-cap: "The trend (top) and the seasonal effect (bottom) on the log scale: posterior means and 95% credible intervals. The last 12 months are forecasts."
+function component_plot(name)
+    s = fit_drivers.summary_random[name]
+    date = 1969 .+ (s.ID .- 1) ./ 12
+    return plot(date, s.mean; ribbon = (s.mean .- s[!, "0.025quant"], s[!, "0.975quant"] .- s.mean),
+                fillalpha = 0.25, color = :black, title = name, titlefontsize = 10, ylabel = "effect on log rate",
+                legend = false)
+end
+plot(component_plot("trend"), component_plot("seasonal"); layout = (2, 1), xlabel = "year", size = (650, 550))
+```
+
+The trend rises until the end of 1972, falls until about 1976 and
+changes little until the law; it then rises again, and the forecasts
+carry that rise into 1985. The law's step is in the fixed effect, not in
+the trend. The seasonal effect is nearly the same every year: the log
+rate is highest in November and December, about 0.2 above the average,
+and lowest in April.
+
+## Forecasting
+
+The rows of 1985 have no counts, so their fitted values are forecasts of
+the expected counts. The RW2 trend carries on with its latest slope, and
+its uncertainty grows with the horizon. A first-order autoregression
+(AR(1)), $u_t = \rho u_{t-1} + \epsilon_t$, is a common alternative for a
+trend: it is stationary, and its forecasts return to the overall level
+[@gomezrubio2020bayesianinference, sec. 3.3.11]. Its marginal standard
+deviation takes the same PC prior, and $\rho$ the package's default
+prior, R-INLA's:
+
+```{julia}
+formula_ar1 = @inlaformula(y ~ 1 + belt + f(trend, AR1(; precision = pc)) + f(seasonal, season) +
+                           f(irregular, IID(; precision = pc)))
+fit_ar1 = inla(formula_ar1, drivers; family = Poisson(), control_predictor = (link = 1,), dic = true, waic = true)
+fit_ar1.summary_hyperpar
+```
+
+The autoregression is strong, with $\rho$ about 0.95, so that the AR(1)
+trend, too, follows the slow changes of the counts.
+
+```{julia}
+#| label: fig-forecast
+#| fig-cap: "Counts from 1980, and the expected counts with their forecasts for 1985 (after the dotted line): posterior means and 95% credible intervals, with an RW2 or an AR(1) trend."
+recent = drivers.date .>= 1980
+p = plot(; xlabel = "year", ylabel = "drivers killed or seriously injured", legend = :topleft)
+for (fit, label) in ((fit_drivers, "RW2 trend"), (fit_ar1, "AR(1) trend"))
+    s = fit.summary_fitted_values[recent, :]
+    plot!(p, drivers.date[recent], s.mean; ribbon = (s.mean .- s[!, "0.025quant"], s[!, "0.975quant"] .- s.mean),
+          fillalpha = 0.25, label)
+end
+seen = recent .& observed
+scatter!(p, drivers.date[seen], drivers.y[seen]; color = :black, markersize = 2, label = "")
+vline!(p, [1985]; linestyle = :dot, color = :black, label = "")
+```
+
+The two forecasts are close for the first months of 1985, and the RW2's
+interval widens faster. These intervals are for the expected counts; the
+counts themselves would vary around them, by Poisson and irregular noise.
+
+The irregular term matters. Without it, the trend has to follow the
+month-to-month variation of the counts, and becomes wiggly, with wild
+forecasts. The deviance information criterion [DIC,
+@spiegelhalter2002bayesian] and the widely applicable information
+criterion [WAIC, @watanabe2010asymptotic], smaller for a better model,
+compare the three:
+
+```{julia}
+formula_no_irregular = @inlaformula(y ~ 1 + belt + f(trend, RW2(; scale_model = true, precision = pc)) +
+                                    f(seasonal, season))
+fit_no_irregular = inla(formula_no_irregular, drivers; family = Poisson(), control_predictor = (link = 1,),
+                        dic = true, waic = true)
+fits = ["RW2 trend, no irregular term" => fit_no_irregular, "RW2 trend" => fit_drivers, "AR(1) trend" => fit_ar1]
+DataFrame("model" => first.(fits), "DIC" => [f.dic.dic for f in last.(fits)],
+          "WAIC" => [f.waic.waic for f in last.(fits)],
+          "forecast, December 1985" => [f.summary_fitted_values.mean[end] for f in last.(fits)])
+```
+
+The two models with an irregular term fit about equally well, and much
+better than the model without one, whose forecast for December 1985 is
+far above anything seen before.
+
+## Comparison with R-INLA
+
+The [R vignette](R/30_seasonal_time_series.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the Tokyo model and the
+model with the RW2 trend are also fitted with `INLACompat()`, which
+reproduces R-INLA's approximations and needs the companion package
+INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_tokyo_compat = inla(formula_tokyo, tokyo; family = Binomial(), Ntrials = :n, numerics = INLACompat())
+comparison_table(fit_tokyo, fit_tokyo_compat, "tokyo")
+```
+
+```{julia}
+fit_compat = inla(formula_drivers, drivers; family = Poisson(), control_predictor = (link = 1,), dic = true,
+                  waic = true, numerics = INLACompat())
+comparison_table(fit_drivers, fit_compat, "drivers")
+```
+
+`INLACompat()` reproduces the forked build's fit of the Tokyo model bit
+for bit, and those of the drivers models too when their seasonal effect is
+not scaled. Scaled, the seasonal model has a constant that the package
+computes from R-INLA's small ridge to first order only, and the fits
+differ by up to 3e-3 posterior standard deviations, in the precision of
+the seasonal effect, which the data hardly determine. The official and
+forked builds differ by less than 4e-4 posterior standard deviations,
+through two fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics differ most in the summaries of that
+precision, whose posterior has a long right tail, and their log marginal
+likelihood of the drivers model is 1.3 above R-INLA's, whose estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a binomial model with a cyclic second-order random walk to the
+   daily occurrence of rain in Tokyo, and saw why it needs an intercept.
+2. Built a Poisson model for monthly road casualties from a trend, a
+   seasonal effect, an irregular term and the effect of the seat-belt
+   law, the parts of a structural time series model.
+3. Estimated that the law reduced the number of drivers killed or
+   seriously injured by about a quarter.
+4. Forecast the counts of 1985 from the rows without counts, with an RW2
+   or an AR(1) trend, and compared the models with DIC and WAIC.
+5. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
