@@ -322,7 +322,7 @@ end
 
 R-INLA's marginal of `θₖ` by one of its numerical interpolators, as a
 [`SplineINLADensity`](@ref) of `t = (θₖ - θ*ₖ)/sₖ`
-(GMRFLib_ai_marginal_one_hyperparamter): at 31 values of
+(`GMRFLib_ai_marginal_one_hyperparamter`): at 31 values of
 `θₖ` equally spaced from `θ*ₖ - 6σₖ⁻sₖ` to `θ*ₖ + 6σₖ⁺sₖ` and at 19 fixed `t`,
 the integral, over the box `θ*ᵢ ± 6σᵢ^±sᵢ` of the other hyperparameters
 ([`adapt_integrate`](@ref), with `numint`'s tolerances, the absolute one

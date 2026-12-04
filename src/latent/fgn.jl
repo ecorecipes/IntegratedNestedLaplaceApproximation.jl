@@ -212,7 +212,7 @@ precision `τ` and Hurst parameter `H ∈ (1/2, 1)`, approximated as in
 [`numerical_log_normalizing_constant`](@ref)).
 
 Hyperparameters: `log τ` (`PCPrecision(3, 0.01)`, initial 1) and
-`θ = log((2H - 1)/(2(1 - H)))` ("H_intern"/"H", [`PCHurst`](@ref)`(0.9, 0.1)`,
+`θ = log((2H - 1)/(2(1 - H)))` (`"H_intern"`/`"H"`, [`PCHurst`](@ref)`(0.9, 0.1)`,
 initial 2).
 """
 struct FGN <: AbstractFGN

@@ -45,7 +45,7 @@ end
 """
     GMRFLibConstraint(A, e; scale = false, internal_opt = false)
 
-Linear constraints `A x = e` as GMRFLib_prepare_constr prepares them: with
+Linear constraints `A x = e` as `GMRFLib_prepare_constr` prepares them: with
 `scale` (as for the scaling of intrinsic models, not for the latent model's
 constraints) each row scaled so that its largest absolute entry is one, and
 the products with a row (`dgemv_special`) computed by the dot product GMRFLib
@@ -98,11 +98,11 @@ end
 """
     GMRFLibProblem
 
-The Gaussian `N(Q⁻¹b, Q⁻¹)` conditioned on `A x = e` as GMRFLib_init_problem
+The Gaussian `N(Q⁻¹b, Q⁻¹)` conditioned on `A x = e` as `GMRFLib_init_problem`
 sets it up on a [`TaucsFactor`](@ref): `mean = Q⁻¹b`, and with constraints
 `W = Q⁻¹Aᵀ` (`qi_at_m`), the Cholesky factor of `A W + δI` (`l_aqat_m`),
 `W (A W + δI)⁻¹` (`constr_m`), the constrained mean and the log-determinants
-GMRFLib_evaluate uses.
+`GMRFLib_evaluate` uses.
 """
 struct GMRFLibProblem
     Q::SparseMatrixCSC{Float64, Int}
@@ -183,7 +183,7 @@ end
     gmrflib_qinv(p::GMRFLibProblem) -> SparseMatrixCSC
 
 `Q⁻¹`, corrected for the constraints, on the pattern of `Q` in the original
-order (GMRFLib_compute_Qinv_TAUCS_compute): each entry of the selected
+order (`GMRFLib_compute_Qinv_TAUCS_compute`): each entry of the selected
 inverse of the factor less `Σₖ constr_m[a, k] qi_at_m[b, k]`, where `a` is
 the node of the pair that comes first in the reordering.
 """
@@ -215,7 +215,7 @@ The Gaussian approximation at the mode as GMRFLib keeps it for the
 marginals: the [`GMRFLibProblem`](@ref) of the last Newton iteration, that
 expansion's precision on the pre-opt pattern (upper triangle), without the
 trust region's damping or control.inla's `diagonal`, as
-GMRFLib_preopt_Qfunc gives it, and that `diagonal`, which the variance
+`GMRFLib_preopt_Qfunc` gives it, and that `diagonal`, which the variance
 correction adds again.
 """
 struct GMRFLibApproximation
@@ -270,9 +270,9 @@ const LOG_2PI_GMRFLIB = 1.8378770664093453
 """
     gmrflib_logdensity_at_zero(p::GMRFLibProblem)
 
-The log-density of the constrained Gaussian at `x = 0` as GMRFLib_evaluate
+The log-density of the constrained Gaussian at `x = 0` as `GMRFLib_evaluate`
 computes it: `-½ n log 2π + ½ log|Q| - ½ μᵀQμ` with the quadratic form by
-GMRFLib_Qx and GMRFLib_ddot, then the constraints' terms
+`GMRFLib_Qx` and `GMRFLib_ddot`, then the constraints' terms
 `-½ log|AAᵀ| + ½ nc log 2π + ½ log|AQ⁻¹Aᵀ + δI| + ½ tᵀ(AQ⁻¹Aᵀ + δI)⁻¹t`,
 `t = Aμ - e`, with the fused multiply-adds of R-INLA's compiled code.
 """

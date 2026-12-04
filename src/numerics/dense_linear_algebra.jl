@@ -179,7 +179,7 @@ end
 """
     gmrflib_spd_inverse(A, tol, ::INLACompat; cholesky_first = true)
 
-`A⁻¹` for the symmetric `A` as GMRFLib_gsl_spd_inv computes it: column by
+`A⁻¹` for the symmetric `A` as `GMRFLib_gsl_spd_inv` computes it: column by
 column from GSL's Cholesky factor, or, if `A` is not positive definite or
 `cholesky_first` is false (its `try_first` argument), from its eigenvalues
 (GSL's, unsorted), those at most `tol` times the largest taken as zero; then

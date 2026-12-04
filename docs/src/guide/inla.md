@@ -60,10 +60,6 @@ Missing responses become predictions: their rows appear in
 | `dmatern` | `DMatern(locations)` |
 | `rgeneric`, `cgeneric` | `UserLatent(n, Q, initial; graph, log_prior, log_normalizing_constant, mean)` |
 | `spde2` (`inla.spde2.pcmatern`, `inla.spde2.matern`) | [`spde2_pcmatern`](@ref), [`spde2_matern`](@ref); see [Spatial models](@ref) |
-
-<!-- M18: the remaining R-INLA latent models. -->
-| R-INLA `model` | Julia |
-|:--|:--|
 | `fgn`, `fgn2` | `FGN(; order = 4)`, `FGN2(; order = 4)` |
 | `matern2d` | `Matern2D(nrow, ncol; nu = 1)` |
 | `slm` | `SLM(X, W; Qbeta, rho_min, rho_max)` |
@@ -179,29 +175,32 @@ inla(@inlaformula(y ~ 1 + x), df; family = Weibull())
 inla(@inlaformula(SurvivalTime(time, status) ~ 1 + x), df; family = Weibull())     # the same
 ```
 
-Zero-inflated and hurdle models wrap a count family:
-`ZeroInflated(Poisson())` is R-INLA's type 1, `Hurdle(Poisson())` its
-type 0 and `MeanZeroInflated(Poisson())` its type 2. Other families include
-[`Gompertz`](@ref), [`CensoredPoisson`](@ref), [`StochVol`](@ref),
-[`Tweedie`](@ref), `SkewNormal`, `GeneralizedPareto`, [`BlendedGEV`](@ref)
-and [`CumulativeOrdinal`](@ref) (R-INLA's `pom`). Most of R-INLA's other
-families are available too, as Distributions.jl families with options
-(`Likelihood(Gamma; parameterisation = :mode)` is `mgamma`,
+Zero-inflated and hurdle models wrap a count family: `ZeroInflated(Poisson())`
+is R-INLA's type 1, `Hurdle(Poisson())` its type 0 and
+`MeanZeroInflated(Poisson())` its type 2.
+
+Other families include [`Gompertz`](@ref), [`CensoredPoisson`](@ref),
+[`StochVol`](@ref), [`Tweedie`](@ref), `SkewNormal`, `GeneralizedPareto`,
+[`BlendedGEV`](@ref) and [`CumulativeOrdinal`](@ref) (R-INLA's `pom`). Most of
+R-INLA's other families are available too, as Distributions.jl families with
+options (`Likelihood(Gamma; parameterisation = :mode)` is `mgamma`,
 `Likelihood(LogLogistic; quantile = 0.5)` `qloglogistic`,
 `truncated(Poisson(); lower = 1)` `nzpoisson`, `Logistic`, `Kumaraswamy` and
-`PGeneralizedGaussian` R-INLA's `logistic`, `qkumar` and `exppower`) or as
-new distributions such as [`GammaCount`](@ref), [`GeneralizedPoisson`](@ref),
+`PGeneralizedGaussian` R-INLA's `logistic`, `qkumar` and `exppower`) or as new
+distributions such as [`GammaCount`](@ref), [`GeneralizedPoisson`](@ref),
 [`Bell`](@ref), [`ClusteredBinomial`](@ref), [`OrderedBeta`](@ref) and
-[`SimplexDistribution`](@ref); see the docstrings for R-INLA's names. The
-families added last are [`ExtendedGeneralizedPareto`](@ref) (`egp`),
+[`SimplexDistribution`](@ref); see the docstrings for R-INLA's names.
+
+The families added last are [`ExtendedGeneralizedPareto`](@ref) (`egp`),
 [`NoncentralChi`](@ref) (`fmri`, and `fmrisurv` with survival responses),
 [`BinomialMixture`](@ref) (`binomialmix`), [`FancyLikelihood`](@ref) (`fl`),
 `Likelihood(ZeroNInflated(Binomial()); type = 2)` (`zeroninflatedbinomial2`,
-normalised), and the densities of the linear predictor
-[`IIDLogitBeta`](@ref), [`IIDGamma`](@ref) (`iidgamma`, normalised) and
-[`LogGammaFrailty`](@ref), which give an effect a non-Gaussian density
-through a second likelihood. [`Mix`](@ref) is
-`control.mix`, a family mixed over a random effect of each observation:
+normalised), and the densities of the linear predictor [`IIDLogitBeta`](@ref),
+[`IIDGamma`](@ref) (`iidgamma`, normalised) and [`LogGammaFrailty`](@ref),
+which give an effect a non-Gaussian density through a second likelihood.
+
+[`Mix`](@ref) is `control.mix`, a family mixed over a random effect of each
+observation:
 
 ```julia
 family = Mix(Poisson(), :loggamma)                           # control.mix = list(model = "loggamma")
@@ -240,7 +239,6 @@ inla(@inlaformula(y ~ 1 + x), df; family, E = :E, aux = (link_covariates = :z,))
 [`link_invqpoisson`](@ref) (R-INLA's `inla.link.invqpoisson`) maps a
 predictor under a Poisson's `QuantileLink(α)` to the Poisson mean.
 
-<!-- M16 -->
 Links for probabilities with a shape: [`SSLogitLink`](@ref) (sensitivity and
 specificity), [`PowerLogitLink`](@ref), [`SkewNormalLink`](@ref),
 [`GEVitLink`](@ref) and [`CGEVitLink`](@ref), whose intercept is a

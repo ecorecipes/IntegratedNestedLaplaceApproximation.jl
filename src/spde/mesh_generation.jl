@@ -221,32 +221,34 @@ end
             extend = true, refine = false, cutoff = 1e-12, quality = nothing, crs = nothing,
             points_crs = nothing, exact_predicates = false, numerics = ExactNumerics())
 
-A refined constrained Delaunay triangulation of `points` (`k × 2`, or
-`k × 3` on a sphere centred at the origin), as fmesher's
-`fm_rcdt_2d_inla`: the boundary and interior segments
-([`Segments`](@ref)) are constraints, a [`Lattice2D`](@ref)'s points are
-vertices too (and without an extension its edge is the boundary), and the
-triangles outside the boundary are removed. `extend` adds a polygon around
-the points first: `true`, or `(n = sides, offset = distance)` (fmesher's
-defaults 16 and -0.1; a negative offset is relative to the points' extent).
-`refine` (`true`, or a NamedTuple of `min_angle`, `max_edge`,
-`max_edge_extra`, `max_n_strict` and `max_n`) adds vertices until triangles
-have angles of at least `min_angle` (21) degrees and edges of at most
-`max_edge`, unless that would take more than `max_n_strict` vertices (or
-`max_n`, for the edge lengths only). A number as `boundary` gives fmesher's
-documented boundary, the non-convex hull `fm_nonconvex_hull(points, convex =
-boundary)`, in both numerics modes: fmesher itself stops with an error there,
-as its hull now comes in `sf` format (fixed on the fork `ecorecipes/fmesher`,
-fix 026). `quality = (segm = ..., lattice = ..., loc = ...)` gives per-point
-limits on the edge lengths (`max_edge_extra` where `NaN`). `crs`,
-`points_crs` and `exact_predicates` are as for [`mesh_2d`](@ref) (a lattice
-with a CRS is transformed too, and without `crs` the mesh takes the CRS of
-the boundary, the interior lines or the lattice). Points on a sphere (all at
+A refined constrained Delaunay triangulation of `points` (`k × 2`, or `k × 3` on
+a sphere centred at the origin), as fmesher's `fm_rcdt_2d_inla`: the boundary
+and interior segments ([`Segments`](@ref)) are constraints, a
+[`Lattice2D`](@ref)'s points are vertices too (and without an extension its edge
+is the boundary), and the triangles outside the boundary are removed.
+
+`extend` adds a polygon around the points first: `true`, or
+`(n = sides, offset = distance)` (fmesher's defaults 16 and -0.1; a negative
+offset is relative to the points' extent). `refine` (`true`, or a NamedTuple of
+`min_angle`, `max_edge`, `max_edge_extra`, `max_n_strict` and `max_n`) adds
+vertices until triangles have angles of at least `min_angle` (21) degrees and
+edges of at most `max_edge`, unless that would take more than `max_n_strict`
+vertices (or `max_n`, for the edge lengths only).
+
+A number as `boundary` gives fmesher's documented boundary, the non-convex hull
+`fm_nonconvex_hull(points, convex = boundary)`, in both numerics modes: fmesher
+itself stops with an error there, as its hull now comes in `sf` format (fixed on
+the fork `ecorecipes/fmesher`, fix 026).
+`quality = (segm = ..., lattice = ..., loc = ...)` gives per-point limits on the
+edge lengths (`max_edge_extra` where `NaN`).
+
+`crs`, `points_crs` and `exact_predicates` are as for [`mesh_2d`](@ref) (a
+lattice with a CRS is transformed too, and without `crs` the mesh takes the CRS
+of the boundary, the interior lines or the lattice). Points on a sphere (all at
 the same distance from the origin), `globe = k` (fmesher's
-[`globe_points`](@ref) of `k` subsegments, added to the points) or a
-geocentric `crs` give a [`SphereMesh`](@ref), as described for
-[`mesh_2d`](@ref). Under [`INLACompat`](@ref) the mesh is fmesher's bit for
-bit.
+[`globe_points`](@ref) of `k` subsegments, added to the points) or a geocentric
+`crs` give a [`SphereMesh`](@ref), as described for [`mesh_2d`](@ref). Under
+[`INLACompat`](@ref) the mesh is fmesher's bit for bit.
 """
 function rcdt_2d(points::AbstractMatrix{<:Real} = zeros(0, 2); boundary = nothing, interior = nothing,
                  lattice::Union{Nothing, Lattice2D} = nothing, globe::Union{Nothing, Integer} = nothing,

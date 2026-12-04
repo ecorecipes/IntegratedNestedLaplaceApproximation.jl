@@ -47,7 +47,7 @@ As a family it is R-INLA's `dgp`: the predictor gives the `α`-quantile
 the only link, with `α = 0.5` by default), so `σ = q ξ/((1 - α)^{-ξ} - 1)`.
 The tail `ξ = 0.5 logistic(θ)` has the prior [`PCGevTail`](@ref)`(7, 0, 0.5)`
 and initial value `θ = 2`. R-INLA's probabilities are
-`P(Y ≤ y) - P(Y ≤ y - 1.01)` (inla-likelihood.c, loglikelihood_dgp), with
+`P(Y ≤ y) - P(Y ≤ y - 1.01)` (inla-likelihood.c, `loglikelihood_dgp`), with
 the continuous CDF, so that they overlap by 0.01 and sum to more than one, a
 bug; both numerics use `P(Y ≤ y) - P(Y ≤ y - 1)`, with R-INLA's arithmetic
 under [`INLACompat`](@ref).

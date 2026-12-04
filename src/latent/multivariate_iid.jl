@@ -12,9 +12,9 @@ component `k` of unit `j`, and `(x_j, x_{j+m}, …)` are iid `N_d(0, Σ)`, so
 
     Q = Σ⁻¹ ⊗ I_m.
 
-The hyperparameters are the log marginal precisions `log τₖ` ("Log precision
-for {} (component k)", initial 4) and the correlations
-`log((1 + ρₖₗ)/(1 - ρₖₗ))` ("Rho_internalk:l", `k < l` row by row, initial 4
+The hyperparameters are the log marginal precisions `log τₖ` (`"Log precision
+for {} (component k)"`, initial 4) and the correlations
+`log((1 + ρₖₗ)/(1 - ρₖₗ))` (`"Rho_internalk:l"`, `k < l` row by row, initial 4
 for `d = 2` and 0 otherwise), with `Σₖₖ = 1/τₖ` and `Σₖₗ = ρₖₗ/√(τₖτₗ)`.
 Their joint prior is a [`WishartPrior`](@ref) on `Σ⁻¹`. The normalising
 constant is the exact `d(m - r) log(1/√(2π)) + (m - r)/2 log|Σ⁻¹|`

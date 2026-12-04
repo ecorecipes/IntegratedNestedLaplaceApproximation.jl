@@ -50,7 +50,7 @@ Base.show(io::IO, m::ParametricEffect) = print(io, "$(nameof(typeof(m)))($(nlate
     CLinear(; range = (0, 0), kappa = exp(14), beta = nothing)
 
 R-INLA's `clinear`, `f(x, model = "clinear", range = c(low, high))`: a linear
-effect `βx` whose coefficient `β` ("Beta_intern"/"Beta",
+effect `βx` whose coefficient `β` (`"Beta_intern"`/`"Beta"`,
 `GaussianPrior(1, 10)`, initial 1) is a hyperparameter, constrained to
 `range` by a [`RangeTransform`](@ref) (`(0, 0)`, the default, leaves it
 free). `kappa` is the precision of the tiny noise (R-INLA's default for this
@@ -79,9 +79,9 @@ R-INLA's sigmoidal effects of a covariate `x ≥ 0`, `f(x, model = "sigm")` and
 
     sigm: β z/(1 + z),   revsigm: β/(1 + z),
 
-for the scaling `β` ("SIGM beta", `GaussianPrior(1, 10)`, initial 1), the
-halflife `a` (`log a`, "SIGM log_halflife"/"SIGM halflife", `LogGamma(3, 1)`,
-initial 3) and the shape `k` (`log k`, "SIGM log_shape"/"SIGM shape",
+for the scaling `β` (`"SIGM beta"`, `GaussianPrior(1, 10)`, initial 1), the
+halflife `a` (`log a`, `"SIGM log_halflife"`/`"SIGM halflife"`, `LogGamma(3, 1)`,
+initial 3) and the shape `k` (`log k`, `"SIGM log_shape"`/`"SIGM shape"`,
 `LogGamma(10, 10)`, initial 0); `REVSIGM` in the names of `revsigm`. `kappa`
 is `f()`'s `precision` (default `10⁸`). See [`ParametricEffect`](@ref).
 """

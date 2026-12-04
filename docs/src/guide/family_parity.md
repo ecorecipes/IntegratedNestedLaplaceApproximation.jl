@@ -170,7 +170,7 @@ fits of 95 of the goldens, which reach none of them, are still R-INLA's bit
 for bit, and the others agree with R-INLA's to 7·10⁻⁵ of a posterior sd,
 or more where the posterior is flat (zeroinflatednbinomial0 10⁻³,
 exppower's quantile link at α = 0.2 3·10⁻³, stochvolnig 4·10⁻³, pom
-7·10⁻³, mix_mloggamma 0.05, weibullsurv_cure 0.1). The test suite's
+7·10⁻³, `mix_mloggamma` 0.05, `weibullsurv_cure` 0.1). The test suite's
 standalone run checks them at these tolerances
 (`test/likelihoods/family_standalone.jl`).
 

@@ -114,7 +114,7 @@ summarised by the response `ȳ = Σ sᵢyᵢ/m` and the auxiliary data
 
 and the distribution of `ȳ` is `Normal(μ, 1/√(mτ))`. R-INLA's PIT values
 use `(ȳ - μ) m τ` where `(ȳ - μ) √(mτ)` belongs (inla-likelihood.c,
-loglikelihood_agaussian), a bug; both numerics use `(ȳ - μ) √(mτ)`, with
+`loglikelihood_agaussian`), a bug; both numerics use `(ȳ - μ) √(mτ)`, with
 R-INLA's fast normal CDF under [`INLACompat`](@ref).
 """
 abstract type AGaussian <: ContinuousUnivariateDistribution end
@@ -271,7 +271,7 @@ default) and `V = exp(β₁ + β₂ log(p(1 - p)) + β₃ log n)`, and independe
 initially; `β = (0, 1, -1)` is the normal approximation of a binomial
 proportion. R-INLA's log-likelihood omits the Jacobian `log(df/V)` of the
 density of `v`, which depends on `η` and `β` (inla-likelihood.c,
-loglikelihood_gaussianjw), a bug: both numerics include it. R-INLA computes
+`loglikelihood_gaussianjw`), a bug: both numerics include it. R-INLA computes
 no PIT values (reporting 0); here they are those of `y`, `P(Y ≤ y)`.
 """
 abstract type GaussianJW <: ContinuousUnivariateDistribution end

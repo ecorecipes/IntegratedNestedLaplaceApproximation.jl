@@ -209,7 +209,7 @@ end
 R-INLA's sectioning of the bracket `[a, b]` of a line search from `x` along
 `p` with `control.inla`'s `parallel.linesearch` (gmrflib/bfgs4.c), where
 its bracketing has found no acceptable step: `f` at `points` steps over the
-bracket, evaluated together (`evaluate(θs)`, R-INLA's GMRFLib_opt_f_omp),
+bracket, evaluated together (`evaluate(θs)`, R-INLA's `GMRFLib_opt_f_omp`),
 `0.15(b - a)` before `a`, at `a`, and at the squares of
 `1/(points - 2), …, 1` of the way to `b`; then the minimum of the robust
 quadratic fit to their finite values and to the slopes `φd` seen (at `αd`)
@@ -218,7 +218,7 @@ search stalls), or the best point where that minimum is outside the range.
 R-INLA spreads as many points as it has threads, 8 to 16; 8 is its number
 with one. Where some values are not finite, R-INLA drops them but not their
 steps, so that the values after them are paired with the wrong steps
-(fix/121-parallel-linesearch-misaligned-steps); here each keeps its own.
+(`fix/121-parallel-linesearch-misaligned-steps`); here each keeps its own.
 """
 function parallel_sectioning(evaluate, a::Float64, b::Float64, αd::AbstractVector, φd::AbstractVector,
                              x::AbstractVector, p::AbstractVector, numerics::Numerics; points::Integer = 8)

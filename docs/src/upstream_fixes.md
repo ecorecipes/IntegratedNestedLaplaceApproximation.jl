@@ -52,7 +52,7 @@ Fixes of [hrue/r-inla](https://github.com/hrue/r-inla), on the fork [ecorecipes/
 | 030 | pc.dof KLD table too small for ν < 5 | [`fix/030-pc-dof-table-too-small`](https://github.com/ecorecipes/r-inla/tree/fix/030-pc-dof-table-too-small) |
 | 031 | pc-t.R series truncated to 4 terms | [`fix/031-pc-dof-r-series-truncated`](https://github.com/ecorecipes/r-inla/tree/fix/031-pc-dof-r-series-truncated) |
 | 032 | exchangeablepos default prior centred at ρ = ½ | [`fix/032-exchangeablepos-pc-cor0-scale`](https://github.com/ecorecipes/r-inla/tree/fix/032-exchangeablepos-pc-cor0-scale) |
-| 033 | priorfunc_gamma at x = 0 returns a density | [`fix/033-gamma-prior-at-zero`](https://github.com/ecorecipes/r-inla/tree/fix/033-gamma-prior-at-zero) |
+| 033 | `priorfunc_gamma` at x = 0 returns a density | [`fix/033-gamma-prior-at-zero`](https://github.com/ecorecipes/r-inla/tree/fix/033-gamma-prior-at-zero) |
 | 034 | dmatern overwrites the extra() accumulator | fixed upstream in [`21441214d`](https://github.com/hrue/r-inla/commit/21441214d) |
 | 035 | bym, generic2: half the Gaussian constant | [`fix/035-bym-generic2-normalising-constant`](https://github.com/ecorecipes/r-inla/tree/fix/035-bym-generic2-normalising-constant) |
 | 036 | bym2, rw2diid: constant misses (n − r) dimensions; rw2diid's rank deficiency 1 for 3 shifts a grouped rw2diid's group parameter | [`fix/036-bym2-rw2diid-normalising-constant`](https://github.com/ecorecipes/r-inla/tree/fix/036-bym2-rw2diid-normalising-constant) |
@@ -64,14 +64,14 @@ Fixes of [hrue/r-inla](https://github.com/hrue/r-inla), on the fork [ecorecipes/
 | 042 | hyperparameter marginals depend on dic/po | [`fix/042-hyperpar-marginals-depend-on-dic`](https://github.com/ecorecipes/r-inla/tree/fix/042-hyperpar-marginals-depend-on-dic) |
 | 043 | `log.posterior.mode` not at `mode$theta` | [`fix/043-stale-log-posterior-mode`](https://github.com/ecorecipes/r-inla/tree/fix/043-stale-log-posterior-mode) |
 | 044 | integration mlik: dz scaling, max not added back | [`fix/044-integration-mlik-normalisation`](https://github.com/ecorecipes/r-inla/tree/fix/044-integration-mlik-normalisation) |
-| 045 | ensure_spd_core overwrites tol | [`fix/045-ensure-spd-tol-overwritten`](https://github.com/ecorecipes/r-inla/tree/fix/045-ensure-spd-tol-overwritten) |
+| 045 | `ensure_spd_core` overwrites `tol` | [`fix/045-ensure-spd-tol-overwritten`](https://github.com/ecorecipes/r-inla/tree/fix/045-ensure-spd-tol-overwritten) |
 | 046 | indefinite Hessian: eigen scales/vectors mismatched | [`fix/046-indefinite-hessian-eigen-mismatch`](https://github.com/ecorecipes/r-inla/tree/fix/046-indefinite-hessian-eigen-mismatch) |
 | 047 | GCPO groups built at the last Hessian point | [`fix/047-gcpo-groups-wrong-point`](https://github.com/ecorecipes/r-inla/tree/fix/047-gcpo-groups-wrong-point) |
 | 048 | saturated log-likelihood search returns last iterate | [`fix/048-saturated-loglik-search`](https://github.com/ecorecipes/r-inla/tree/fix/048-saturated-loglik-search) |
 | 049 | decreasing links: fitted quantiles reversed | [`fix/049-decreasing-link-quantiles`](https://github.com/ecorecipes/r-inla/tree/fix/049-decreasing-link-quantiles) |
 | 050 | powerlogit not standardised (variance 3.1 at β = 10) | [`fix/050-powerlogit-not-standardised`](https://github.com/ecorecipes/r-inla/tree/fix/050-powerlogit-not-standardised) |
 | 051 | fast log Φ at exactly x = 7 | [`fix/051-logcdf-normal-fast-at-7`](https://github.com/ecorecipes/r-inla/tree/fix/051-logcdf-normal-fast-at-7) |
-| 052 | combine_x skewness sign of mean³ | [`fix/052-density-skewness-sign`](https://github.com/ecorecipes/r-inla/tree/fix/052-density-skewness-sign) |
+| 052 | `combine_x` skewness sign of mean³ | [`fix/052-density-skewness-sign`](https://github.com/ecorecipes/r-inla/tree/fix/052-density-skewness-sign) |
 | 053 | VB variance: last step stored twice; a failed correction still stored (stored Q indefinite, `inla.posterior.sample()` aborts) | [`fix/053-vb-variance-q-qinv-inconsistent`](https://github.com/ecorecipes/r-inla/tree/fix/053-vb-variance-q-qinv-inconsistent) |
 | 054 | default cmin = −Inf differs between macOS and Linux | [`fix/054-cmin-inf-platform-dependent`](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent) |
 | 055 | 0nbinomial(S) priors/initials shifted; size gets β1's prior | [`fix/055-0nbinomial-hyperparameters-shifted`](https://github.com/ecorecipes/r-inla/tree/fix/055-0nbinomial-hyperparameters-shifted) |
@@ -93,7 +93,7 @@ Fixes of [hrue/r-inla](https://github.com/hrue/r-inla), on the fork [ecorecipes/
 | 071 | neffp documented but not returned | [`fix/071-neffp-documented`](https://github.com/ecorecipes/r-inla/tree/fix/071-neffp-documented) |
 | 072 | sTiles: classic mode, VB variance, GCPO prior abort | [`fix/072-stiles-unsupported-paths`](https://github.com/ecorecipes/r-inla/tree/fix/072-stiles-unsupported-paths) |
 | 073 | PIT of zeroinflatedcenpoisson0 exceeds 1 | [`fix/073-pit-zeroinflatedcenpoisson0`](https://github.com/ecorecipes/r-inla/tree/fix/073-pit-zeroinflatedcenpoisson0) |
-| 074 | LOO density NaN → CPO DBL_MIN, PIT 0, no failure flag | [`fix/074-loo-density-nan`](https://github.com/ecorecipes/r-inla/tree/fix/074-loo-density-nan) |
+| 074 | LOO density NaN → CPO `DBL_MIN`, PIT 0, no failure flag | [`fix/074-loo-density-nan`](https://github.com/ecorecipes/r-inla/tree/fix/074-loo-density-nan) |
 | 075 | CDF unset in degenerate cases: zero trials (0binomial(S), binomialmix), zero mean with y > 0 (poisson, xpoisson: inlabru cp points) | [`fix/075-zero-trial-cdf-unset`](https://github.com/ecorecipes/r-inla/tree/fix/075-zero-trial-cdf-unset) |
 | 076 | bgev: pow(1 + ξz, −1/ξ) makes the curvatures noisy at small ξ | [`fix/076-bgev-pow-small-xi`](https://github.com/ecorecipes/r-inla/tree/fix/076-bgev-pow-small-xi) |
 | 077 | copies VB-corrected by default: the exclusion rule in `f()` is dead code | [`fix/077-vb-correct-copies`](https://github.com/ecorecipes/r-inla/tree/fix/077-vb-correct-copies) |
@@ -198,8 +198,8 @@ Fixes of [inlabru-org/inlabru](https://github.com/inlabru-org/inlabru), on the f
 
 | Bug | What | Fix |
 |:--|:--|:--|
-| 001 | bm_marginal inverse Jacobian calls dqfun at a quantile | [`fix/001-bm-marginal-dqfun-inverse`](https://github.com/ecorecipes/inlabru/tree/fix/001-bm-marginal-dqfun-inverse) |
-| 002 | fullchain drops eval functions (_eval fails) | [`fix/002-fullchain-drops-eval-functions`](https://github.com/ecorecipes/inlabru/tree/fix/002-fullchain-drops-eval-functions) |
+| 001 | `bm_marginal` inverse Jacobian calls `dqfun` at a quantile | [`fix/001-bm-marginal-dqfun-inverse`](https://github.com/ecorecipes/inlabru/tree/fix/001-bm-marginal-dqfun-inverse) |
+| 002 | fullchain drops eval functions (`_eval` fails) | [`fix/002-fullchain-drops-eval-functions`](https://github.com/ecorecipes/inlabru/tree/fix/002-fullchain-drops-eval-functions) |
 | 003 | sample.lgcp spherical strategies always fail | [`fix/003-sample-lgcp-spherical-strategies`](https://github.com/ecorecipes/inlabru/tree/fix/003-sample-lgcp-spherical-strategies) |
 | 004 | linearisation by forward differences with a fixed step 1e-6; `bru_method$finite_diff` and `bru_method$taylor` documented but never read | [`fix/004-forward-difference-jacobian`](https://github.com/ecorecipes/inlabru/tree/fix/004-forward-difference-jacobian) |
 | 005 | `aggregate = "logitsum_logit"` always errors: the string form cannot pass the `rescale = TRUE` that `bm_logitsum(link = "logit")` requires | [`fix/005-logitsum-logit-string`](https://github.com/ecorecipes/inlabru/tree/fix/005-logitsum-logit-string) |

@@ -18,7 +18,7 @@ observation, or scalars for `cenpoisson`'s single interval), e.g.
 `P(Y < low) + P(low ≤ Y ≤ high)/2`.
 
 R-INLA computes `P(Y ≥ low)` (`high = ∞`) as `1 - P(Y < low)`
-(inla-likelihood.c, inla_poisson_interval), which cancels in the upper tail:
+(inla-likelihood.c, `inla_poisson_interval`), which cancels in the upper tail:
 below about 10⁻¹⁶ it is 0, the log-likelihood `-∞`, which GMRFLib's rescue
 turns into 0, so that the observation counts as certain. Its zero-inflated
 versions (`zeroinflatedcenpoisson0` and `1`) take `P(low ≤ Y ≤ high)` as
@@ -112,7 +112,7 @@ size `c exp(θ)` with `c = 1`, `E` or `scale` for variants 0, 1 and 2 (as for
 `Likelihood(NegativeBinomial)`), and the intervals as auxiliary data `low`
 and `high`. Its CDF follows [`CensoredPoisson`](@ref)'s. R-INLA's PIT values
 ignore the censoring (the negative-binomial CDF at `y`, inla-likelihood.c,
-loglikelihood_cennbinomial2), a bug; both numerics use the CDF above.
+`loglikelihood_cennbinomial2`), a bug; both numerics use the CDF above.
 `P(Y ≥ low)` is the incomplete beta function's upper tail in both numerics
 ([`INLACompat`](@ref): GSL's `gsl_cdf_negative_binomial_Q`); R-INLA's
 `1 - P(Y < low)` cancels and underflows to 0 far in the tail, a bug (see

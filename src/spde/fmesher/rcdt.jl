@@ -160,28 +160,35 @@ the points, the triangles outside the boundary are removed and, if
 `rcdt_max_edge > 0`, the triangulation is refined.
 
 The triangulation is that of fmesher with the fixes of the fork
-`ecorecipes/fmesher` (its branch `reference`): a vertex that `cutoff`
-merges points into keeps the smallest of their `quality` limits (fix 014;
-official fmesher gives the limits to the wrong vertices); each of a
-point's barycentric coordinates is checked before it is inserted (013); a
-segment too short to split stops being split (017); a vertex counts as on
-a constraint segment if its distance from the segment's line is within
-rounding of the coordinates (038; official fmesher's absolute tolerance
-misses such vertices with coordinates in the thousands, and adds crossing
-points at the same place for ever); and on the sphere, the barycentric
-coordinates are gnomonic (012), three formulas that assume radius 1 are
-corrected (032 to 034), and a point is not inserted where a vertex already
-is (035). `compat = true` reproduces that build bit for bit (its
-floating-point predicates and the C library); otherwise the orientation
-predicates are exact. Where fmesher would loop for ever, the port throws a
+`ecorecipes/fmesher` (its branch `reference`):
+
+* a vertex that `cutoff` merges points into keeps the smallest of their
+  `quality` limits (fix 014; official fmesher gives the limits to the wrong
+  vertices);
+* each of a point's barycentric coordinates is checked before it is inserted
+  (013);
+* a segment too short to split stops being split (017);
+* a vertex counts as on a constraint segment if its distance from the
+  segment's line is within rounding of the coordinates (038; official
+  fmesher's absolute tolerance misses such vertices with coordinates in the
+  thousands, and adds crossing points at the same place for ever);
+* on the sphere, the barycentric coordinates are gnomonic (012), three
+  formulas that assume radius 1 are corrected (032 to 034), and a point is
+  not inserted where a vertex already is (035).
+
+`compat = true` reproduces that build bit for bit (its floating-point
+predicates and the C library); otherwise the orientation predicates are
+exact. Where fmesher would loop for ever, the port throws a
 [`RefinementError`](@ref IntegratedNestedLaplaceApproximation.FmesherRCDT.RefinementError).
 `exact_predicates = true` (in either mode) makes the predicates exact and
 the Delaunay test the in-circle determinant's sign, without fmesher's
 absolute tolerance, which at coordinate scales around 1e-4 accepts every
 edge; triangulations then do not depend on the scale (the fork's fixes 006
-and 016, which its branch `reference` leaves out). Returns the vertices `s` (`n × 3`), triangles `tv`, neighbours
-`tt` and `tti`, the boundary and interior segments with their groups, `idx`
-(each input point's vertex, or -1) and the manifold.
+and 016, which its branch `reference` leaves out).
+
+Returns the vertices `s` (`n × 3`), triangles `tv`, neighbours `tt` and
+`tti`, the boundary and interior segments with their groups, `idx` (each
+input point's vertex, or -1) and the manifold.
 """
 function fmesher_rcdt(loc::AbstractMatrix{<:Real}; tv = nothing, boundary = nothing, interior = nothing,
                       boundary_grp = nothing, interior_grp = nothing, cutoff::Real = 1e-12,

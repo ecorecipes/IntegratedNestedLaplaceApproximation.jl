@@ -146,26 +146,29 @@ The variational-Bayes correction of the latent mean at one `θ` (R-INLA's
 Gaussian approximation's covariance Σ fixed, it minimises the negative ELBO
 `Σᵢ dᵢ E[-log π(yᵢ | ηᵢ)] + ½ (μ - μ_p)ᵀ Q_p (μ - μ_p)` over shifts in the span
 of the covariance columns `Σ[:, nodes]`, until no node moves by more than
-`tolerance` sd: the correction's fixed point. Its steps are Newton steps in
-the span with the objective's Hessian there,
+`tolerance` sd: the correction's fixed point.
+
+Its steps are Newton steps in the span with the objective's Hessian there,
 `H = Mᵀ(Q_p + Aᵀ diag(dᵢ E[-∂²log π(yᵢ | ηᵢ)]) A)M`, `M`'s columns the nodes'
 covariance columns divided by their sds (so that `H` does not depend on the
-nodes' units), regularised as in Levenberg–Marquardt: `H + λI` with
-`λ = ε` (`FLT_EPSILON`, which R-INLA adds too) or, where that is not
-positive definite, the first of 10ε, 100ε, … that is. Combinations of the
-nodes that the constraints fix (a sum to zero over a term whose nodes are
-all corrected) are left out of the span: `M`'s columns cancel along them,
-but only up to rounding, which the steps would otherwise follow without
-settling. `combinations` is their basis,
-`constrained_combinations(constraints, nodes)`, which does not depend on
-`θ`: callers correcting many configurations compute it once; it is computed
-here if `nothing`. The expectations use 15-point Gauss–Hermite quadrature. The
-iteration also stops at the floor of rounding, when a step of less than
-`√tolerance` sd is not half the previous one. The correction is abandoned
-(the mode is returned) if a node moves by `emergency` sd or more, if the
-steps grow three times in a row (above that floor), or if a step is NaN or
-no `λ` up to 10⁸ makes `H + λI` positive definite; after `iter_max` steps
-the last one is kept. Under
+nodes' units), regularised as in Levenberg–Marquardt: `H + λI` with `λ = ε`
+(`FLT_EPSILON`, which R-INLA adds too) or, where that is not positive definite,
+the first of 10ε, 100ε, … that is.
+
+Combinations of the nodes that the constraints fix (a sum to zero over a term
+whose nodes are all corrected) are left out of the span: `M`'s columns cancel
+along them, but only up to rounding, which the steps would otherwise follow
+without settling. `combinations` is their basis,
+`constrained_combinations(constraints, nodes)`, which does not depend on `θ`:
+callers correcting many configurations compute it once; it is computed here if
+`nothing`.
+
+The expectations use 15-point Gauss–Hermite quadrature. The iteration also stops
+at the floor of rounding, when a step of less than `√tolerance` sd is not half
+the previous one. The correction is abandoned (the mode is returned) if a node
+moves by `emergency` sd or more, if the steps grow three times in a row (above
+that floor), or if a step is NaN or no `λ` up to 10⁸ makes `H + λI` positive
+definite; after `iter_max` steps the last one is kept. Under
 [`INLACompat`](@ref) (`numerics`) the log-likelihoods are R-INLA's (see
 [`loglik`](@ref)).
 

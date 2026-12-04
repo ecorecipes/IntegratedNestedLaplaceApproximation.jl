@@ -200,7 +200,7 @@ For a term whose model has a prior mean `μ(θ)` ([`prior_mean`](@ref)),
 `Q̄` the term's precision including its `diagonal` (R-INLA's
 `GMRFLib_bfunc_eval`). The log normalising constant of the term then
 includes `-½ μᵀb`. Under [`INLACompat`](@ref), `bᵢ` is summed as
-GMRFLib_bfunc_eval does: `Q̄ᵢᵢμᵢ`, then each neighbour's `Q̄ᵢⱼμⱼ` fused
+`GMRFLib_bfunc_eval` does: `Q̄ᵢᵢμᵢ`, then each neighbour's `Q̄ᵢⱼμⱼ` fused
 in the graph's order, skipping zero means.
 """
 function prior_linear_term(t::LatentTerm, θ, numerics::Numerics = ExactNumerics())

@@ -196,10 +196,10 @@ Which libraries [`INLACompat`](@ref) calls in this session, as
 `(gpl = …, rinla_rmath = …)`: `gpl` once INLACompatGPL is loaded (`using
 INLACompatGPL`, which loads the extension `INLAGPLExt`), and `rinla_rmath`
 when its `libinlacompatgpl`, R-INLA's own Rmath, exists for the platform
-(only R's nmath, Rmath_jll, otherwise). With INLACompatGPL, INLACompat takes
+(only R's nmath, `Rmath_jll`, otherwise). With INLACompatGPL, INLACompat takes
 from GSL 2.8
 
-* `log K₁` (`gsl_sf_bessel_lnKnu`, stochvol_nig's log-likelihood),
+* `log K₁` (`gsl_sf_bessel_lnKnu`, stochvolnig's log-likelihood),
 * the Poisson, gamma, binomial, negative binomial and Student-t
   distribution functions (`gsl_cdf_poisson_P`, `gsl_cdf_gamma_P`,
   `gsl_cdf_binomial_P`, `gsl_cdf_negative_binomial_P`, `gsl_cdf_tdist_P`,
@@ -361,7 +361,7 @@ end
 
 `P(T ≤ x)` and `P(T > x)` for a Student-t `T` with `ν` degrees of freedom
 (GSL's `gsl_cdf_tdist_P` and `gsl_cdf_tdist_Q`, R-INLA's t, tstrata and
-stochvol_t PIT values), for [`INLACompat`](@ref): GSL's, or else
+stochvolt PIT values), for [`INLACompat`](@ref): GSL's, or else
 Distributions.jl's.
 """
 gsl_cdf_tdist_P(x::Real, ν::Real) = first(student_probabilities(ν, x))
@@ -573,7 +573,7 @@ end
 
 `log |Γ(x)|` as R's nmath computes it (`lgammafn`), for constants that
 R-INLA's R code computes, under [`INLACompat`](@ref): R's nmath (INLACompatGPL's
-`RSession`, Rmath_jll, which agrees with R's own `lgamma` bit for bit), or
+`RSession`, `Rmath_jll`, which agrees with R's own `lgamma` bit for bit), or
 else SpecialFunctions' `loggamma`, which differs in the last bits for a third
 of arguments.
 """
@@ -638,7 +638,7 @@ rmath_bessel_i_scaled(::MITBackend, x::Float64, ν::Float64) = besselix(ν, x)
 `P(X ≤ x)` for a noncentral χ² `X` with `ν` degrees of freedom and
 noncentrality `ncp` (Rmath's `pnchisq(x, ν, ncp, TRUE, FALSE)`), for
 [`INLACompat`](@ref) (fmri's distribution function): R-INLA's Rmath, or else
-Distributions.jl's, which takes R's nmath (Rmath_jll).
+Distributions.jl's, which takes R's nmath (`Rmath_jll`).
 """
 rmath_pnchisq(x::Real, ν::Real, ncp::Real) = cdf(NoncentralChisq(ν, ncp), x)
 rmath_pnchisq(x::Float64, ν::Float64, ncp::Float64) = rmath_pnchisq(gpl_backend(), x, ν, ncp)

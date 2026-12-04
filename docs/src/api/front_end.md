@@ -26,7 +26,11 @@ Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["frontend/joint_marginal.jl"]
 ```
 
-<!-- M19: inla.stack and control.predictor A. -->
+## Stacks
+
+R-INLA's `inla.stack` and the predictor matrix `A` of `control.predictor` (see
+[Stacks and predictor matrices](@ref)).
+
 ```@autodocs
 Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["frontend/stack.jl"]

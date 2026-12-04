@@ -138,7 +138,7 @@ Log integration weights of a CCD with `N` points on radius `f`: the centre
 gets `w₀ = 1 - (N - 1)w`, and every other point gets
 `w = 1/((N - 1)(1 + exp(-f²/2)(f²/m - 1)))`. This makes the design exact for
 a Gaussian log-density. Under [`INLACompat`](@ref) they are computed as
-GMRFLib_ai_INLA does, with libamath's `exp` and `log` and the products fused.
+`GMRFLib_ai_INLA` does, with libamath's `exp` and `log` and the products fused.
 """
 function ccd_log_weights(N::Integer, m::Integer, f::Real, ::Numerics = ExactNumerics())
     w = 1 / ((N - 1) * (1 + exp(-f^2 / 2) * (f^2 / m - 1)))
