@@ -215,13 +215,140 @@ end
     @test m.G[[1, 2, 7, 8]] == fill(-1, 4) && all(isnan, m.map[[1, 2, 7, 8]]) && m.levels ≈ [0.8]
 end
 
+# Results with given functions at the nodes: an excursion (or contour
+# avoidance, or contour) function, and a contour map function with each
+# node's level set.
+function excursions_of(F; type = :above, G = fill(type === :below ? 0 : 1, length(F)), alpha = 0.1, F_limit = 1.0,
+                       nodes = eachindex(F))
+    n = length(F)
+    return Excursions(type, 0.0, alpha, F_limit, :EB, 0, collect(nodes), falses(n), Float64.(F), zeros(n), fill(-1, n),
+                      G, zeros(n), zeros(n), ones(n))
+end
+contour_map_of(F, G) = ContourMap([0.5], [0.0, 1.0], G, zeros(length(F)), collect(eachindex(F)), zeros(length(F)),
+                                  :given, :EB, 0.1, 1.0, 0, Float64.(F), zeros(length(F)), fill(-1, length(F)),
+                                  zeros(length(F)), (;))
+set_area(c, label) = haskey(c.M, label) ? IntegratedNestedLaplaceApproximation.polygon_area(c.M[label]) : 0.0
+vertex_at(c, p) = findfirst(i -> (c.geometry.vertices[i, 1], c.geometry.vertices[i, 2]) == p,
+                            axes(c.geometry.vertices, 1))
+
+@testset "continuous-domain sets" begin
+    # The unit square, its function 1 at the bottom and 0.8 at the top:
+    # linearly interpolated 1 - 0.2y, log-linearly 0.8^y.
+    square = TriangleMesh([0.0 0; 1 0; 1 1; 0 1], [1 2 3; 1 3 4])
+    ex = excursions_of([1.0, 1.0, 0.8, 0.8])
+    for (interpolation, a) in ((:linear, 0.5), (:log, log(0.9) / log(0.8)), (:step, 0.0))
+        c = continuous_sets(ex, square; interpolation)
+        @test isapprox(set_area(c, 1), a; atol = 1e-14) && set_area(c, -1) ≈ 1 - a
+        @test c.P0 === nothing && c.G[1:4] == [1, 1, 1, 1] && c.F[1:4] == ex.F
+    end
+    c = continuous_sets(ex, square)
+    @test (0.5, 0.2) in c.M[1] && !((0.5, 0.8) in c.M[1]) && (0.5, 0.8) in c.M[-1]
+    @test c.F[vertex_at(c, (0.5, 1.0))] ≈ 0.8 && c.F[vertex_at(c, (0.5, 0.5))] ≈ sqrt(0.8)
+    @test occursin("ContinuousSets: sets 1 (area 0.4722), -1", sprint(show, MIME"text/plain"(), c))
+    # P0 of a contour map: the mean of the interpolated function
+    m = contour_map_of([1.0, 1.0, 0.8, 0.8], [0, 0, 0, 0])
+    @test continuous_sets(m, square; interpolation = :linear).P0 ≈ 0.9
+    @test continuous_sets(m, square).P0 ≈ -0.2 / log(0.8)
+    @test continuous_sets(m, square; interpolation = :step).P0 ≈ 0.8
+    # Corners in different level sets: a contour passes, the function
+    # vanishes, and the triangles are in the credible region.
+    m = contour_map_of([1.0, 1.0, 0.8, 0.8], [0, 0, 1, 1])
+    c = continuous_sets(m, square)
+    @test collect(keys(c.M)) == [-1] && set_area(c, -1) ≈ 1 && c.P0 == 0
+    @test c.F[vertex_at(c, (0.5, 0.0))] == 1 && c.G[vertex_at(c, (0.5, 0.0))] == 0
+    @test c.F[vertex_at(c, (0.5, 1.0))] ≈ 0.8 && c.G[vertex_at(c, (0.5, 1.0))] == 1
+    @test c.F[vertex_at(c, (1.0, 0.5))] == 0 && c.G[vertex_at(c, (1.0, 0.5))] == -1
+
+    # A lattice whose centre is unlikely: the set has a hole there, cut from
+    # the six triangles at the centre.
+    lattice = Lattice2D([0.0, 1, 2], [0.0, 1, 2])
+    F = fill(0.95, 9)
+    F[5] = 0.5
+    ex = excursions_of(F)
+    w = (log(0.9) - log(0.95)) / (log(0.5) - log(0.95))
+    for (interpolation, hole) in ((:linear, 3 * (8 / 9)^2), (:log, 3 * (1 - w)^2))
+        for subdivisions in 0:2
+            c = continuous_sets(ex, lattice; interpolation, subdivisions)
+            @test set_area(c, 1) ≈ 4 - hole && set_area(c, -1) ≈ hole && length(c.M[1].rings) == 2
+            @test (0.1, 0.1) in c.M[1] && !((1.0, 1.0) in c.M[1]) && (1.0, 1.0) in c.M[-1]
+            @test size(c.geometry.triangles, 1) == 8 * 4^subdivisions && c.F[1:9] == F
+        end
+    end
+    linear = continuous_sets(ex, lattice; interpolation = :linear)
+    # The vertices as the analysed entries of a longer result (a stack's
+    # prediction rows), or given; a vertex without one leaves the domain.
+    long = excursions_of(vcat(fill(NaN, 3), F); nodes = 4:12)
+    @test set_area(continuous_sets(long, lattice; interpolation = :linear), 1) ≈ set_area(linear, 1)
+    c = continuous_sets(ex, lattice; interpolation = :linear, nodes = [0; 2:9])
+    @test set_area(c, 1) + set_area(c, -1) ≈ 3.5 && isnan(c.F[1]) && c.G[1] == -1
+    # The contour credible region is the rest of the domain, its function
+    # one minus the avoidance function.
+    G = [0, 0, 0, 0, 1, 1, 1, 1, 1]
+    F = [0.99, 0.95, 0.5, 0.97, 0.6, 0.93, 0.98, 0.96, 0.99]
+    avoiding = continuous_sets(excursions_of(F; type = :avoiding, G), lattice)
+    contour = continuous_sets(excursions_of(1 .- F; type = :contour, G), lattice)
+    @test sort(collect(keys(contour.M))) == [-1, 0, 1]
+    @test all(isapprox(set_area(contour, k), set_area(avoiding, k); rtol = 1e-12) for k in (-1, 0, 1))
+    @test filter(!isnan, contour.F) ≈ filter(!isnan, 1 .- avoiding.F)
+    @test set_area(avoiding, -1) + set_area(avoiding, 0) + set_area(avoiding, 1) ≈ 4
+
+    # The mean of exp over a triangle, against quadrature.
+    for g in ((0.0, 0.0, 0.0), (-0.3, -0.3002, -0.30005), (-1.0, -2.5, -0.2), (-2.0, -2.0, -5.0), (-40.0, -1.0, 0.0))
+        integrand(a, b) = exp(a * g[1] + b * g[2] + (1 - a - b) * g[3])
+        exact = 2 * quadgk(a -> quadgk(b -> integrand(a, b), 0, 1 - a; rtol = 1e-13)[1], 0, 1; rtol = 1e-13)[1]
+        @test isapprox(IntegratedNestedLaplaceApproximation.mean_exp(g...), exact; rtol = 1e-11)
+    end
+
+    @test_throws ArgumentError continuous_sets(ex, lattice; interpolation = :cubic)
+    @test_throws DimensionMismatch continuous_sets(excursions_of(fill(0.5, 5)), lattice)
+    @test_throws ArgumentError continuous_sets(contour_map(zeros(4), sparse(1.0I, 4, 4); n_levels = 1,
+                                                           compute_F = false), square)
+    # Values not computed count as 0: the log interpolation then leaves out
+    # the triangles where they touch the sets, as the step does.
+    ex = excursions_of([NaN; fill(0.97, 8)]; F_limit = 0.05, alpha = 0.05)
+    @test_logs (:warn, r"F_limit") continuous_sets(ex, lattice; alpha = 0.1)
+    ex = excursions_of([NaN; fill(0.97, 8)])
+    c = @test_logs (:warn, r"F_limit") continuous_sets(ex, lattice)
+    @test set_area(c, 1) == set_area(@test_logs(continuous_sets(ex, lattice; interpolation = :step)), 1) == 3.5
+
+    # Values at the threshold: their vertices are in the sets, where holes
+    # and parts touch.
+    F = vcat(fill(1.0, 28), [0, 0, 0.9, 0.9, 0, 1, 0, 1, 1, 1, 0.9, 0.5, 0.9, 1, 1, 1, 1, 1, 1, 0.9, 0.9], fill(1.0, 7),
+             0.5, fill(1.0, 8), 0.5, fill(1.0, 7), 0.0, fill(1.0, 7))
+    grid = Lattice2D(0.0:8, 0.0:8)
+    for interpolation in (:log, :linear)
+        c = continuous_sets(excursions_of(F), grid; interpolation)
+        nudged = continuous_sets(excursions_of(ifelse.(F .== 0.9, 0.9 + 1e-12, F)), grid; interpolation)
+        @test set_area(c, 1) + set_area(c, -1) ≈ 64 && isapprox(set_area(c, 1), set_area(nudged, 1); atol = 1e-9)
+        @test all(i -> F[i] < 0.9 || !((grid.loc[i, 1], grid.loc[i, 2]) in c.M[-1]), 1:81)
+    end
+end
+
 # The excursions package on its published examples (test/reference/R/excursions.R).
 excursions_golden() = load_golden("excursions")
+jss_mesh(g) = TriangleMesh(gmatrix(g.inputs.jss.mesh_loc), Int.(gmatrix(g.inputs.jss.mesh_tv)))
+golden_areas(r) = Dict(parse(Int, String(k)) => gscalar(v) for (k, v) in pairs(r.areas))
+
+# The sets on a mesh of a result whose function is moved down and up by k
+# standard errors `se`, their areas (sets grow with the function, and the
+# rest of the domain, -1, shrinks), against R's: within the bounds.
+function areas_within(result, mesh, theirs, se; k = 5)
+    F = copy(result.F)
+    low, high = map((-k, k)) do s
+        result.F .= clamp.(F .+ s .* se, 0, 1)
+        c = continuous_sets(result, mesh)
+        Dict(l => set_area(c, l) for l in keys(theirs))
+    end
+    result.F .= F
+    return all(l -> l == -1 ? high[l] - 1e-9 <= theirs[l] <= low[l] + 1e-9 :
+                    low[l] - 1e-9 <= theirs[l] <= high[l] + 1e-9, keys(theirs))
+end
 
 @testset "excursions on the JSS paper's Gaussian example: the R package's" begin
     g = excursions_golden()
     μ, Q = gvec(g.inputs.jss.mu_post), gsparse(g.inputs.jss.Q_post; symmetric = false)
     o = g.output.jss
+    mesh = jss_mesh(g)
     n_iter = 10_000
     agree(ours, se, theirs, theirs_se) = all(abs.(ours .- theirs) .<= 5 .* sqrt.(se .^ 2 .+ theirs_se .^ 2) .+ 1e-9)
     for type in (:above, :below, :avoiding, :contour)
@@ -231,6 +358,10 @@ excursions_golden() = load_golden("excursions")
         @test ex.rho ≈ gvec(r.rho) && ex.variance ≈ gvec(r.vars) && ex.G == gvec(r.G) && ex.M == gvec(r.M)
         # R's E for "=" is the avoiding set; here it is the credible region
         @test ex.E == (type === :contour ? gvec(r.E) .== 0 : gvec(r.E) .== 1)
+        # the sets on the mesh (the paper's continuous(res.exc, mesh, alpha = 0.1)); the contour
+        # function's sets shrink as it grows
+        se = sqrt.(ex.F_error .^ 2 .+ gvec(r.F_error) .^ 2)
+        @test areas_within(ex, mesh, golden_areas(o.continuous[type].log), type === :contour ? -se : se)
     end
     r = o.excursions.qc
     ex = excursions(Xoshiro(1), μ, Q; u = 0, method = :QC, rho = gvec(g.inputs.jss.rho_qc), alpha = 0.1, F_limit = 1,
@@ -247,6 +378,17 @@ excursions_golden() = load_golden("excursions")
     @test agree(m.measures.P2, m.measures.P2_error, gscalar(r.P2), gscalar(r.P2_error))
     @test m.measures.P0_bound ≈ gscalar(r.P0_bound) && m.measures.P1_bound ≈ gscalar(r.P1_bound) &&
           m.measures.P2_bound ≈ gscalar(r.P2_bound)
+    # its sets on the mesh, and P0 of the linear interpolation (R's F has a
+    # tenth of the variance of ours)
+    se = m.F_error .* sqrt(1.1)
+    @test areas_within(m, mesh, golden_areas(o.continuous.contourmap.log), se)
+    F = copy(m.F)
+    low, high = map((-5, 5)) do s
+        m.F .= clamp.(F .+ s .* se, 0, 1)
+        continuous_sets(m, mesh; interpolation = :linear).P0
+    end
+    m.F .= F
+    @test low <= gvec(o.continuous.contourmap.linear.P0)[1] <= high
     # P2 of the maps with 1 to 4 levels, how the papers choose a map
     for (K, p) in enumerate(o.P2_levels)
         c = contour_map(Xoshiro(K), μ, Q; n_levels = K, compute_F = false, measures = (:P2,), n_iter)
@@ -254,6 +396,45 @@ excursions_golden() = load_golden("excursions")
     end
     gi = gaussian_probability(Xoshiro(1), μ, Q, μ .- 1, μ .+ 1; order = :sparsity, n_iter)
     @test agree(gi.probability, gi.error, gscalar(o.gaussint.P), gscalar(o.gaussint.E))
+end
+
+@testset "continuous-domain sets on the JSS paper's example: the R package's" begin
+    # R's own excursion and contour map functions on the mesh give the same
+    # sets (their areas), interpolated functions and P0, but for P0 of the
+    # log interpolation, which R integrates approximately: its error falls
+    # with the subdivisions (0 to 3).
+    g = excursions_golden()
+    μ, Q = gvec(g.inputs.jss.mu_post), gsparse(g.inputs.jss.Q_post; symmetric = false)
+    o = g.output.jss
+    mesh = jss_mesh(g)
+    same_areas(c, r) = (theirs = golden_areas(r);
+                        keys(c.M) == keys(theirs) && all(isapprox(set_area(c, k), theirs[k]; rtol = 1e-10) for k in keys(theirs)))
+    results = Dict{Symbol, Any}()
+    for type in (:above, :below, :avoiding, :contour)
+        ex = excursions(Xoshiro(1), μ, Q; u = 0, type, alpha = 0.1, F_limit = 1, n_iter = 100)
+        ex.F .= gvec(o.excursions[type].F)
+        results[type] = ex
+        for interpolation in (:log, :linear, :step)
+            @test same_areas(continuous_sets(ex, mesh; interpolation), o.continuous[type][interpolation])
+        end
+    end
+    m = contour_map(Xoshiro(1), μ, Q; n_levels = 4, alpha = 0.1, F_limit = 1, n_iter = 100)
+    m.F .= gvec(o.contourmap.F)
+    for interpolation in (:log, :linear, :step)
+        c = continuous_sets(m, mesh; interpolation)
+        r = o.continuous.contourmap[interpolation]
+        @test same_areas(c, r)
+        error = abs.(gvec(r.P0) .- c.P0)
+        @test interpolation === :log ? issorted(error; rev = true) && error[4] < 0.01 * c.P0 : all(error .< 1e-12)
+    end
+    # The interpolated functions with one subdivision, at R's vertices.
+    f = o.continuous_function
+    L = gmatrix(f.loc)
+    c = continuous_sets(m, mesh)
+    at = [vertex_at(c, (L[i, 1], L[i, 2])) for i in axes(L, 1)]
+    @test size(c.geometry.vertices, 1) == size(L, 1) && !any(isnothing, at)
+    @test isapprox(c.F[at], gvec(f.contourmap); atol = 1e-14) && c.G[at] == gvec(f.contourmap_G)
+    @test isapprox(continuous_sets(results[:contour], mesh).F[at], gvec(f.contour); atol = 1e-14)
 end
 
 @testset "excursions of fits: the methods for latent Gaussian models" begin
