@@ -90,9 +90,6 @@ exports <- list(
         data(SPDEtoy, package = "INLA")
         out(SPDEtoy, "05_spde", "spdetoy.csv")
     },
-    "08_criteria_sampling" = function() {
-        out(epil(), "08_criteria_sampling", "epil.csv")
-    },
     "01_inla_basics" = function() {
         data(Surg, package = "INLA")
         out(Surg, "01_inla_basics", "surg.csv")
