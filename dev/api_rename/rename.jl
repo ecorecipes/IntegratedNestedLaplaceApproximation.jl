@@ -68,8 +68,10 @@ function files(roots)
     return sort!(found)
 end
 
-package_files() = vcat(files(PACKAGE_ROOTS), filter(p -> endswith(p, ".md"), readdir("gpl"; join = true)))
+package_files() = vcat(files(PACKAGE_ROOTS), gpl_notes())
 user_files() = files(USER_ROOTS)
+# The companion's notes, in the development layout only (the public core has no gpl/).
+gpl_notes() = isdir("gpl") ? filter(p -> endswith(p, ".md"), readdir("gpl"; join = true)) : String[]
 
 # The module's name and its aliases (`... as INLA`, `const INLA = ...`).
 function module_aliases(paths)
