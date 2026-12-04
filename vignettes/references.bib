@@ -1,50 +1,3097 @@
-% References for the vignettes. Every entry is checked against Crossref or
-% the publisher (authors, year, title, journal, volume, pages and DOI).
-% Keys are firstauthorYEARfirstword.
-
-% Tutorials and books
-
-@book{moraga2019geospatial,
-  author    = {Moraga, Paula},
-  title     = {Geospatial Health Data: Modeling and Visualization with {R-INLA} and {Shiny}},
-  publisher = {Chapman \& Hall/CRC},
-  address   = {Boca Raton, FL},
-  year      = {2019},
-  doi       = {10.1201/9780429341823},
-  url       = {https://www.paulamoraga.com/book-geospatial/}
+@Article{abdulfattah2024non,
+  author = {Abdul-Fattah, Esmail and Krainski, Elias and van Niekerk, Janet and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Non-stationary {Bayesian} spatial model for disease mapping based on sub-regions},
+  journal = {Statistical Methods in Medical Research},
+  volume = {33},
+  number = {6},
+  pages = {1093--1111},
+  year = {2024},
+  doi = {10.1177/09622802241244613}
 }
 
-@book{gomezrubio2020bayesian,
-  author    = {G{\'o}mez-Rubio, Virgilio},
-  title     = {Bayesian Inference with {INLA}},
-  publisher = {Chapman \& Hall/CRC},
-  address   = {Boca Raton, FL},
-  year      = {2020},
-  doi       = {10.1201/9781315175584},
-  url       = {https://becarioprecario.bitbucket.io/inla-gitbook/}
+@Article{adin2023alleviating,
+  author = {Adin, Aritz and Goicoa, Tom{\'a}s and Hodges, James S and Schnell, Patrick M and Ugarte, Mar{\'i}a D},
+  title = {Alleviating confounding in spatio-temporal areal models with an application on crimes against women in {India}},
+  journal = {Statistical Modelling},
+  volume = {23},
+  number = {1},
+  pages = {9--30},
+  year = {2023},
+  doi = {10.1177/1471082X211015452}
 }
 
-@book{rue2005gaussian,
-  author    = {Rue, H{\aa}vard and Held, Leonhard},
-  title     = {Gaussian {Markov} Random Fields: Theory and Applications},
-  publisher = {Chapman \& Hall/CRC},
-  address   = {Boca Raton, FL},
-  year      = {2005},
-  doi       = {10.1201/9780203492024}
+@Article{adin2024automatic,
+  author = {Adin, Aritz and Krainski, Elias Teixeira and Lenzi, Amanda and Liu, Zhedong and Mart{\'i}nez-Minaya, Joaqu{\'i}n and Rue, H{\aa}vard},
+  title = {Automatic cross-validation in structured models: Is it time to leave out leave-one-out?},
+  journal = {Spatial Statistics},
+  volume = {62},
+  pages = {100843},
+  year = {2024},
+  doi = {10.1016/j.spasta.2024.100843}
 }
 
-% Data
+@Article{aitchison1982statistical,
+  author = {Aitchison, J.},
+  title = {The Statistical Analysis of Compositional Data},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {44},
+  number = {2},
+  pages = {139--160},
+  year = {1982},
+  doi = {10.1111/j.2517-6161.1982.tb01195.x}
+}
 
-@article{knorrheld2000bayesian,
-  author  = {Knorr-Held, Leonhard and Ra{\ss}er, G{\"u}nter},
-  title   = {Bayesian Detection of Clusters and Discontinuities in Disease Maps},
+@Article{alvares2024bayesian,
+  author = {Alvares, Danilo and van Niekerk, Janet and Krainski, Elias Teixeira and Rue, H{\aa}vard and Rustand, Denis},
+  options = {useprefix=true},
+  title = {{Bayesian} survival analysis with {INLA}},
+  journal = {Statistics in Medicine},
+  volume = {43},
+  number = {20},
+  pages = {3975--4010},
+  year = {2024},
+  doi = {10.1002/sim.10160}
+}
+
+@Book{andersen1993statistical,
+  author = {Andersen, Per Kragh and Borgan, {\O}rnulf and Gill, Richard D. and Keiding, Niels},
+  title = {Statistical Models Based on Counting Processes},
+  publisher = {Springer US},
+  year = {1993},
+  doi = {10.1007/978-1-4612-4348-9}
+}
+
+@Book{anselin1988spatial,
+  author = {Anselin, Luc},
+  title = {Spatial Econometrics: Methods and Models},
+  publisher = {Springer Netherlands},
+  year = {1988},
+  doi = {10.1007/978-94-015-7799-1}
+}
+
+@Article{bachl2019inlabru,
+  author = {Bachl, Fabian E. and Lindgren, Finn and Borchers, David L. and Illian, Janine B.},
+  title = {{inlabru}: an {R} package for {Bayesian} spatial modelling from ecological survey data},
+  journal = {Methods in Ecology and Evolution},
+  volume = {10},
+  number = {6},
+  pages = {760--766},
+  year = {2019},
+  doi = {10.1111/2041-210X.13168}
+}
+
+@Misc{bachl2025lgcps,
+  author = {Bachl, Fabian E.},
+  title = {{LGCPs} -- Multiple likelihoods},
+  year = {2025},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_multilikelihood.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{bachl2026lgcps,
+  author = {Bachl, Fabian E. and Lindgren, Finn},
+  title = {{LGCPs} -- An example in space and time},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_spatiotemporal.html},
+  urldate = {2026-12-04}
+}
+
+@Article{baddeley2005residual,
+  author = {Baddeley, A. and Turner, R. and M{\o}ller, J. and Hazelton, M.},
+  title = {Residual Analysis for Spatial Point Processes (with Discussion)},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {67},
+  number = {5},
+  pages = {617--666},
+  year = {2005},
+  doi = {10.1111/j.1467-9868.2005.00519.x}
+}
+
+@Manual{baddeley2025spatstat,
+  author = {Baddeley, Adrian and Turner, Rolf and Rubak, Ege},
+  title = {spatstat.data: Datasets for 'spatstat' Family},
+  year = {2025},
+  note = {R package version 3.1-9},
+  url = {https://CRAN.R-project.org/package=spatstat.data},
+  urldate = {2026-12-04}
+}
+
+@Article{baker1994multinomial,
+  author = {Baker, Stuart G.},
+  title = {The Multinomial-Poisson Transformation},
+  journal = {The Statistician},
+  volume = {43},
+  number = {4},
+  pages = {495--504},
+  year = {1994},
+  doi = {10.2307/2348134}
+}
+
+@Misc{bakka2017mesh,
+  author = {Bakka, Haakon},
+  title = {Mesh creation including coastlines},
+  year = {2017},
+  howpublished = {BTopic104},
+  url = {https://haakonbakkagit.github.io/btopic104.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{bakka2017ramsay,
+  author = {Bakka, Haakon},
+  title = {{Ramsay}'s horseshoe and the {Barrier} model},
+  year = {2017},
+  howpublished = {BTopic110},
+  url = {https://haakonbakkagit.github.io/btopic110.html},
+  urldate = {2026-12-04}
+}
+
+@Article{bakka2018spatial,
+  author = {Bakka, Haakon and Rue, H{\aa}vard and Fuglstad, Geir-Arne and Riebler, Andrea and Bolin, David and Illian, Janine and Krainski, Elias and Simpson, Daniel and Lindgren, Finn},
+  title = {Spatial modeling with {R-INLA}: A review},
+  journal = {WIREs Computational Statistics},
+  volume = {10},
+  number = {6},
+  pages = {e1443},
+  year = {2018},
+  doi = {10.1002/wics.1443}
+}
+
+@Article{bakka2019non,
+  author = {Bakka, Haakon and Vanhatalo, Jarno and Illian, Janine B. and Simpson, Daniel and Rue, H{\aa}vard},
+  title = {Non-stationary {Gaussian} models with physical barriers},
+  journal = {Spatial Statistics},
+  volume = {29},
+  pages = {268--288},
+  year = {2019},
+  doi = {10.1016/j.spasta.2019.01.002}
+}
+
+@Misc{bakka2019simulation,
+  author = {Bakka, Haakon},
+  title = {Simulation and inference with the {Barrier} model},
+  year = {2019},
+  howpublished = {BTopic103},
+  url = {https://haakonbakkagit.github.io/btopic103.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{bakka2021explanation,
+  author = {Bakka, Haakon},
+  title = {An explanation of {PC} priors},
+  year = {2021},
+  howpublished = {BTopic135},
+  url = {https://haakonbakkagit.github.io/btopic135.html},
+  urldate = {2026-12-04}
+}
+
+@Article{barndorffnielsen1991some,
+  author = {Barndorff-Nielsen, O.E. and J{\o}rgensen, B.},
+  title = {Some parametric models on the simplex},
+  journal = {Journal of Multivariate Analysis},
+  volume = {39},
+  number = {1},
+  pages = {106--116},
+  year = {1991},
+  doi = {10.1016/0047-259X(91)90008-P}
+}
+
+@Article{bates2015fitting,
+  author = {Bates, Douglas and M{\"a}chler, Martin and Bolker, Ben and Walker, Steve},
+  title = {Fitting Linear Mixed-Effects Models Using {lme4}},
+  journal = {Journal of Statistical Software},
+  volume = {67},
+  number = {1},
+  pages = {1--48},
+  year = {2015},
+  doi = {10.18637/jss.v067.i01}
+}
+
+@Article{belenky2003patterns,
+  author = {Belenky, Gregory and Wesensten, Nancy J. and Thorne, David R. and Thomas, Maria L. and Sing, Helen C. and Redmond, Daniel P. and Russo, Michael B. and Balkin, Thomas J.},
+  title = {Patterns of performance degradation and restoration during sleep restriction and subsequent recovery: a sleep dose-response study},
+  journal = {Journal of Sleep Research},
+  volume = {12},
+  number = {1},
+  pages = {1--12},
+  year = {2003},
+  doi = {10.1046/j.1365-2869.2003.00337.x}
+}
+
+@Article{berkson1950two,
+  author = {Berkson, Joseph},
+  title = {Are there Two Regressions?},
+  journal = {Journal of the American Statistical Association},
+  volume = {45},
+  number = {250},
+  pages = {164--180},
+  year = {1950},
+  doi = {10.1080/01621459.1950.10483349}
+}
+
+@Article{bernardinelli1995bayesian,
+  author = {Bernardinelli, L. and Clayton, D. and Pascutto, C. and Montomoli, C. and Ghislandi, M. and Songini, M.},
+  title = {{Bayesian} analysis of space---time variation in disease risk},
+  journal = {Statistics in Medicine},
+  volume = {14},
+  number = {21--22},
+  pages = {2433--2443},
+  year = {1995},
+  doi = {10.1002/sim.4780142112}
+}
+
+@Article{besag1974spatial,
+  author = {Besag, Julian},
+  title = {Spatial Interaction and the Statistical Analysis of Lattice Systems},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {36},
+  number = {2},
+  pages = {192--225},
+  year = {1974},
+  doi = {10.1111/j.2517-6161.1974.tb00999.x}
+}
+
+@Article{besag1991bayesian,
+  author = {Besag, Julian and York, Jeremy and Molli{\'e}, Annie},
+  title = {{Bayesian} image restoration, with two applications in spatial statistics},
+  journal = {Annals of the Institute of Statistical Mathematics},
+  volume = {43},
+  number = {1},
+  pages = {1--20},
+  year = {1991},
+  doi = {10.1007/BF00116466}
+}
+
+@Article{besancon2021distributions,
+  author = {Besan{\c{c}}on, Mathieu and Papamarkou, Theodore and Anthoff, David and Arslan, Alex and Byrne, Simon and Lin, Dahua and Pearson, John},
+  title = {{Distributions.jl}: Definition and Modeling of Probability Distributions in the JuliaStats Ecosystem},
+  journal = {Journal of Statistical Software},
+  volume = {98},
+  number = {16},
+  pages = {1--30},
+  year = {2021},
+  doi = {10.18637/jss.v098.i16}
+}
+
+@Article{bezanson2017julia,
+  author = {Bezanson, Jeff and Edelman, Alan and Karpinski, Stefan and Shah, Viral B.},
+  title = {{Julia}: A Fresh Approach to Numerical Computing},
+  journal = {SIAM Review},
+  volume = {59},
+  number = {1},
+  pages = {65--98},
+  year = {2017},
+  doi = {10.1137/141000671}
+}
+
+@Article{bivand2014approximate,
+  author = {Bivand, Roger S. and G{\'o}mez-Rubio, Virgilio and Rue, H{\aa}vard},
+  title = {Approximate {Bayesian} inference for spatial econometrics models},
+  journal = {Spatial Statistics},
+  volume = {9},
+  pages = {146--165},
+  year = {2014},
+  doi = {10.1016/j.spasta.2014.01.002}
+}
+
+@Article{bivand2015spatial,
+  author = {Bivand, Roger S. and G{\'o}mez-Rubio, Virgilio and Rue, H{\aa}vard},
+  title = {Spatial Data Analysis with {R} - {INLA} with Some Extensions},
+  journal = {Journal of Statistical Software},
+  volume = {63},
+  number = {20},
+  pages = {1--31},
+  year = {2015},
+  doi = {10.18637/jss.v063.i20}
+}
+
+@Article{bivand2018comparing,
+  author = {Bivand, Roger S. and Wong, David W. S.},
+  title = {Comparing implementations of global and local indicators of spatial association},
+  journal = {TEST},
+  volume = {27},
+  number = {3},
+  pages = {716--748},
+  year = {2018},
+  doi = {10.1007/s11749-018-0599-x}
+}
+
+@Manual{bivand2026spdata,
+  author = {Bivand, Roger and Nowosad, Jakub and Lovelace, Robin},
+  title = {spData: Datasets for Spatial Analysis},
+  year = {2026},
+  note = {R package version 2.3.5},
+  url = {https://CRAN.R-project.org/package=spData},
+  urldate = {2026-12-04}
+}
+
+@Article{blangiardo2013spatial,
+  author = {Blangiardo, Marta and Cameletti, Michela and Baio, Gianluca and Rue, H{\aa}vard},
+  title = {Spatial and spatio-temporal models with {R-INLA}},
+  journal = {Spatial and Spatio-temporal Epidemiology},
+  volume = {4},
+  pages = {33--49},
+  year = {2013},
+  doi = {10.1016/j.sste.2012.12.001}
+}
+
+@Book{blangiardo2015spatial,
+  author = {Blangiardo, Marta and Cameletti, Michela},
+  title = {Spatial and Spatio-temporal {Bayesian} Models with {R-INLA}},
+  publisher = {Wiley},
+  year = {2015},
+  doi = {10.1002/9781118950203},
+  url = {https://github.com/michelacameletti/Spatial-and-Spatio-Temporal-Bayesian-Models-with-R-INLA}
+}
+
+@Article{bogaerts2004new,
+  author = {Bogaerts, Kris and Lesaffre, Emmanuel},
+  title = {A New, Fast Algorithm to Find the Regions of Possible Support for Bivariate Interval-Censored Data},
+  journal = {Journal of Computational and Graphical Statistics},
+  volume = {13},
+  number = {2},
+  pages = {330--340},
+  year = {2004},
+  doi = {10.1198/1061860043371}
+}
+
+@Article{bolin2015excursion,
+  author = {Bolin, David and Lindgren, Finn},
+  title = {Excursion and Contour Uncertainty Regions for Latent {Gaussian} Models},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {77},
+  number = {1},
+  pages = {85--106},
+  year = {2015},
+  doi = {10.1111/rssb.12055}
+}
+
+@Article{bolin2018calculating,
+  author = {Bolin, David and Lindgren, Finn},
+  title = {Calculating Probabilistic Excursion Sets and Related Quantities Using {excursions}},
+  journal = {Journal of Statistical Software},
+  volume = {86},
+  number = {5},
+  pages = {1--20},
+  year = {2018},
+  doi = {10.18637/jss.v086.i05}
+}
+
+@Manual{bolin2025excursions,
+  author = {Bolin, David and Lindgren, Finn},
+  title = {excursions: Excursion Sets and Contour Credibility Regions for Random Fields},
+  year = {2025},
+  note = {R package version 2.5.11},
+  url = {https://CRAN.R-project.org/package=excursions},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpsdistance,
+  author = {Borchers, David and Lindgren, Finn},
+  title = {{LGCPs} -- Distance sampling},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_distancesampling.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpsmodel,
+  author = {Borchers, David and Lindgren, Finn and Montcho, Hans},
+  title = {{LGCPs} -- Model comparison using cross validation},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_covars_gcpo.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpsone,
+  author = {Borchers, David and Lindgren, Finn},
+  title = {{LGCPs} -- An example in one dimension},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/1d_lgcp.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpsplot,
+  author = {Borchers, David and Lindgren, Finn},
+  title = {{LGCPs} -- Plot sampling},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_plotsampling.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpsspatial,
+  author = {Borchers, David and Lindgren, Finn},
+  title = {{LGCPs} -- Spatial covariates},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_covars.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{borchers2026lgcpstwo,
+  author = {Borchers, David and Lindgren, Finn},
+  title = {{LGCPs} -- An example in two dimensions},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp.html},
+  urldate = {2026-12-04}
+}
+
+@Article{botellarocamora2015unifying,
+  author = {Botella-Rocamora, P. and Martinez-Beneito, M.A. and Banerjee, S.},
+  title = {A unifying modeling framework for highly multivariate disease mapping},
+  journal = {Statistics in Medicine},
+  volume = {34},
+  number = {9},
+  pages = {1548--1559},
+  year = {2015},
+  doi = {10.1002/sim.6423}
+}
+
+@Article{bralower1997mid,
+  author = {Bralower, T. J. and Fullagar, P. D. and Paull, C. K. and Dwyer, G. S. and Leckie, R. M.},
+  title = {{Mid-Cretaceous} strontium-isotope stratigraphy of deep-sea sections},
+  journal = {Geological Society of America Bulletin},
+  volume = {109},
+  number = {11},
+  pages = {1421--1442},
+  year = {1997},
+  doi = {10.1130/0016-7606(1997)109<1421:MCSISO>2.3.CO;2}
+}
+
+@Article{breslow1984extra,
+  author = {Breslow, N. E.},
+  title = {Extra-Poisson Variation in Log-Linear Models},
+  journal = {Applied Statistics},
+  volume = {33},
+  number = {1},
+  pages = {38--44},
+  year = {1984},
+  doi = {10.2307/2347661}
+}
+
+@Article{breslow1993approximate,
+  author = {Breslow, N. E. and Clayton, D. G.},
+  title = {Approximate Inference in Generalized Linear Mixed Models},
+  journal = {Journal of the American Statistical Association},
+  volume = {88},
+  number = {421},
+  pages = {9--25},
+  year = {1993},
+  doi = {10.1080/01621459.1993.10594284}
+}
+
+@Article{brockmann1996satellite,
+  author = {Brockmann, H. Jane},
+  title = {Satellite Male Groups in Horseshoe Crabs, Limulus polyphemus},
+  journal = {Ethology},
+  volume = {102},
+  number = {1},
+  pages = {1--21},
+  year = {1996},
+  doi = {10.1111/j.1439-0310.1996.tb01099.x}
+}
+
+@Book{buckland2015distance,
+  author = {Buckland, S. T. and Rexstad, E. A. and Marques, T. A. and Oedekoven, C. S.},
+  title = {Distance Sampling: Methods and Applications},
+  publisher = {Springer International Publishing},
+  year = {2015},
+  doi = {10.1007/978-3-319-19219-2}
+}
+
+@Article{cai2012smcure,
+  author = {Cai, Chao and Zou, Yubo and Peng, Yingwei and Zhang, Jiajia},
+  title = {{smcure}: An {R-package} for estimating semiparametric mixture cure models},
+  journal = {Computer Methods and Programs in Biomedicine},
+  volume = {108},
+  number = {3},
+  pages = {1255--1260},
+  year = {2012},
+  doi = {10.1016/j.cmpb.2012.08.013}
+}
+
+@Article{cameletti2013spatio,
+  author = {Cameletti, Michela and Lindgren, Finn and Simpson, Daniel and Rue, H{\aa}vard},
+  title = {Spatio-temporal modeling of particulate matter concentration through the {SPDE} approach},
+  journal = {AStA Advances in Statistical Analysis},
+  volume = {97},
+  number = {2},
+  pages = {109--131},
+  year = {2013},
+  doi = {10.1007/s10182-012-0196-3}
+}
+
+@Article{cameletti2019bayesian,
+  author = {Cameletti, Michela and G{\'o}mez-Rubio, Virgilio and Blangiardo, Marta},
+  title = {{Bayesian} modelling for spatially misaligned health and air pollution data through the {INLA-SPDE} approach},
+  journal = {Spatial Statistics},
+  volume = {31},
+  pages = {100353},
+  year = {2019},
+  doi = {10.1016/j.spasta.2019.04.001}
+}
+
+@Book{carroll2006measurement,
+  author = {Carroll, Raymond J. and Ruppert, David and Stefanski, Leonard A. and Crainiceanu, Ciprian M.},
+  title = {Measurement Error in Nonlinear Models},
+  edition = {2nd},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2006},
+  doi = {10.1201/9781420010138}
+}
+
+@Article{castrocamilo2022practical,
+  author = {Castro-Camilo, Daniela and Huser, Rapha{\"e}l and Rue, H{\aa}vard},
+  title = {Practical strategies for generalized extreme value-based regression models for extremes},
+  journal = {Environmetrics},
+  volume = {33},
+  number = {6},
+  pages = {e2742},
+  year = {2022},
+  doi = {10.1002/env.2742}
+}
+
+@Misc{castrocamilo2024blended,
+  author = {Castro-Camilo, Daniela},
+  title = {Blended {GEV}: a tutorial using {R-INLA}},
+  year = {2024},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/bGEVtutorial1-2.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Book{chambers2017statistical,
+  editor = {Chambers, John M. and Hastie, Trevor J.},
+  title = {Statistical Models in {S}},
+  publisher = {Routledge},
+  year = {2017},
+  doi = {10.1201/9780203738535}
+}
+
+@Article{chaudhuri1999sizer,
+  author = {Chaudhuri, Probal and Marron, J. S.},
+  title = {{SiZer} for Exploration of Structures in Curves},
+  journal = {Journal of the American Statistical Association},
+  volume = {94},
+  number = {447},
+  pages = {807--823},
+  year = {1999},
+  doi = {10.1080/01621459.1999.10474186}
+}
+
+@Misc{chiuchiolo2023approximating,
+  author = {Chiuchiolo, Cristian and Rue, H{\aa}vard},
+  title = {Approximating joint marginals},
+  year = {2023},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/jmarginal.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{chiuchiolo2023joint,
+  author = {Chiuchiolo, Cristian and van Niekerk, Janet and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Joint posterior inference for latent {Gaussian} models with {R-INLA}},
+  journal = {Journal of Statistical Computation and Simulation},
+  volume = {93},
+  number = {5},
+  pages = {723--752},
+  year = {2023},
+  doi = {10.1080/00949655.2022.2117813}
+}
+
+@Article{christ2023plots,
+  author = {Christ, Simon and Schwabeneder, Daniel and Rackauckas, Christopher and Borregaard, Michael Krabbe and Breloff, Thomas},
+  title = {{Plots.jl} -- A User Extendable Plotting {API} for the {Julia} Programming Language},
+  journal = {Journal of Open Research Software},
+  volume = {11},
+  pages = {5},
+  year = {2023},
+  doi = {10.5334/jors.431}
+}
+
+@Manual{christensen2026ordinal,
+  author = {Christensen, Rune Haubo Bojesen},
+  title = {ordinal: Regression Models for Ordinal Data},
+  year = {2026},
+  note = {R package version 2026.7-26},
+  url = {https://CRAN.R-project.org/package=ordinal},
+  urldate = {2026-12-04}
+}
+
+@Article{chu2006bivariate,
+  author = {Chu, Haitao and Cole, Stephen R.},
+  title = {Bivariate meta-analysis of sensitivity and specificity with sparse data: a generalized linear mixed model approach},
+  journal = {Journal of Clinical Epidemiology},
+  volume = {59},
+  number = {12},
+  pages = {1331--1332},
+  year = {2006},
+  doi = {10.1016/j.jclinepi.2006.06.011}
+}
+
+@Article{clayton1987empirical,
+  author = {Clayton, David and Kaldor, John},
+  title = {Empirical {Bayes} Estimates of Age-Standardized Relative Risks for Use in Disease Mapping},
   journal = {Biometrics},
-  year    = {2000},
-  volume  = {56},
-  number  = {1},
-  pages   = {13--21},
-  doi     = {10.1111/j.0006-341X.2000.00013.x}
+  volume = {43},
+  number = {3},
+  pages = {671--681},
+  year = {1987},
+  doi = {10.2307/2532003}
 }
+
+@Book{coles2001introduction,
+  author = {Coles, Stuart},
+  title = {An Introduction to Statistical Modeling of Extreme Values},
+  publisher = {Springer London},
+  year = {2001},
+  doi = {10.1007/978-1-4471-3675-0}
+}
+
+@Article{consul1973generalization,
+  author = {Consul, P. C. and Jain, G. C.},
+  title = {A Generalization of the {Poisson} Distribution},
+  journal = {Technometrics},
+  volume = {15},
+  number = {4},
+  pages = {791--799},
+  year = {1973},
+  doi = {10.1080/00401706.1973.10489112}
+}
+
+@Article{cox1972regression,
+  author = {Cox, D. R.},
+  title = {Regression Models and Life-Tables},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {34},
+  number = {2},
+  pages = {187--202},
+  year = {1972},
+  doi = {10.1111/j.2517-6161.1972.tb00899.x}
+}
+
+@Article{cressie1989spatial,
+  author = {Cressie, Noel and Chan, Ngai H.},
+  title = {Spatial Modeling of Regional Variables},
+  journal = {Journal of the American Statistical Association},
+  volume = {84},
+  number = {406},
+  pages = {393--401},
+  year = {1989},
+  doi = {10.1080/01621459.1989.10478783}
+}
+
+@Book{cressie1993statistics,
+  author = {Cressie, Noel A. C.},
+  title = {Statistics for Spatial Data},
+  publisher = {Wiley},
+  year = {1993},
+  doi = {10.1002/9781119115151}
+}
+
+@Article{cribarineto2010beta,
+  author = {Cribari-Neto, Francisco and Zeileis, Achim},
+  title = {Beta Regression in {R}},
+  journal = {Journal of Statistical Software},
+  volume = {34},
+  number = {2},
+  pages = {1--24},
+  year = {2010},
+  doi = {10.18637/jss.v034.i02}
+}
+
+@Article{crowder1978beta,
+  author = {Crowder, Martin J.},
+  title = {Beta-Binomial Anova for Proportions},
+  journal = {Applied Statistics},
+  volume = {27},
+  number = {1},
+  pages = {34--37},
+  year = {1978},
+  doi = {10.2307/2346223}
+}
+
+@Article{czado2009predictive,
+  author = {Czado, Claudia and Gneiting, Tilmann and Held, Leonhard},
+  title = {Predictive Model Assessment for Count Data},
+  journal = {Biometrics},
+  volume = {65},
+  number = {4},
+  pages = {1254--1261},
+  year = {2009},
+  doi = {10.1111/j.1541-0420.2009.01191.x}
+}
+
+@Misc{dambly2023data,
+  author = {Dambly, Lea Irene},
+  title = {Data from: Integrated species distribution models fitted in {INLA} are sensitive to mesh parameterisation},
+  year = {2023},
+  howpublished = {Dryad (dataset)},
+  note = {Dataset},
+  doi = {10.5061/dryad.zgmsbcch5}
+}
+
+@Article{dambly2023integrated,
+  author = {Dambly, Lea I. and Isaac, Nick J. B. and Jones, Kate E. and Boughey, Katherine L. and O'Hara, Robert B.},
+  title = {Integrated species distribution models fitted in {INLA} are sensitive to mesh parameterisation},
+  journal = {Ecography},
+  volume = {2023},
+  number = {7},
+  pages = {e06391},
+  year = {2023},
+  doi = {10.1111/ecog.06391}
+}
+
+@Book{davison1997bootstrap,
+  author = {Davison, A. C. and Hinkley, D. V.},
+  title = {Bootstrap Methods and their Application},
+  publisher = {Cambridge University Press},
+  year = {1997},
+  doi = {10.1017/CBO9780511802843}
+}
+
+@Article{diggle1998model,
+  author = {Diggle, P. J. and Tawn, J. A. and Moyeed, R. A.},
+  title = {Model-Based Geostatistics},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {47},
+  number = {3},
+  pages = {299--350},
+  year = {1998},
+  doi = {10.1111/1467-9876.00113}
+}
+
+@Article{diggle2002childhood,
+  author = {Diggle, Peter and Moyeed, Rana and Rowlingson, Barry and Thomson, Madeleine},
+  title = {Childhood Malaria in the {Gambia}: A Case-Study in Model-Based Geostatistics},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {51},
+  number = {4},
+  pages = {493--506},
+  year = {2002},
+  doi = {10.1111/1467-9876.00283}
+}
+
+@Article{diggle2010geostatistical,
+  author = {Diggle, Peter J. and Menezes, Raquel and Su, Ting-li},
+  title = {Geostatistical Inference Under Preferential Sampling},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {59},
+  number = {2},
+  pages = {191--232},
+  year = {2010},
+  doi = {10.1111/j.1467-9876.2009.00701.x}
+}
+
+@Article{dunn2005series,
+  author = {Dunn, Peter K. and Smyth, Gordon K.},
+  title = {Series evaluation of {Tweedie} exponential dispersion model densities},
+  journal = {Statistics and Computing},
+  volume = {15},
+  number = {4},
+  pages = {267--280},
+  year = {2005},
+  doi = {10.1007/s11222-005-4070-y}
+}
+
+@Article{fahrmeir2001bayesian,
+  author = {Fahrmeir, Ludwig and Lang, Stefan},
+  title = {{Bayesian} Inference for Generalized Additive Mixed Models Based on {Markov} Random Field Priors},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {50},
+  number = {2},
+  pages = {201--220},
+  year = {2001},
+  doi = {10.1111/1467-9876.00229}
+}
+
+@Book{fahrmeir2013regression,
+  author = {Fahrmeir, Ludwig and Kneib, Thomas and Lang, Stefan and Marx, Brian},
+  title = {Regression: Models, Methods and Applications},
+  publisher = {Springer Berlin Heidelberg},
+  year = {2013},
+  doi = {10.1007/978-3-642-34333-9}
+}
+
+@Misc{fanaeet2013bike,
+  author = {Fanaee-T, Hadi},
+  title = {Bike Sharing},
+  year = {2013},
+  howpublished = {UCI Machine Learning Repository (dataset)},
+  note = {Dataset},
+  doi = {10.24432/C5W894}
+}
+
+@Article{fanaeet2014event,
+  author = {Fanaee-T, Hadi and Gama, Joao},
+  title = {Event labeling combining ensemble detectors and background knowledge},
+  journal = {Progress in Artificial Intelligence},
+  volume = {2},
+  number = {2--3},
+  pages = {113--127},
+  year = {2014},
+  doi = {10.1007/s13748-013-0040-3}
+}
+
+@Book{faraway2016extending,
+  author = {Faraway, Julian J.},
+  title = {Extending the Linear Model with {R}: Generalized Linear, Mixed Effects and Nonparametric Regression Models, Second Edition},
+  edition = {2nd},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2016},
+  doi = {10.1201/9781315382722}
+}
+
+@Misc{faraway2020define,
+  author = {Faraway, Julian},
+  title = {Define your own prior with {INLA}},
+  year = {2020},
+  howpublished = {brinla examples},
+  url = {https://julianfaraway.github.io/brinla/examples/prior.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{faraway2020extreme,
+  author = {Faraway, Julian},
+  title = {Extreme values using {INLA}},
+  year = {2020},
+  howpublished = {brinla examples},
+  url = {https://julianfaraway.github.io/brinla/examples/gev.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{faraway2020non,
+  author = {Faraway, Julian},
+  title = {Non-stationary smoothing with {Gaussian} process regression using {INLA}},
+  year = {2020},
+  howpublished = {brinla examples},
+  url = {https://julianfaraway.github.io/brinla/examples/nonstat.html},
+  urldate = {2026-12-04}
+}
+
+@Manual{faraway2023brinla,
+  author = {Faraway, Julian and Yue, Ryan and Wang, Xiaofeng},
+  title = {brinla: {Bayesian} Regression with {INLA}},
+  year = {2023},
+  note = {R package version 0.1.0, commit 80c4ea33c4319f194d9212e8b9dfde34396be662},
+  url = {https://github.com/julianfaraway/brinla},
+  urldate = {2026-12-04}
+}
+
+@Misc{faraway2024worked,
+  author = {Faraway, Julian},
+  title = {Worked {R} examples},
+  year = {2024},
+  howpublished = {GitHub repository julianfaraway/rexamples (mixed effect models fitted with lme4, INLA, Stan, brms and mgcv)},
+  url = {https://github.com/julianfaraway/rexamples},
+  urldate = {2026-12-04}
+}
+
+@Manual{faraway2025faraway,
+  author = {Faraway, Julian},
+  title = {faraway: Datasets and Functions for Books by {Julian Faraway}},
+  year = {2025},
+  note = {R package version 1.0.9},
+  url = {https://CRAN.R-project.org/package=faraway},
+  urldate = {2026-12-04}
+}
+
+@Article{farewell1982use,
+  author = {Farewell, V. T.},
+  title = {The Use of Mixture Models for the Analysis of Survival Data with Long-Term Survivors},
+  journal = {Biometrics},
+  volume = {38},
+  number = {4},
+  pages = {1041--1046},
+  year = {1982},
+  doi = {10.2307/2529885}
+}
+
+@Article{ferkingstad2017fast,
+  author = {Ferkingstad, Egil and Held, Leonhard and Rue, H{\aa}vard},
+  title = {Fast and accurate {Bayesian} model criticism and conflict diagnostics using {R-INLA}},
+  journal = {Stat},
+  volume = {6},
+  number = {1},
+  pages = {331--344},
+  year = {2017},
+  doi = {10.1002/sta4.163}
+}
+
+@Article{ferrari2004beta,
+  author = {Ferrari, Silvia and Cribari-Neto, Francisco},
+  title = {Beta Regression for Modelling Rates and Proportions},
+  journal = {Journal of Applied Statistics},
+  volume = {31},
+  number = {7},
+  pages = {799--815},
+  year = {2004},
+  doi = {10.1080/0266476042000214501}
+}
+
+@Article{fick2017worldclim,
+  author = {Fick, Stephen E. and Hijmans, Robert J.},
+  title = {WorldClim 2: new 1-km spatial resolution climate surfaces for global land areas},
+  journal = {International Journal of Climatology},
+  volume = {37},
+  number = {12},
+  pages = {4302--4315},
+  year = {2017},
+  doi = {10.1002/joc.5086}
+}
+
+@Article{fine1999proportional,
+  author = {Fine, Jason P. and Gray, Robert J.},
+  title = {A Proportional Hazards Model for the Subdistribution of a Competing Risk},
+  journal = {Journal of the American Statistical Association},
+  volume = {94},
+  number = {446},
+  pages = {496--509},
+  year = {1999},
+  doi = {10.1080/01621459.1999.10474144}
+}
+
+@Article{fiske2011unmarked,
+  author = {Fiske, Ian and Chandler, Richard},
+  title = {unmarked : An {R} Package for Fitting Hierarchical Models of Wildlife Occurrence and Abundance},
+  journal = {Journal of Statistical Software},
+  volume = {43},
+  number = {10},
+  pages = {1--23},
+  year = {2011},
+  doi = {10.18637/jss.v043.i10}
+}
+
+@Article{fitzmaurice1993likelihood,
+  author = {Fitzmaurice, Garrett M. and Laird, Nan M.},
+  title = {A likelihood-based method for analysing longitudinal binary responses},
+  journal = {Biometrika},
+  volume = {80},
+  number = {1},
+  pages = {141--151},
+  year = {1993},
+  doi = {10.1093/biomet/80.1.141}
+}
+
+@Article{fletcher2019practical,
+  author = {Fletcher, Robert J. and Hefley, Trevor J. and Robertson, Ellen P. and Zuckerberg, Benjamin and McCleery, Robert A. and Dorazio, Robert M.},
+  title = {A practical guide for combining data to model species distributions},
+  journal = {Ecology},
+  volume = {100},
+  number = {6},
+  pages = {e02710},
+  year = {2019},
+  doi = {10.1002/ecy.2710}
+}
+
+@Article{fong2010bayesian,
+  author = {Fong, Y. and Rue, H. and Wakefield, J.},
+  title = {{Bayesian} inference for generalized linear mixed models},
+  journal = {Biostatistics},
+  volume = {11},
+  number = {3},
+  pages = {397--412},
+  year = {2010},
+  doi = {10.1093/biostatistics/kxp053}
+}
+
+@Article{frenisterrantino2018note,
+  author = {Freni-Sterrantino, Anna and Ventrucci, Massimo and Rue, H{\aa}vard},
+  title = {A note on intrinsic conditional autoregressive models for disconnected graphs},
+  journal = {Spatial and Spatio-temporal Epidemiology},
+  volume = {26},
+  pages = {25--34},
+  year = {2018},
+  doi = {10.1016/j.sste.2018.04.002}
+}
+
+@Manual{frost2026inlacompatgpl,
+  author = {Frost, Simon},
+  title = {{INLACompatGPL.jl}: {GPL}-licensed companion of {IntegratedNestedLaplaceApproximation.jl}: {R-INLA}'s {GSL}, {Rmath} and inlabru code for {INLACompat}},
+  year = {2026},
+  note = {Julia package version 0.1.0},
+  url = {https://github.com/ecorecipes/INLACompatGPL.jl},
+  urldate = {2026-12-04}
+}
+
+@Manual{frost2026integratednestedlaplaceapproximation,
+  author = {Frost, Simon},
+  title = {{IntegratedNestedLaplaceApproximation.jl}: Integrated Nested {Laplace} Approximation in {Julia}: {R-INLA} and inlabru},
+  year = {2026},
+  note = {Julia package version 0.1.0},
+  url = {https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl},
+  urldate = {2026-12-04}
+}
+
+@Article{fuglstad2019constructing,
+  author = {Fuglstad, Geir-Arne and Simpson, Daniel and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {Constructing Priors that Penalize the Complexity of {Gaussian} Random Fields},
+  journal = {Journal of the American Statistical Association},
+  volume = {114},
+  number = {525},
+  pages = {445--452},
+  year = {2019},
+  doi = {10.1080/01621459.2017.1415907}
+}
+
+@Article{funwigabga2012understanding,
+  author = {Funwi-Gabga, N. and Mateu, J.},
+  title = {Understanding the nesting spatial behaviour of gorillas in the {Kagwene} Sanctuary, {Cameroon}},
+  journal = {Stochastic Environmental Research and Risk Assessment},
+  volume = {26},
+  number = {6},
+  pages = {793--811},
+  year = {2012},
+  doi = {10.1007/s00477-011-0541-1}
+}
+
+@Misc{fusteralonso2025global,
+  author = {Fuster-Alonso, Alba and Krainski, Elias T. and Rue, H{\aa}vard and Lindgren, Finn},
+  title = {Global oceanic barrier model on the sphere},
+  year = {2025},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/Tutorial_barrier_global.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{gelfand1990illustration,
+  author = {Gelfand, Alan E. and Hills, Susan E. and Racine-Poon, Amy and Smith, Adrian F. M.},
+  title = {Illustration of {Bayesian} Inference in Normal Data Models Using {Gibbs} Sampling},
+  journal = {Journal of the American Statistical Association},
+  volume = {85},
+  number = {412},
+  pages = {972--985},
+  year = {1990},
+  doi = {10.1080/01621459.1990.10474968}
+}
+
+@Article{gelfand2003proper,
+  author = {Gelfand, A. E.},
+  title = {Proper multivariate conditional autoregressive models for spatial data analysis},
+  journal = {Biostatistics},
+  volume = {4},
+  number = {1},
+  pages = {11--15},
+  year = {2003},
+  doi = {10.1093/biostatistics/4.1.11}
+}
+
+@Article{gelfand2003spatial,
+  author = {Gelfand, Alan E and Kim, Hyon-Jung and Sirmans, C. F and Banerjee, Sudipto},
+  title = {Spatial Modeling With Spatially Varying Coefficient Processes},
+  journal = {Journal of the American Statistical Association},
+  volume = {98},
+  number = {462},
+  pages = {387--396},
+  year = {2003},
+  doi = {10.1198/016214503000170}
+}
+
+@Article{gelfand2004nonstationary,
+  author = {Gelfand, Alan E. and Schmidt, Alexandra M. and Banerjee, Sudipto and Sirmans, C. F.},
+  title = {Nonstationary multivariate process modeling through spatially varying coregionalization},
+  journal = {Test},
+  volume = {13},
+  number = {2},
+  pages = {263--312},
+  year = {2004},
+  doi = {10.1007/BF02595775}
+}
+
+@Article{gelman2006prior,
+  author = {Gelman, Andrew},
+  title = {Prior distributions for variance parameters in hierarchical models (comment on article by Browne and Draper)},
+  journal = {Bayesian Analysis},
+  volume = {1},
+  number = {3},
+  pages = {515--534},
+  year = {2006},
+  doi = {10.1214/06-BA117A}
+}
+
+@Article{gelman2014understanding,
+  author = {Gelman, Andrew and Hwang, Jessica and Vehtari, Aki},
+  title = {Understanding predictive information criteria for {Bayesian} models},
+  journal = {Statistics and Computing},
+  volume = {24},
+  number = {6},
+  pages = {997--1016},
+  year = {2014},
+  doi = {10.1007/s11222-013-9416-2}
+}
+
+@Article{gilley1996harrison,
+  author = {Gilley, Otis W. and Pace, R.Kelley},
+  title = {On the {Harrison} and {Rubinfeld} Data},
+  journal = {Journal of Environmental Economics and Management},
+  volume = {31},
+  number = {3},
+  pages = {403--405},
+  year = {1996},
+  doi = {10.1006/jeem.1996.0052}
+}
+
+@Article{gneiting2007strictly,
+  author = {Gneiting, Tilmann and Raftery, Adrian E},
+  title = {Strictly Proper Scoring Rules, Prediction, and Estimation},
+  journal = {Journal of the American Statistical Association},
+  volume = {102},
+  number = {477},
+  pages = {359--378},
+  year = {2007},
+  doi = {10.1198/016214506000001437}
+}
+
+@Article{gomezrubio2018markov,
+  author = {G{\'o}mez-Rubio, Virgilio and Rue, H{\aa}vard},
+  title = {{Markov} chain {Monte} {Carlo} with the Integrated Nested {Laplace} Approximation},
+  journal = {Statistics and Computing},
+  volume = {28},
+  number = {5},
+  pages = {1033--1051},
+  year = {2018},
+  doi = {10.1007/s11222-017-9778-y}
+}
+
+@Misc{gomezrubio2019missing,
+  author = {G{\'o}mez-Rubio, Virgilio and Cameletti, Michela and Blangiardo, Marta},
+  title = {Missing data analysis and imputation via latent {Gaussian} {Markov} random fields},
+  year = {2019},
+  howpublished = {arXiv preprint arXiv:1912.10981},
+  eprint = {1912.10981},
+  archiveprefix = {arXiv},
+  doi = {10.48550/arXiv.1912.10981}
+}
+
+@Article{gomezrubio2019multivariate,
+  author = {G{\'o}mez-Rubio, Virgilio and Palm{\'i}-Perales, Francisco},
+  title = {Multivariate Posterior Inference for Spatial Models with the Integrated Nested {Laplace} Approximation},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {68},
+  number = {1},
+  pages = {199--215},
+  year = {2019},
+  doi = {10.1111/rssc.12292}
+}
+
+@Book{gomezrubio2020bayesianinference,
+  author = {G{\'o}mez-Rubio, Virgilio},
+  title = {{Bayesian} Inference with {INLA}},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2020},
+  doi = {10.1201/9781315175584},
+  url = {https://becarioprecario.bitbucket.io/inla-gitbook/}
+}
+
+@Article{gomezrubio2020bayesianmodel,
+  author = {G{\'o}mez-Rubio, Virgilio and Bivand, Roger S. and Rue, H{\aa}vard},
+  title = {{Bayesian} Model Averaging with the Integrated Nested {Laplace} Approximation},
+  journal = {Econometrics},
+  volume = {8},
+  number = {2},
+  pages = {23},
+  year = {2020},
+  doi = {10.3390/econometrics8020023}
+}
+
+@Article{gomezrubio2021estimating,
+  author = {G{\'o}mez-Rubio, Virgilio and Bivand, Roger S. and Rue, H{\aa}vard},
+  title = {Estimating Spatial Econometrics Models with Integrated Nested {Laplace} Approximation},
+  journal = {Mathematics},
+  volume = {9},
+  number = {17},
+  pages = {2044},
+  year = {2021},
+  doi = {10.3390/math9172044}
+}
+
+@Manual{gomezrubio2023inlabma,
+  author = {G{\'o}mez-Rubio, Virgilio and Bivand, Roger},
+  title = {{INLABMA}: {Bayesian} Model Averaging with {INLA}},
+  year = {2023},
+  note = {R package version 0.1-12},
+  url = {https://CRAN.R-project.org/package=INLABMA},
+  urldate = {2026-12-04}
+}
+
+@Article{gonzalez2005sex,
+  author = {Gonz{\'a}lez, Juan Ramon and Fernandez, Esteve and Moreno, V{\'i}ctor and Ribes, Josepa and Peris, Merc{\`e} and Navarro, Matilde and Cambray, Maria and Borr{\`a}s, Josep Maria},
+  title = {Sex differences in hospital readmission among colorectal cancer patients},
+  journal = {Journal of Epidemiology and Community Health},
+  volume = {59},
+  number = {6},
+  pages = {506--511},
+  year = {2005},
+  doi = {10.1136/jech.2004.028902}
+}
+
+@Article{gotway2002combining,
+  author = {Gotway, Carol A and Young, Linda J},
+  title = {Combining Incompatible Spatial Data},
+  journal = {Journal of the American Statistical Association},
+  volume = {97},
+  number = {458},
+  pages = {632--648},
+  year = {2002},
+  doi = {10.1198/016214502760047140}
+}
+
+@Article{goudie2020multibugs,
+  author = {Goudie, Robert J. B. and Turner, Rebecca M. and De Angelis, Daniela and Thomas, Andrew},
+  title = {{MultiBUGS}: A Parallel Implementation of the {BUGS} Modeling Framework for Faster {Bayesian} Inference},
+  journal = {Journal of Statistical Software},
+  volume = {95},
+  number = {7},
+  pages = {1--20},
+  year = {2020},
+  doi = {10.18637/jss.v095.i07}
+}
+
+@Article{guo2004separate,
+  author = {Guo, Xu and Carlin, Bradley P},
+  title = {Separate and Joint Modeling of Longitudinal and Event Time Data Using Standard Computer Packages},
+  journal = {The American Statistician},
+  volume = {58},
+  number = {1},
+  pages = {16--24},
+  year = {2004},
+  doi = {10.1198/0003130042854}
+}
+
+@Article{hammer1997controlled,
+  author = {Hammer, Scott M. and Squires, Kathleen E. and Hughes, Michael D. and Grimes, Janet M. and Demeter, Lisa M. and Currier, Judith S. and Eron, Joseph J. and Feinberg, Judith E. and Balfour, Henry H. and Deyton, Lawrence R. and Chodakewitz, Jeffrey A. and Fischl, Margaret A. and Phair, John P. and Pedneault, Louise and Nguyen, Bach-Yen and Cook, Jon C.},
+  title = {A Controlled Trial of Two Nucleoside Analogues plus Indinavir in Persons with Human Immunodeficiency Virus Infection and {CD4} Cell Counts of 200 per Cubic Millimeter or Less},
+  journal = {New England Journal of Medicine},
+  volume = {337},
+  number = {11},
+  pages = {725--733},
+  year = {1997},
+  doi = {10.1056/NEJM199709113371101}
+}
+
+@Book{hand1994handbook,
+  editor = {Hand, D. J. and Daly, F. and Lunn, A. D. and McConway, K. J. and Ostrowski, E.},
+  title = {A Handbook of Small Data Sets},
+  publisher = {Springer US},
+  year = {1994},
+  doi = {10.1007/978-1-4899-7266-8}
+}
+
+@Book{harezlak2018semiparametric,
+  author = {Harezlak, Jaroslaw and Ruppert, David and Wand, Matt P.},
+  title = {Semiparametric Regression with {R}},
+  publisher = {Springer New York},
+  year = {2018},
+  doi = {10.1007/978-1-4939-8853-2}
+}
+
+@Article{harrison1978hedonic,
+  author = {Harrison, David and Rubinfeld, Daniel L},
+  title = {Hedonic housing prices and the demand for clean air},
+  journal = {Journal of Environmental Economics and Management},
+  volume = {5},
+  number = {1},
+  pages = {81--102},
+  year = {1978},
+  doi = {10.1016/0095-0696(78)90006-2}
+}
+
+@Article{harvey1986effects,
+  author = {Harvey, A. C. and Durbin, J.},
+  title = {The Effects of Seat Belt Legislation on {British} Road Casualties: A Case Study in Structural Time Series Modelling},
+  journal = {Journal of the Royal Statistical Society. Series A (General)},
+  volume = {149},
+  number = {3},
+  pages = {187--210},
+  year = {1986},
+  doi = {10.2307/2981553}
+}
+
+@InCollection{held2010posterior,
+  author = {Held, Leonhard and Schr{\"o}dle, Birgit and Rue, H{\aa}vard},
+  editor = {Kneib, Thomas and Tutz, Gerhard},
+  title = {Posterior and Cross-validatory Predictive Checks: A Comparison of {MCMC} and {INLA}},
+  booktitle = {Statistical Modelling and Regression Structures},
+  pages = {91--110},
+  publisher = {Physica-Verlag HD},
+  year = {2010},
+  doi = {10.1007/978-3-7908-2413-1_6}
+}
+
+@Article{henderson2000joint,
+  author = {Henderson, R.},
+  title = {Joint modelling of longitudinal measurements and event time data},
+  journal = {Biostatistics},
+  volume = {1},
+  number = {4},
+  pages = {465--480},
+  year = {2000},
+  doi = {10.1093/biostatistics/1.4.465}
+}
+
+@Article{henderson2002modeling,
+  author = {Henderson, Robin and Shimakura, Silvia and Gorst, David},
+  title = {Modeling Spatial Variation in Leukemia Survival Data},
+  journal = {Journal of the American Statistical Association},
+  volume = {97},
+  number = {460},
+  pages = {965--972},
+  year = {2002},
+  doi = {10.1198/016214502388618753}
+}
+
+@Article{hodges2010adding,
+  author = {Hodges, James S. and Reich, Brian J.},
+  title = {Adding Spatially-Correlated Errors Can Mess Up the Fixed Effect You Love},
+  journal = {The American Statistician},
+  volume = {64},
+  number = {4},
+  pages = {325--334},
+  year = {2010},
+  doi = {10.1198/tast.2010.10052}
+}
+
+@Misc{hogue2019metro,
+  author = {Hogue, John},
+  title = {Metro Interstate Traffic Volume},
+  year = {2019},
+  howpublished = {UCI Machine Learning Repository (dataset)},
+  note = {Dataset},
+  doi = {10.24432/C5X60B}
+}
+
+@Book{hosmer2013applied,
+  author = {Hosmer, David W. and Lemeshow, Stanley and Sturdivant, Rodney X.},
+  title = {Applied Logistic Regression},
+  publisher = {Wiley},
+  year = {2013},
+  doi = {10.1002/9781118548387}
+}
+
+@Article{hughes2013dimension,
+  author = {Hughes, John and Haran, Murali},
+  title = {Dimension Reduction and Alleviation of Confounding for Spatial Generalized Linear Mixed Models},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {75},
+  number = {1},
+  pages = {139--159},
+  year = {2013},
+  doi = {10.1111/j.1467-9868.2012.01041.x}
+}
+
+@Article{illian2012toolbox,
+  author = {Illian, Janine B. and S{\o}rbye, Sigrunn H. and Rue, H{\aa}vard},
+  title = {A toolbox for fitting complex spatial point process models using integrated nested {Laplace} approximation ({INLA})},
+  journal = {The Annals of Applied Statistics},
+  volume = {6},
+  number = {4},
+  pages = {1499--1530},
+  year = {2012},
+  doi = {10.1214/11-AOAS530}
+}
+
+@Article{ingebrigtsen2014spatial,
+  author = {Ingebrigtsen, Rikke and Lindgren, Finn and Steinsland, Ingelin},
+  title = {Spatial models with explanatory variables in the dependence structure},
+  journal = {Spatial Statistics},
+  volume = {8},
+  pages = {20--38},
+  year = {2014},
+  doi = {10.1016/j.spasta.2013.06.002}
+}
+
+@Article{isaac2020data,
+  author = {Isaac, Nick J.B. and Jarzyna, Marta A. and Keil, Petr and Dambly, Lea I. and Boersch-Supan, Philipp H. and Browning, Ella and Freeman, Stephen N. and Golding, Nick and Guillera-Arroita, Gurutzeta and Henrys, Peter A. and Jarvis, Susan and Lahoz-Monfort, Jos{\'e} and Pagel, J{\"o}rn and Pescott, Oliver L. and Schmucki, Reto and Simmonds, Emily G. and O'Hara, Robert B.},
+  title = {Data Integration for Large-Scale Models of Species Distributions},
+  journal = {Trends in Ecology \& Evolution},
+  volume = {35},
+  number = {1},
+  pages = {56--67},
+  year = {2020},
+  doi = {10.1016/j.tree.2019.08.006}
+}
+
+@Misc{jamil2025bivariate,
+  author = {Jamil, Haziq},
+  title = {Bivariate meta-analysis of sensitivity and specificity},
+  year = {2025},
+  howpublished = {R-INLA examples},
+  url = {https://www.r-inla.org/examples/bivariate-meta/bivariate-meta/bivmeta.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{jamil2025salamander,
+  author = {Jamil, Haziq},
+  title = {Salamander mating data},
+  year = {2025},
+  howpublished = {R-INLA examples},
+  url = {https://www.r-inla.org/examples/salamander/salamander/salamander.html},
+  urldate = {2026-12-04}
+}
+
+@Article{jin2005generalized,
+  author = {Jin, Xiaoping and Carlin, Bradley P. and Banerjee, Sudipto},
+  title = {Generalized Hierarchical Multivariate {CAR} Models for Areal Data},
+  journal = {Biometrics},
+  volume = {61},
+  number = {4},
+  pages = {950--961},
+  year = {2005},
+  doi = {10.1111/j.1541-0420.2005.00359.x}
+}
+
+@Article{kardaun1983statistical,
+  author = {Kardaun, O.},
+  title = {Statistical survival analysis of male larynx-cancer patients - a case study},
+  journal = {Statistica Neerlandica},
+  volume = {37},
+  number = {3},
+  pages = {103--125},
+  year = {1983},
+  doi = {10.1111/j.1467-9574.1983.tb00806.x}
+}
+
+@Article{karim1992generalized,
+  author = {Karim, M. Rezaul and Zeger, Scott L.},
+  title = {Generalized Linear Models with Random Effects; Salamander Mating Revisited},
+  journal = {Biometrics},
+  volume = {48},
+  number = {2},
+  pages = {631--644},
+  year = {1992},
+  doi = {10.2307/2532317}
+}
+
+@Article{karypis1998fast,
+  author = {Karypis, George and Kumar, Vipin},
+  title = {A Fast and High Quality Multilevel Scheme for Partitioning Irregular Graphs},
+  journal = {SIAM Journal on Scientific Computing},
+  volume = {20},
+  number = {1},
+  pages = {359--392},
+  year = {1998},
+  doi = {10.1137/S1064827595287997}
+}
+
+@Article{kersey1987comparison,
+  author = {Kersey, John H. and Weisdorf, Daniel and Nesbit, Mark E. and LeBien, Tucker W. and Woods, William G. and McGlave, Philip B. and Kim, Tae and Vallera, Daniel A. and Goldman, Anne I. and Bostrom, Bruce and Hurd, David and Ramsay, Norma K.C.},
+  title = {Comparison of Autologous and Allogeneic Bone Marrow Transplantation for Treatment of High-Risk Refractory Acute Lymphoblastic Leukemia},
+  journal = {New England Journal of Medicine},
+  volume = {317},
+  number = {8},
+  pages = {461--467},
+  year = {1987},
+  doi = {10.1056/NEJM198708203170801}
+}
+
+@Article{kery2005modeling,
+  author = {K{\'e}ry, Marc and Royle, J. Andrew and Schmid, Hans},
+  title = {{MODELING} {AVIAN} {ABUNDANCE} {FROM} {REPLICATED} {COUNTS} {USING} {BINOMIAL} {MIXTURE} {MODELS}},
+  journal = {Ecological Applications},
+  volume = {15},
+  number = {4},
+  pages = {1450--1461},
+  year = {2005},
+  doi = {10.1890/04-1120}
+}
+
+@Article{khan2022restricted,
+  author = {Khan, Kori and Calder, Catherine A.},
+  title = {Restricted Spatial Regression Methods: Implications for Inference},
+  journal = {Journal of the American Statistical Association},
+  volume = {117},
+  number = {537},
+  pages = {482--494},
+  year = {2022},
+  doi = {10.1080/01621459.2020.1788949}
+}
+
+@Manual{kim2023spatialepi,
+  author = {Kim, Albert Y. and Wakefield, Jon and Moise, Mikael},
+  title = {SpatialEpi: Methods and Data for Spatial Epidemiology},
+  year = {2023},
+  note = {R package version 1.2.8},
+  url = {https://CRAN.R-project.org/package=SpatialEpi},
+  urldate = {2026-12-04}
+}
+
+@Article{kirkwood1996interferon,
+  author = {Kirkwood, J M and Strawderman, M H and Ernstoff, M S and Smith, T J and Borden, E C and Blum, R H},
+  title = {Interferon alfa-2b adjuvant therapy of high-risk resected cutaneous melanoma: the Eastern Cooperative Oncology Group Trial {EST} 1684},
+  journal = {Journal of Clinical Oncology},
+  volume = {14},
+  number = {1},
+  pages = {7--17},
+  year = {1996},
+  doi = {10.1200/JCO.1996.14.1.7}
+}
+
+@Article{kitagawa1987non,
+  author = {Kitagawa, Genshiro},
+  title = {Non-Gaussian State---Space Modeling of Nonstationary Time Series},
+  journal = {Journal of the American Statistical Association},
+  volume = {82},
+  number = {400},
+  pages = {1032--1041},
+  year = {1987},
+  doi = {10.1080/01621459.1987.10478534}
+}
+
+@Book{klein2003survival,
+  author = {Klein, John P. and Moeschberger, Melvin L.},
+  title = {Survival Analysis: Techniques for Censored and Truncated Data},
+  edition = {2nd},
+  publisher = {Springer New York},
+  year = {2003},
+  doi = {10.1007/b97377}
+}
+
+@Manual{klein2025kmsurv,
+  author = {Klein, John P. and Moeschberger, Melvin L. and Yan, Jun},
+  title = {KMsurv: Data sets from {Klein} and {Moeschberger} (1997), Survival Analysis},
+  year = {2025},
+  note = {R package version 0.1-6},
+  url = {https://CRAN.R-project.org/package=KMsurv},
+  urldate = {2026-12-04}
+}
+
+@Article{knorrheld2000bayesian,
+  author = {Knorr-Held, Leonhard},
+  title = {{Bayesian} modelling of inseparable space-time variation in disease risk},
+  journal = {Statistics in Medicine},
+  volume = {19},
+  number = {17--18},
+  pages = {2555--2567},
+  year = {2000},
+  doi = {10.1002/1097-0258(20000915/30)19:17/18<2555::aid-sim587>3.0.co;2-%23}
+}
+
+@Article{knorrheld2001shared,
+  author = {Knorr-Held, Leonhard and Best, Nicola G.},
+  title = {A Shared Component Model for Detecting Joint and Selective Clustering of Two Diseases},
+  journal = {Journal of the Royal Statistical Society Series A: Statistics in Society},
+  volume = {164},
+  number = {1},
+  pages = {73--85},
+  year = {2001},
+  doi = {10.1111/1467-985X.00187}
+}
+
+@Manual{knudson2024glmm,
+  author = {Knudson, Christina},
+  title = {glmm: Generalized Linear Mixed Models via {Monte Carlo} Likelihood Approximation},
+  year = {2024},
+  note = {R package version 1.4.5},
+  url = {https://CRAN.R-project.org/package=glmm},
+  urldate = {2026-12-04}
+}
+
+@Book{krainski2019advanced,
+  author = {Krainski, Elias and G{\'o}mez-Rubio, Virgilio and Bakka, Haakon and Lenzi, Amanda and Castro-Camilo, Daniela and Simpson, Daniel and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {Advanced Spatial Modeling with Stochastic Partial Differential Equations Using {R} and {INLA}},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2019},
+  doi = {10.1201/9780429031892},
+  url = {https://becarioprecario.bitbucket.io/spde-gitbook/}
+}
+
+@Misc{krainski2023avoiding,
+  author = {Krainski, Elias T.},
+  title = {Avoiding trouble with factors in inla.stack},
+  year = {2023},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/stack-with-factors.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{krainski2024spde,
+  author = {Krainski, Elias T.},
+  title = {{SPDE} example with multiple kind of outcomes},
+  year = {2024},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/SPDE2mdatasurv.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Manual{krainski2026inlaspacetime,
+  author = {Teixeira Krainski, Elias and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {{INLAspacetime}: Spatial and Spatio-Temporal Models using {INLA}},
+  year = {2026},
+  note = {R package version 0.1.14},
+  url = {https://CRAN.R-project.org/package=INLAspacetime},
+  urldate = {2026-12-04}
+}
+
+@Article{kubinec2023ordered,
+  author = {Kubinec, Robert},
+  title = {Ordered Beta Regression: A Parsimonious, Well-Fitting Model for Continuous Data with Lower and Upper Bounds},
+  journal = {Political Analysis},
+  volume = {31},
+  number = {4},
+  pages = {519--536},
+  year = {2023},
+  doi = {10.1017/pan.2022.20}
+}
+
+@Article{lambert1992zero,
+  author = {Lambert, Diane},
+  title = {Zero-Inflated {Poisson} Regression, with an Application to Defects in Manufacturing},
+  journal = {Technometrics},
+  volume = {34},
+  number = {1},
+  pages = {1--14},
+  year = {1992},
+  doi = {10.2307/1269547}
+}
+
+@Article{lapoint2013animal,
+  author = {LaPoint, Scott and Gallery, Paul and Wikelski, Martin and Kays, Roland},
+  title = {Animal behavior, cost-based corridor models, and real corridors},
+  journal = {Landscape Ecology},
+  volume = {28},
+  number = {8},
+  pages = {1615--1630},
+  year = {2013},
+  doi = {10.1007/s10980-013-9910-0}
+}
+
+@Book{lawson2018bayesian,
+  author = {Lawson, Andrew B.},
+  title = {{Bayesian} Disease Mapping: Hierarchical Modeling in Spatial Epidemiology},
+  edition = {3rd},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2018},
+  doi = {10.1201/9781351271769}
+}
+
+@InCollection{leroux2000estimation,
+  author = {Leroux, Brian G. and Lei, Xingye and Breslow, Norman},
+  editor = {Halloran, M. Elizabeth and Berry, Donald},
+  title = {Estimation of Disease Rates in Small Areas: A new Mixed Model for Spatial Dependence},
+  booktitle = {Statistical Models in Epidemiology, the Environment, and Clinical Trials},
+  series = {The {IMA} Volumes in Mathematics and its Applications},
+  pages = {179--191},
+  publisher = {Springer New York},
+  year = {2000},
+  doi = {10.1007/978-1-4612-1284-3_4}
+}
+
+@Book{lesage2009introduction,
+  author = {LeSage, James and Pace, Robert Kelley},
+  title = {Introduction to Spatial Econometrics},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2009},
+  doi = {10.1201/9781420064254}
+}
+
+@Article{lindgren2008second,
+  author = {Lindgren, Finn and Rue, H{\aa}vard},
+  title = {On the Second-Order Random Walk Model for Irregular Locations},
+  journal = {Scandinavian Journal of Statistics},
+  volume = {35},
+  number = {4},
+  pages = {691--700},
+  year = {2008},
+  doi = {10.1111/j.1467-9469.2008.00610.x}
+}
+
+@Article{lindgren2011explicit,
+  author = {Lindgren, Finn and Rue, H{\aa}vard and Lindstr{\"o}m, Johan},
+  title = {An Explicit Link between {Gaussian} Fields and {Gaussian} {Markov} Random Fields: The Stochastic Partial Differential Equation Approach},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {73},
+  number = {4},
+  pages = {423--498},
+  year = {2011},
+  doi = {10.1111/j.1467-9868.2011.00777.x}
+}
+
+@Article{lindgren2015bayesian,
+  author = {Lindgren, Finn and Rue, H{\aa}vard},
+  title = {{Bayesian} Spatial Modelling with {R-INLA}},
+  journal = {Journal of Statistical Software},
+  volume = {63},
+  number = {19},
+  pages = {1--25},
+  year = {2015},
+  doi = {10.18637/jss.v063.i19}
+}
+
+@Article{lindgren2022spde,
+  author = {Lindgren, Finn and Bolin, David and Rue, H{\aa}vard},
+  title = {The {SPDE} approach for {Gaussian} and non-Gaussian fields: 10 years and still running},
+  journal = {Spatial Statistics},
+  volume = {50},
+  pages = {100599},
+  year = {2022},
+  doi = {10.1016/j.spasta.2022.100599}
+}
+
+@Misc{lindgren2024basic,
+  author = {Lindgren, Finn},
+  title = {Basic fmesher use},
+  year = {2024},
+  howpublished = {fmesher article},
+  url = {https://inlabru-org.github.io/fmesher/articles/basic_use.html},
+  urldate = {2026-12-04}
+}
+
+@Article{lindgren2024diffusion,
+  author = {Lindgren, Finn and Bakka, Haakon and Bolin, David and Krainski, Elias and Rue, H{\aa}vard},
+  title = {A diffusion-based spatio-temporal extension of {Gaussian} {Mat\'ern} fields},
+  journal = {SORT -- Statistics and Operations Research Transactions},
+  volume = {48},
+  number = {1},
+  pages = {3--66},
+  year = {2024},
+  doi = {10.57645/20.8080.02.13}
+}
+
+@Misc{lindgren2024inlabru,
+  author = {Lindgren, Finn and Bachl, Fabian and Illian, Janine and Suen, Man Ho and Rue, H{\aa}vard and Seaton, Andrew E.},
+  title = {{inlabru}: software for fitting latent {Gaussian} models with non-linear predictors},
+  year = {2024},
+  howpublished = {arXiv preprint arXiv:2407.00791},
+  eprint = {2407.00791},
+  archiveprefix = {arXiv},
+  doi = {10.48550/arXiv.2407.00791}
+}
+
+@Misc{lindgren2025iterative,
+  author = {Lindgren, Finn and Suen, Man Ho},
+  title = {Iterative linearised {INLA} method},
+  year = {2025},
+  howpublished = {inlabru vignette},
+  url = {https://inlabru-org.github.io/inlabru/articles/method.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{lindgren2025prediction,
+  author = {Lindgren, Finn},
+  title = {Prediction scores},
+  year = {2025},
+  howpublished = {inlabru vignette},
+  url = {https://inlabru-org.github.io/inlabru/articles/prediction_scores.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{lindgren2025random,
+  author = {Lindgren, Finn},
+  title = {Random Fields in One Dimension},
+  year = {2025},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/random_fields.html},
+  urldate = {2026-12-04}
+}
+
+@Manual{lindgren2026fmesher,
+  author = {Lindgren, Finn},
+  title = {fmesher: Triangle Meshes and Related Geometry Tools},
+  year = {2026},
+  note = {R package version 0.8.0},
+  url = {https://CRAN.R-project.org/package=fmesher},
+  urldate = {2026-12-04}
+}
+
+@Manual{lindgren2026inlabru,
+  author = {Lindgren, Finn and Bachl, Fabian E.},
+  title = {inlabru: {Bayesian} Latent {Gaussian} Modelling using {INLA} and Extensions},
+  year = {2026},
+  note = {R package version 2.15.0},
+  url = {https://CRAN.R-project.org/package=inlabru},
+  urldate = {2026-12-04}
+}
+
+@Misc{lindgren2026lgcps,
+  author = {Lindgren, Finn},
+  title = {{LGCPs} -- Distance sampling and per-transect covariates},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_per_transect_covars.html},
+  urldate = {2026-12-04}
+}
+
+@Book{little2019statistical,
+  author = {Little, Roderick and Rubin, Donald},
+  title = {Statistical Analysis with Missing Data, Third Edition},
+  publisher = {Wiley},
+  year = {2019},
+  doi = {10.1002/9781119482260}
+}
+
+@Article{liu2004shared,
+  author = {Liu, Lei and Wolfe, Robert A. and Huang, Xuelin},
+  title = {Shared Frailty Models for Recurrent Events and a Terminal Event},
+  journal = {Biometrics},
+  volume = {60},
+  number = {3},
+  pages = {747--756},
+  year = {2004},
+  doi = {10.1111/j.0006-341X.2004.00225.x}
+}
+
+@Misc{liu2025cross,
+  author = {Liu, Zhedong},
+  title = {Cross-validation and group-cross-validation in {INLA}},
+  year = {2025},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/AA-group-cv.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{liu2025leave,
+  author = {Liu, Zhedong and van Niekerk, Janet and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Leave-group-out cross-validation for latent {Gaussian} models},
+  journal = {SORT -- Statistics and Operations Research Transactions},
+  volume = {49},
+  number = {1},
+  pages = {121--146},
+  year = {2025},
+  doi = {10.57645/20.8080.02.25}
+}
+
+@Article{long1990origins,
+  author = {Long, J. Scott},
+  title = {The Origins of Sex Differences in Science},
+  journal = {Social Forces},
+  volume = {68},
+  number = {4},
+  pages = {1297--1316},
+  year = {1990},
+  doi = {10.2307/2579146}
+}
+
+@Article{lunn2000winbugs,
+  author = {Lunn, David J. and Thomas, Andrew and Best, Nicky and Spiegelhalter, David},
+  title = {{WinBUGS} - A {Bayesian} modelling framework: Concepts, structure, and extensibility},
+  journal = {Statistics and Computing},
+  volume = {10},
+  number = {4},
+  pages = {325--337},
+  year = {2000},
+  doi = {10.1023/A:1008929526011}
+}
+
+@Article{mackenzie2002estimating,
+  author = {MacKenzie, Darryl I. and Nichols, James D. and Lachman, Gideon B. and Droege, Sam and Andrew Royle, J. and Langtimm, Catherine A.},
+  title = {{ESTIMATING} {SITE} {OCCUPANCY} {RATES} {WHEN} {DETECTION} {PROBABILITIES} {ARE} {LESS} {THAN} {ONE}},
+  journal = {Ecology},
+  volume = {83},
+  number = {8},
+  pages = {2248--2255},
+  year = {2002},
+  doi = {10.1890/0012-9658(2002)083[2248:ESORWD]2.0.CO;2}
+}
+
+@Article{marshall2007identifying,
+  author = {Marshall, E. C. and Spiegelhalter, D. J.},
+  title = {Identifying outliers in {Bayesian} hierarchical models: a simulation-based approach},
+  journal = {Bayesian Analysis},
+  volume = {2},
+  number = {2},
+  pages = {409--444},
+  year = {2007},
+  doi = {10.1214/07-BA218}
+}
+
+@Misc{martinezminaya2024fitting,
+  author = {Mart{\'i}nez-Minaya, Joaqu{\'i}n},
+  title = {Fitting {CoDa} using the logistic {Gaussian} distribution with {Dirichlet} covariance structure},
+  year = {2024},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/Dirichlet-CoDa.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{martinezminaya2024flexible,
+  author = {Mart{\'i}nez-Minaya, Joaqu{\'i}n and Rue, H{\aa}vard},
+  title = {A flexible {Bayesian} tool for {CoDa} mixed models: logistic-normal distribution with {Dirichlet} covariance},
+  journal = {Statistics and Computing},
+  volume = {34},
+  number = {3},
+  pages = {116},
+  year = {2024},
+  doi = {10.1007/s11222-024-10427-3}
+}
+
+@Article{martino2011approximate,
+  author = {Martino, Sara and Akerkar, Rupali and Rue, H{\aa}vard},
+  title = {Approximate {Bayesian} Inference for Survival Models},
+  journal = {Scandinavian Journal of Statistics},
+  volume = {38},
+  number = {3},
+  pages = {514--528},
+  year = {2011},
+  doi = {10.1111/j.1467-9469.2010.00715.x}
+}
+
+@Article{martino2011estimating,
+  author = {Martino, Sara and Aas, Kjersti and Lindqvist, Ola and Neef, Linda R. and Rue, H{\aa}vard},
+  title = {Estimating stochastic volatility models using integrated nested {Laplace} approximations},
+  journal = {The European Journal of Finance},
+  volume = {17},
+  number = {7},
+  pages = {487--503},
+  year = {2011},
+  doi = {10.1080/1351847X.2010.495475}
+}
+
+@Article{martins2013bayesian,
+  author = {Martins, Thiago G. and Simpson, Daniel and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {{Bayesian} computing with {INLA}: New features},
+  journal = {Computational Statistics \& Data Analysis},
+  volume = {67},
+  pages = {68--83},
+  year = {2013},
+  doi = {10.1016/j.csda.2013.04.014}
+}
+
+@Article{mccullagh1980regression,
+  author = {McCullagh, Peter},
+  title = {Regression Models for Ordinal Data},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {42},
+  number = {2},
+  pages = {109--127},
+  year = {1980},
+  doi = {10.1111/j.2517-6161.1980.tb01109.x}
+}
+
+@Book{mccullagh1989generalized,
+  author = {McCullagh, P. and Nelder, J. A.},
+  title = {Generalized Linear Models},
+  publisher = {Springer US},
+  year = {1989},
+  doi = {10.1007/978-1-4899-3242-6}
+}
+
+@Article{mcgilchrist1991regression,
+  author = {McGilchrist, C. A. and Aisbett, C. W.},
+  title = {Regression with Frailty in Survival Analysis},
+  journal = {Biometrics},
+  volume = {47},
+  number = {2},
+  pages = {461--466},
+  year = {1991},
+  doi = {10.2307/2532138}
+}
+
+@Article{meehan2019spatial,
+  author = {Meehan, Timothy D. and Michel, Nicole L. and Rue, H{\aa}vard},
+  title = {Spatial modeling of {Audubon} {Christmas Bird Counts} reveals fine-scale patterns and drivers of relative abundance trends},
+  journal = {Ecosphere},
+  volume = {10},
+  number = {4},
+  pages = {e02707},
+  year = {2019},
+  doi = {10.1002/ecs2.2707}
+}
+
+@Article{meehan2020estimating,
+  author = {Meehan, Timothy D. and Michel, Nicole L. and Rue, H{\aa}vard},
+  title = {Estimating Animal Abundance with {N-Mixture} Models Using the {R-INLA} Package for {R}},
+  journal = {Journal of Statistical Software},
+  volume = {95},
+  number = {2},
+  pages = {1--26},
+  year = {2020},
+  doi = {10.18637/jss.v095.i02}
+}
+
+@Misc{meehan2026spatiallyinlabru,
+  author = {Meehan, Timothy D. and Krainski, Elias T. and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {Spatially varying coefficient models with inlabru},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/svc.html},
+  urldate = {2026-12-04}
+}
+
+@Misc{meehan2026spatiallyr,
+  author = {Meehan, Timothy D. and Krainski, Elias T. and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {Spatially varying coefficient models with {R-INLA}},
+  year = {2026},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/svc.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{mercer1911experimental,
+  author = {Mercer, W. B. and Hall, A. D.},
+  title = {The Experimental Error of Field Trials},
+  journal = {The Journal of Agricultural Science},
+  volume = {4},
+  number = {2},
+  pages = {107--132},
+  year = {1911},
+  doi = {10.1017/S002185960000160X}
+}
+
+@Article{miller2013spatial,
+  author = {Miller, David L. and Burt, M. Louise and Rexstad, Eric A. and Thomas, Len},
+  title = {Spatial models for distance sampling data: recent developments and future directions},
+  journal = {Methods in Ecology and Evolution},
+  volume = {4},
+  number = {11},
+  pages = {1001--1010},
+  year = {2013},
+  doi = {10.1111/2041-210X.12105}
+}
+
+@Article{moberg2005highly,
+  author = {Moberg, Anders and Sonechkin, Dmitry M. and Holmgren, Karin and Datsenko, Nina M. and Karl{\'e}n, Wibj{\"o}rn},
+  title = {Highly variable {Northern} {Hemisphere} temperatures reconstructed from low- and high-resolution proxy data},
+  journal = {Nature},
+  volume = {433},
+  number = {7026},
+  pages = {613--617},
+  year = {2005},
+  doi = {10.1038/nature03265}
+}
+
+@Misc{moberg2005noaa,
+  author = {Moberg, A. and Sonechkin, D.M. and Holmgren, K. and Datsenko, N.M. and Karl{\'e}n, W.},
+  title = {{NOAA/WDS} Paleoclimatology - Moberg et al. 2005 2,000-Year {Northern} {Hemisphere} Temperature Reconstruction},
+  year = {2005},
+  howpublished = {NOAA National Centers for Environmental Information (dataset)},
+  note = {Dataset},
+  doi = {10.25921/gbqt-n927}
+}
+
+@Article{moller1998log,
+  author = {M{\o}ller, Jesper and Syversveen, Anne Randi and Waagepetersen, Rasmus Plenge},
+  title = {Log {Gaussian} {Cox} Processes},
+  journal = {Scandinavian Journal of Statistics},
+  volume = {25},
+  number = {3},
+  pages = {451--482},
+  year = {1998},
+  doi = {10.1111/1467-9469.00115}
+}
+
+@Article{moraga2017spatialepiapp,
+  author = {Moraga, Paula},
+  title = {{SpatialEpiApp} : A Shiny web application for the analysis of spatial and spatio-temporal disease data},
+  journal = {Spatial and Spatio-temporal Epidemiology},
+  volume = {23},
+  pages = {47--57},
+  year = {2017},
+  doi = {10.1016/j.sste.2017.08.001}
+}
+
+@Book{moraga2019geospatial,
+  author = {Moraga, Paula},
+  title = {Geospatial Health Data: Modeling and Visualization with {R-INLA} and Shiny},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2019},
+  doi = {10.1201/9780429341823},
+  url = {https://www.paulamoraga.com/book-geospatial/}
+}
+
+@Book{moraga2023spatial,
+  author = {Moraga, Paula},
+  title = {Spatial Statistics for Data Science: Theory and Practice with {R}},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2023},
+  doi = {10.1201/9781032641522},
+  url = {https://www.paulamoraga.com/book-spatial/}
+}
+
+@Article{muff2015bayesian,
+  author = {Muff, Stefanie and Riebler, Andrea and Held, Leonhard and Rue, H{\aa}vard and Saner, Philippe},
+  title = {{Bayesian} Analysis of Measurement Error Models Using Integrated Nested {Laplace} Approximations},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {64},
+  number = {2},
+  pages = {231--252},
+  year = {2015},
+  doi = {10.1111/rssc.12069}
+}
+
+@Article{muff2020accounting,
+  author = {Muff, Stefanie and Signer, Johannes and Fieberg, John},
+  title = {Accounting for individual-specific variation in habitat-selection studies: Efficient estimation of mixed-effects models using {Bayesian} or frequentist computation},
+  journal = {Journal of Animal Ecology},
+  volume = {89},
+  number = {1},
+  pages = {80--92},
+  year = {2020},
+  doi = {10.1111/1365-2656.13087}
+}
+
+@Misc{muff2022conditional,
+  author = {Muff, Stefanie and Signer, Johannes and Fieberg, John},
+  title = {Conditional logistic regression model},
+  year = {2022},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/conditional_logit.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{mullahy1986specification,
+  author = {Mullahy, John},
+  title = {Specification and testing of some modified count data models},
+  journal = {Journal of Econometrics},
+  volume = {33},
+  number = {3},
+  pages = {341--365},
+  year = {1986},
+  doi = {10.1016/0304-4076(86)90002-3}
+}
+
+@Article{murtaugh1994primary,
+  author = {Murtaugh, Paul A. and Dickson, Rolland E. and Van Dam, Gooitzen M. and Malinchoc, Michael and Grambsch, Patricia M. and Langworthy, Alice L. and Gips, Chris H.},
+  title = {Primary Biliary Cirrhosis: Prediction of Short--Term Survival Based on Repeated Patient Visits},
+  journal = {Hepatology},
+  volume = {20},
+  number = {1},
+  pages = {126--134},
+  year = {1994},
+  doi = {10.1002/hep.1840200120}
+}
+
+@Article{myers1997tutorial,
+  author = {Myers, Raymond H. and Montgomery, Douglas C.},
+  title = {A Tutorial on Generalized Linear Models},
+  journal = {Journal of Quality Technology},
+  volume = {29},
+  number = {3},
+  pages = {274--291},
+  year = {1997},
+  doi = {10.1080/00224065.1997.11979769}
+}
+
+@Misc{naturalearth2026natural,
+  author = {{Natural Earth}},
+  title = {Natural Earth: Free vector and raster map data at 1:10m, 1:50m, and 1:110m scales},
+  year = {2026},
+  howpublished = {public-domain map data},
+  url = {https://www.naturalearthdata.com/},
+  urldate = {2026-12-04}
+}
+
+@Article{olsen2001two,
+  author = {Olsen, Maren K and Schafer, Joseph L},
+  title = {A Two-Part Random-Effects Model for Semicontinuous Longitudinal Data},
+  journal = {Journal of the American Statistical Association},
+  volume = {96},
+  number = {454},
+  pages = {730--745},
+  year = {2001},
+  doi = {10.1198/016214501753168389}
+}
+
+@Article{opitz2018inla,
+  author = {Opitz, Thomas and Huser, Rapha{\"e}l and Bakka, Haakon and Rue, H{\aa}vard},
+  title = {{INLA} goes extreme: {Bayesian} tail regression for the estimation of high spatio-temporal quantiles},
+  journal = {Extremes},
+  volume = {21},
+  number = {3},
+  pages = {441--462},
+  year = {2018},
+  doi = {10.1007/s10687-018-0324-x}
+}
+
+@Misc{padellini2018model,
+  author = {Padellini, Tullia and Rue, H{\aa}vard},
+  title = {Model-aware Quantile Regression for Discrete Data},
+  year = {2018},
+  howpublished = {arXiv preprint arXiv:1804.03714},
+  eprint = {1804.03714},
+  archiveprefix = {arXiv},
+  doi = {10.48550/arXiv.1804.03714}
+}
+
+@Article{palmiperales2021bayesian,
+  author = {Palm{\'i}-Perales, Francisco and G{\'o}mez-Rubio, Virgilio and Martinez-Beneito, Miguel A.},
+  title = {{Bayesian} Multivariate Spatial Models for Lattice Data with {INLA}},
+  journal = {Journal of Statistical Software},
+  volume = {98},
+  number = {2},
+  pages = {1--29},
+  year = {2021},
+  doi = {10.18637/jss.v098.i02}
+}
+
+@Manual{palmiperales2021inlamsm,
+  author = {Palm{\'i}-Perales, Francisco and G{\'o}mez-Rubio, Virgilio and Martinez-Beneito, Miguel A.},
+  title = {{INLAMSM}: Multivariate Spatial Models with {INLA}},
+  year = {2021},
+  note = {R package version 0.2-3},
+  url = {https://CRAN.R-project.org/package=INLAMSM},
+  urldate = {2026-12-04}
+}
+
+@Article{paul2010bayesian,
+  author = {Paul, M. and Riebler, A. and Bachmann, L. M. and Rue, H. and Held, L.},
+  title = {{Bayesian} bivariate meta-analysis of diagnostic test studies using integrated nested {Laplace} approximations},
+  journal = {Statistics in Medicine},
+  volume = {29},
+  number = {12},
+  pages = {1325--1339},
+  year = {2010},
+  doi = {10.1002/sim.3858}
+}
+
+@Article{pebesma2018simple,
+  author = {Pebesma, Edzer},
+  title = {Simple Features for {R}: Standardized Support for Spatial Vector Data},
+  journal = {The R Journal},
+  volume = {10},
+  number = {1},
+  pages = {439--446},
+  year = {2018},
+  doi = {10.32614/RJ-2018-009}
+}
+
+@Misc{peddinenikalva2026residual,
+  author = {Peddinenikalva, Niharika Reddy and Lindgren, Finn},
+  title = {Residual analysis of spatial point process models using {Bayesian} methods},
+  year = {2026},
+  howpublished = {inlabru article},
+  note = {Lindgren contributed sf updates},
+  url = {https://inlabru-org.github.io/inlabru/articles/2d_lgcp_residuals.html},
+  urldate = {2026-12-04}
+}
+
+@Article{pennino2019accounting,
+  author = {Pennino, Maria Grazia and Paradinas, Iosu and Illian, Janine B. and Mu{\~n}oz, Facundo and Bellido, Jos{\'e} Mar{\'i}a and L{\'o}pez-Qu{\'i}lez, Antonio and Conesa, David},
+  title = {Accounting for preferential sampling in species distribution models},
+  journal = {Ecology and Evolution},
+  volume = {9},
+  number = {1},
+  pages = {653--663},
+  year = {2019},
+  doi = {10.1002/ece3.4789}
+}
+
+@Misc{perepolkin2026zip,
+  author = {Perepolkin, Dmytro and Lindgren, Finn},
+  title = {{ZIP} and {ZAP} models},
+  year = {2026},
+  howpublished = {inlabru article},
+  url = {https://inlabru-org.github.io/inlabru/articles/zip_zap_models.html},
+  urldate = {2026-12-04}
+}
+
+@Article{presanis2013conflict,
+  author = {Presanis, Anne M. and Ohlssen, David and Spiegelhalter, David J. and De Angelis, Daniela},
+  title = {Conflict Diagnostics in Directed Acyclic Graphs, with Applications in {Bayesian} Evidence Synthesis},
+  journal = {Statistical Science},
+  volume = {28},
+  number = {3},
+  pages = {376--397},
+  year = {2013},
+  doi = {10.1214/13-STS426}
+}
+
+@Article{putter2007tutorial,
+  author = {Putter, H. and Fiocco, M. and Geskus, R. B.},
+  title = {Tutorial in biostatistics: competing risks and multi-state models},
+  journal = {Statistics in Medicine},
+  volume = {26},
+  number = {11},
+  pages = {2389--2430},
+  year = {2007},
+  doi = {10.1002/sim.2712}
+}
+
+@Article{randall1989analysis,
+  author = {Randall, J. H.},
+  title = {The Analysis of Sensory Data by Generalized Linear Model},
+  journal = {Biometrical Journal},
+  volume = {31},
+  number = {7},
+  pages = {781--793},
+  year = {1989},
+  doi = {10.1002/bimj.4710310703}
+}
+
+@Book{ravishanker2022dynamic,
+  author = {Ravishanker, Nalini and Raman, Balaji and Soyer, Refik},
+  title = {Dynamic Time Series Models using {R-INLA}: An Applied Perspective},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2022},
+  doi = {10.1201/9781003134039},
+  url = {https://ramanbala.github.io/dynamic-time-series-models-R-INLA/}
+}
+
+@Manual{rcoreteam2026r,
+  author = {{R Core Team}},
+  title = {R: A Language and Environment for Statistical Computing},
+  organization = {R Foundation for Statistical Computing},
+  address = {Vienna, Austria},
+  year = {2026},
+  note = {R version 4.6.2},
+  url = {https://www.R-project.org/},
+  urldate = {2026-12-04}
+}
+
+@Article{reich2006effects,
+  author = {Reich, Brian J. and Hodges, James S. and Zadnik, Vesna},
+  title = {Effects of Residual Smoothing on the Posterior of the Fixed Effects in Disease-Mapping Models},
+  journal = {Biometrics},
+  volume = {62},
+  number = {4},
+  pages = {1197--1206},
+  year = {2006},
+  doi = {10.1111/j.1541-0420.2006.00617.x}
+}
+
+@Article{reitsma2005bivariate,
+  author = {Reitsma, Johannes B. and Glas, Afina S. and Rutjes, Anne W.S. and Scholten, Rob J.P.M. and Bossuyt, Patrick M. and Zwinderman, Aeilko H.},
+  title = {Bivariate analysis of sensitivity and specificity produces informative summary measures in diagnostic reviews},
+  journal = {Journal of Clinical Epidemiology},
+  volume = {58},
+  number = {10},
+  pages = {982--990},
+  year = {2005},
+  doi = {10.1016/j.jclinepi.2005.02.022}
+}
+
+@Manual{ribeiro2025geor,
+  author = {Ribeiro Jr, Paulo Justiniano and Diggle, Peter},
+  title = {geoR: Analysis of Geostatistical Data},
+  year = {2025},
+  note = {R package version 1.9-6},
+  url = {https://CRAN.R-project.org/package=geoR},
+  urldate = {2026-12-04}
+}
+
+@Article{riebler2016intuitive,
+  author = {Riebler, Andrea and S{\o}rbye, Sigrunn H and Simpson, Daniel and Rue, H{\aa}vard},
+  title = {An intuitive {Bayesian} spatial model for disease mapping that accounts for scaling},
+  journal = {Statistical Methods in Medical Research},
+  volume = {25},
+  number = {4},
+  pages = {1145--1165},
+  year = {2016},
+  doi = {10.1177/0962280216660421}
+}
+
+@Article{righetto2020choice,
+  author = {Righetto, Ana Julia and Faes, Christel and Vandendijck, Yannick and Ribeiro, Paulo Justiniano},
+  title = {On the choice of the mesh for the analysis of geostatistical data using {R-INLA}},
+  journal = {Communications in Statistics - Theory and Methods},
+  volume = {49},
+  number = {1},
+  pages = {203--220},
+  year = {2020},
+  doi = {10.1080/03610926.2018.1536209}
+}
+
+@Book{rizopoulos2012joint,
+  author = {Rizopoulos, Dimitris},
+  title = {Joint Models for Longitudinal and Time-to-Event Data},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2012},
+  doi = {10.1201/b12208}
+}
+
+@Article{rizopoulos2016r,
+  author = {Rizopoulos, Dimitris},
+  title = {The {R} Package {JMbayes} for Fitting Joint Models for Longitudinal and Time-to-Event Data Using {MCMC}},
+  journal = {Journal of Statistical Software},
+  volume = {72},
+  number = {7},
+  pages = {1--46},
+  year = {2016},
+  doi = {10.18637/jss.v072.i07}
+}
+
+@Manual{rizopoulos2026jmbayes2,
+  author = {Rizopoulos, Dimitris and Miranda-Afonso, Pedro and Papageorgiou, Grigorios},
+  title = {{JMbayes2}: Extended Joint Models for Longitudinal and Time-to-Event Data},
+  year = {2026},
+  note = {R package version 0.6-6},
+  url = {https://CRAN.R-project.org/package=JMbayes2},
+  urldate = {2026-12-04}
+}
+
+@Article{rondeau2012frailtypack,
+  author = {Rondeau, Virginie and Mazroui, Yassin and Gonzalez, Juan R.},
+  title = {{frailtypack}: An {R} Package for the Analysis of Correlated Survival Data with Frailty Models Using Penalized Likelihood Estimation or Parametrical Estimation},
+  journal = {Journal of Statistical Software},
+  volume = {47},
+  number = {4},
+  pages = {1--28},
+  year = {2012},
+  doi = {10.18637/jss.v047.i04}
+}
+
+@Article{roos2011sensitivity,
+  author = {Roos, Ma{\l}gorzata and Held, Leonhard},
+  title = {Sensitivity analysis in {Bayesian} generalized linear mixed models for binary data},
+  journal = {Bayesian Analysis},
+  volume = {6},
+  number = {2},
+  pages = {259--278},
+  year = {2011},
+  doi = {10.1214/11-BA609}
+}
+
+@Article{roos2015sensitivity,
+  author = {Roos, Ma{\l}gorzata and Martins, Thiago G. and Held, Leonhard and Rue, H{\aa}vard},
+  title = {Sensitivity Analysis for {Bayesian} Hierarchical Models},
+  journal = {Bayesian Analysis},
+  volume = {10},
+  number = {2},
+  pages = {321--349},
+  year = {2015},
+  doi = {10.1214/14-BA909}
+}
+
+@Article{royle2004nmixture,
+  author = {Royle, J. Andrew},
+  title = {{N-Mixture} Models for Estimating Population Size from Spatially Replicated Counts},
+  journal = {Biometrics},
+  volume = {60},
+  number = {1},
+  pages = {108--115},
+  year = {2004},
+  doi = {10.1111/j.0006-341X.2004.00142.x}
+}
+
+@Article{rue2001fast,
+  author = {Rue, H{\aa}vard},
+  title = {Fast Sampling of {Gaussian} {Markov} Random Fields},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {63},
+  number = {2},
+  pages = {325--338},
+  year = {2001},
+  doi = {10.1111/1467-9868.00288}
+}
+
+@Book{rue2005gaussian,
+  author = {Rue, Havard and Held, Leonhard},
+  title = {{Gaussian} {Markov} Random Fields},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2005},
+  doi = {10.1201/9780203492024}
+}
+
+@Article{rue2009approximate,
+  author = {Rue, H{\aa}vard and Martino, Sara and Chopin, Nicolas},
+  title = {Approximate {Bayesian} Inference for Latent {Gaussian} models by using Integrated Nested {Laplace} Approximations},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {71},
+  number = {2},
+  pages = {319--392},
+  year = {2009},
+  doi = {10.1111/j.1467-9868.2008.00700.x}
+}
+
+@Article{rue2017bayesian,
+  author = {Rue, H{\aa}vard and Riebler, Andrea and S{\o}rbye, Sigrunn H. and Illian, Janine B. and Simpson, Daniel P. and Lindgren, Finn K.},
+  title = {{Bayesian} Computing with {INLA}: A Review},
+  journal = {Annual Review of Statistics and Its Application},
+  volume = {4},
+  number = {1},
+  pages = {395--421},
+  year = {2017},
+  doi = {10.1146/annurev-statistics-060116-054045}
+}
+
+@Misc{rue2022conditional,
+  author = {Rue, H{\aa}vard},
+  title = {Conditional sampling from a fitted model},
+  year = {2022},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/conditional-sampling.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{rue2023inla,
+  author = {Rue, H{\aa}vard},
+  title = {The inla.posterior.sample.eval-function},
+  year = {2023},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/sample-eval.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{rue2023user,
+  author = {Rue, H{\aa}vard},
+  title = {User defined integration points},
+  year = {2023},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/int-design.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{rue2024defining,
+  author = {Rue, H{\aa}vard},
+  title = {Defining a latent model in {R} or {C}},
+  year = {2024},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/rgeneric.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{rue2025local,
+  author = {Rue, H{\aa}vard},
+  title = {The {A-local} feature},
+  year = {2025},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/A-local.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Misc{rue2025note,
+  author = {Rue, H{\aa}vard and S{\o}rbye, Sigrunn Holbek},
+  title = {A note about values},
+  year = {2025},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/a-note-about-values.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Manual{rue2026inla,
+  author = {Rue, H{\aa}vard and Lindgren, Finn and Abdul Fattah, Esmail and Teixeira Krainski, Elias and Martino, Sara},
+  title = {{INLA}: Full {Bayesian} Analysis of Latent {Gaussian} Models using Integrated Nested {Laplace} Approximations},
+  year = {2026},
+  note = {R package version 26.11.20},
+  url = {https://www.r-inla.org},
+  urldate = {2026-12-04}
+}
+
+@Article{ruizcardenas2012direct,
+  author = {Ruiz-C{\'a}rdenas, Ramiro and Krainski, Elias T. and Rue, H{\aa}vard},
+  title = {Direct fitting of dynamic models using integrated nested {Laplace} approximations --- {INLA}},
+  journal = {Computational Statistics \& Data Analysis},
+  volume = {56},
+  number = {6},
+  pages = {1808--1828},
+  year = {2012},
+  doi = {10.1016/j.csda.2011.10.024}
+}
+
+@Book{ruppert2003semiparametric,
+  author = {Ruppert, David and Wand, M. P. and Carroll, R. J.},
+  title = {Semiparametric Regression},
+  publisher = {Cambridge University Press},
+  year = {2003},
+  doi = {10.1017/CBO9780511755453}
+}
+
+@Article{rustand2024fast,
+  author = {Rustand, Denis and van Niekerk, Janet and Krainski, Elias Teixeira and Rue, H{\aa}vard and Proust-Lima, C{\'e}cile},
+  options = {useprefix=true},
+  title = {Fast and flexible inference for joint models of multivariate longitudinal and survival data using integrated nested {Laplace} approximations},
+  journal = {Biostatistics},
+  volume = {25},
+  number = {2},
+  pages = {429--448},
+  year = {2024},
+  doi = {10.1093/biostatistics/kxad019}
+}
+
+@Misc{rustand2024joint,
+  author = {Rustand, Denis and van Niekerk, Janet and Krainski, Elias Teixeira and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Joint Modeling of Multivariate Longitudinal and Survival Outcomes with the {R} package {INLAjoint}},
+  year = {2024},
+  howpublished = {arXiv preprint arXiv:2402.08335},
+  eprint = {2402.08335},
+  archiveprefix = {arXiv},
+  doi = {10.48550/arXiv.2402.08335}
+}
+
+@Book{rustand2026bayesian,
+  author = {Rustand, Denis and van Niekerk, Janet and Krainski, Elias and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {{Bayesian} Survival, Longitudinal, and Joint Models with {INLA}},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2026},
+  doi = {10.1201/9781003646822},
+  url = {https://www.rustand.fr/INLA_book/}
+}
+
+@Manual{rustand2026inlajoint,
+  author = {Rustand, Denis and Teixeira Krainski, Elias and Rue, H{\aa}vard and van Niekerk, Janet},
+  title = {{INLAjoint}: Multivariate Joint Modeling for Longitudinal and Time-to-Event Outcomes with {INLA}},
+  year = {2026},
+  note = {R package version 26.6.2},
+  url = {https://CRAN.R-project.org/package=INLAjoint},
+  urldate = {2026-12-04}
+}
+
+@Book{schafer1997analysis,
+  author = {Schafer, J.L.},
+  title = {Analysis of Incomplete Multivariate Data},
+  publisher = {Chapman \& Hall/CRC},
+  year = {1997},
+  doi = {10.1201/9781439821862}
+}
+
+@Article{scheidler1997radiological,
+  author = {Scheidler, Juergen},
+  title = {Radiological Evaluation of Lymph Node Metastases in Patients With {Cervical} Cancer: A Meta-analysis},
+  journal = {JAMA},
+  volume = {278},
+  number = {13},
+  pages = {1096--1101},
+  year = {1997},
+  doi = {10.1001/jama.1997.03550130070040}
+}
+
+@Article{schmidt2003bayesian,
+  author = {Schmidt, Alexandra M. and Gelfand, Alan E.},
+  title = {A {Bayesian} coregionalization approach for multivariate pollutant data},
+  journal = {Journal of Geophysical Research: Atmospheres},
+  volume = {108},
+  number = {D24},
+  year = {2003},
+  doi = {10.1029/2002JD002905}
+}
+
+@Article{schonbeck2011increase,
+  author = {Sch{\"o}nbeck, Yvonne and Talma, Henk and van Dommelen, Paula and Bakker, Boudewijn and Buitendijk, Simone E. and HiraSing, Remy A. and van Buuren, Stef},
+  title = {Increase in Prevalence of Overweight in {Dutch} Children and Adolescents: A Comparison of Nationwide Growth Studies in 1980, 1997 and 2009},
+  journal = {PLoS ONE},
+  volume = {6},
+  number = {11},
+  pages = {e27608},
+  year = {2011},
+  doi = {10.1371/journal.pone.0027608}
+}
+
+@Article{schrodle2011spatio,
+  author = {Schr{\"o}dle, Birgit and Held, Leonhard},
+  title = {Spatio-temporal disease mapping using {INLA}},
+  journal = {Environmetrics},
+  volume = {22},
+  number = {6},
+  pages = {725--734},
+  year = {2011},
+  doi = {10.1002/env.1065}
+}
+
+@Manual{scotthayward2026mrsea,
+  author = {Scott-Hayward, Lindesay and Walker, Cameron and Mackenzie, Monique},
+  title = {{MRSea}: Spatially Adaptive Regression Splines using {SALSA}},
+  year = {2026},
+  note = {R package version 1.6.00.04},
+  url = {https://github.com/lindesaysh/MRSea},
+  urldate = {2026-12-04}
+}
+
+@Misc{seaton2024defining,
+  author = {Seaton, Andy},
+  title = {Defining model components},
+  year = {2024},
+  howpublished = {inlabru vignette},
+  url = {https://inlabru-org.github.io/inlabru/articles/component.html},
+  urldate = {2026-12-04}
+}
+
+@Article{seaton2024spatio,
+  author = {Seaton, Fiona M. and Jarvis, Susan G. and Henrys, Peter A.},
+  title = {Spatio-temporal data integration for species distribution modelling in {R-INLA}},
+  journal = {Methods in Ecology and Evolution},
+  volume = {15},
+  number = {7},
+  pages = {1221--1232},
+  year = {2024},
+  doi = {10.1111/2041-210X.14356}
+}
+
+@Misc{serafini2024multinomial,
+  author = {Serafini, Francesco},
+  title = {Multinomial logit models with {INLA}},
+  year = {2024},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/multinomial.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{shmueli2005useful,
+  author = {Shmueli, Galit and Minka, Thomas P. and Kadane, Joseph B. and Borle, Sharad and Boatwright, Peter},
+  title = {A Useful Distribution for Fitting Discrete Data: Revival of the Conway--Maxwell--Poisson Distribution},
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {54},
+  number = {1},
+  pages = {127--142},
+  year = {2005},
+  doi = {10.1111/j.1467-9876.2005.00474.x}
+}
+
+@Book{shumway2017time,
+  author = {Shumway, Robert H. and Stoffer, David S.},
+  title = {Time Series Analysis and Its Applications: With {R} Examples},
+  edition = {4th},
+  publisher = {Springer International Publishing},
+  year = {2017},
+  doi = {10.1007/978-3-319-52452-8}
+}
+
+@Article{simpson2016going,
+  author = {Simpson, D. and Illian, J. B. and Lindgren, F. and S{\o}rbye, S. H. and Rue, H.},
+  title = {Going off grid: computationally efficient inference for log-Gaussian {Cox} processes},
+  journal = {Biometrika},
+  volume = {103},
+  number = {1},
+  pages = {49--70},
+  year = {2016},
+  doi = {10.1093/biomet/asv064}
+}
+
+@Article{simpson2017penalising,
+  author = {Simpson, Daniel and Rue, H{\aa}vard and Riebler, Andrea and Martins, Thiago G. and S{\o}rbye, Sigrunn H.},
+  title = {Penalising Model Component Complexity: A Principled, Practical Approach to Constructing Priors},
+  journal = {Statistical Science},
+  volume = {32},
+  number = {1},
+  pages = {1--28},
+  year = {2017},
+  doi = {10.1214/16-STS576}
+}
+
+@Book{singer2003applied,
+  author = {Singer, Judith D. and Willett, John B.},
+  title = {Applied Longitudinal Data Analysis: Modeling Change and Event Occurrence},
+  publisher = {Oxford University PressNew York},
+  year = {2003},
+  doi = {10.1093/acprof:oso/9780195152968.001.0001}
+}
+
+@Article{sorbye2014scaling,
+  author = {S{\o}rbye, Sigrunn Holbek and Rue, H{\aa}vard},
+  title = {Scaling intrinsic {Gaussian} {Markov} random field priors in spatial modelling},
+  journal = {Spatial Statistics},
+  volume = {8},
+  pages = {39--51},
+  year = {2014},
+  doi = {10.1016/j.spasta.2013.06.004}
+}
+
+@Article{sorbye2017penalised,
+  author = {S{\o}rbye, Sigrunn Holbek and Rue, H{\aa}vard},
+  title = {Penalised Complexity Priors for Stationary Autoregressive Processes},
+  journal = {Journal of Time Series Analysis},
+  volume = {38},
+  number = {6},
+  pages = {923--935},
+  year = {2017},
+  doi = {10.1111/jtsa.12242}
+}
+
+@Article{sorbye2018fractional,
+  author = {S{\o}rbye, Sigrunn Holbek and Rue, H{\aa}vard},
+  title = {Fractional {Gaussian} noise: Prior specification and model comparison},
+  journal = {Environmetrics},
+  volume = {29},
+  number = {5--6},
+  pages = {e2457},
+  year = {2018},
+  doi = {10.1002/env.2457}
+}
+
+@Article{sorbye2019approximate,
+  author = {S{\o}rbye, Sigrunn H. and Myrvoll-Nilsen, Eirik and Rue, H{\aa}vard},
+  title = {An approximate fractional {Gaussian} noise model with $\mathcal{O}(n)$ computational cost},
+  journal = {Statistics and Computing},
+  volume = {29},
+  number = {4},
+  pages = {821--833},
+  year = {2019},
+  doi = {10.1007/s11222-018-9843-1}
+}
+
+@Misc{sorbye2023scaling,
+  author = {S{\o}rbye, Sigrunn Holbek},
+  title = {Scaling {IGMRF}-models in {R-INLA}},
+  year = {2023},
+  howpublished = {R-INLA vignette},
+  url = {https://github.com/hrue/r-inla/blob/devel/rinla/vignettes/scale-model.Rmd},
+  urldate = {2026-12-04}
+}
+
+@Article{spiegelhalter2002bayesian,
+  author = {Spiegelhalter, David J. and Best, Nicola G. and Carlin, Bradley P. and Van Der Linde, Angelika},
+  title = {{Bayesian} Measures of Model Complexity and Fit},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {64},
+  number = {4},
+  pages = {583--639},
+  year = {2002},
+  doi = {10.1111/1467-9868.00353}
+}
+
+@Article{symons1983clustering,
+  author = {Symons, M. J. and Grimson, R. C. and Yuan, Y. C.},
+  title = {Clustering of Rare Events},
+  journal = {Biometrics},
+  volume = {39},
+  number = {1},
+  pages = {193--205},
+  year = {1983},
+  doi = {10.2307/2530819}
+}
+
+@Article{thall1990some,
+  author = {Thall, Peter F. and Vail, Stephen C.},
+  title = {Some Covariance Models for Longitudinal Count Data with Overdispersion},
+  journal = {Biometrics},
+  volume = {46},
+  number = {3},
+  pages = {657--671},
+  year = {1990},
+  doi = {10.2307/2532086}
+}
+
+@Book{therneau2000modeling,
+  author = {Therneau, Terry M. and Grambsch, Patricia M.},
+  title = {Modeling Survival Data: Extending the {Cox} Model},
+  publisher = {Springer New York},
+  year = {2000},
+  doi = {10.1007/978-1-4757-3294-8}
+}
+
+@Manual{therneau2026survival,
+  author = {Therneau, Terry M.},
+  title = {survival: Survival Analysis},
+  year = {2026},
+  note = {R package version 3.8-13},
+  url = {https://CRAN.R-project.org/package=survival},
+  urldate = {2026-12-04}
+}
+
+@Article{thomson1999predicting,
+  author = {Thomson, M C and Connor, S J and D'Alessandro, U and Rowlingson, B and Diggle, P and Cresswell, M and Greenwood, B},
+  title = {Predicting malaria infection in {Gambian} children from satellite data and bed net use surveys: the importance of spatial correlation in the interpretation of results},
+  journal = {The American Journal of Tropical Medicine and Hygiene},
+  volume = {61},
+  number = {1},
+  pages = {2--8},
+  year = {1999},
+  doi = {10.4269/ajtmh.1999.61.2}
+}
+
+@Article{tierney1986accurate,
+  author = {Tierney, Luke and Kadane, Joseph B.},
+  title = {Accurate Approximations for Posterior Moments and Marginal Densities},
+  journal = {Journal of the American Statistical Association},
+  volume = {81},
+  number = {393},
+  pages = {82--86},
+  year = {1986},
+  doi = {10.1080/01621459.1986.10478240}
+}
+
+@Article{ugarte2014fitting,
+  author = {Ugarte, Mar{\'i}a Dolores and Adin, Aritz and Goicoa, Tomas and Militino, Ana Fernandez},
+  title = {On fitting spatio-temporal disease mapping models using approximate {Bayesian} inference},
+  journal = {Statistical Methods in Medical Research},
+  volume = {23},
+  number = {6},
+  pages = {507--530},
+  year = {2014},
+  doi = {10.1177/0962280214527528}
+}
+
+@Article{urdangarin2022space,
+  author = {Urdangarin, Arantxa and Goicoa, Tom{\'a}s and Dolores Ugarte, Mar{\'i}a},
+  title = {Space-time interactions in {Bayesian} disease mapping with recent tools: Making things easier for practitioners},
+  journal = {Statistical Methods in Medical Research},
+  volume = {31},
+  number = {6},
+  pages = {1085--1103},
+  year = {2022},
+  doi = {10.1177/09622802221079351}
+}
+
+@Misc{usepa2026download,
+  author = {{US EPA}},
+  title = {Download Files: {AirData}},
+  year = {2026},
+  howpublished = {Pre-generated data files of the U.S. Environmental Protection Agency's Air Quality System},
+  url = {https://aqs.epa.gov/aqsweb/airdata/download_files.html},
+  urldate = {2026-12-04}
+}
+
+@Article{vanbuuren2011mice,
+  author = {van Buuren, Stef and Groothuis-Oudshoorn, Karin},
+  options = {useprefix=true},
+  title = {{mice}: Multivariate Imputation by Chained Equations in {R}},
+  journal = {Journal of Statistical Software},
+  volume = {45},
+  number = {3},
+  pages = {1--67},
+  year = {2011},
+  doi = {10.18637/jss.v045.i03}
+}
+
+@Article{vanniekerk2021competing,
+  author = {van Niekerk, Janet and Bakka, Haakon and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Competing risks joint models using {R-INLA}},
+  journal = {Statistical Modelling},
+  volume = {21},
+  number = {1--2},
+  pages = {56--71},
+  year = {2021},
+  doi = {10.1177/1471082X20913654}
+}
+
+@Article{vanniekerk2021new,
+  author = {van Niekerk, Janet and Bakka, Haakon and Rue, H{\aa}vard and Schenk, Olaf},
+  options = {useprefix=true},
+  title = {New Frontiers in {Bayesian} Modeling Using the {INLA} Package in {R}},
+  journal = {Journal of Statistical Software},
+  volume = {100},
+  number = {2},
+  pages = {1--28},
+  year = {2021},
+  doi = {10.18637/jss.v100.i02}
+}
+
+@Article{vanniekerk2023new,
+  author = {van Niekerk, Janet and Krainski, Elias and Rustand, Denis and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {A new avenue for {Bayesian} inference with {INLA}},
+  journal = {Computational Statistics \& Data Analysis},
+  volume = {181},
+  pages = {107692},
+  year = {2023},
+  doi = {10.1016/j.csda.2023.107692}
+}
+
+@Article{vanniekerk2024low,
+  author = {van Niekerk, Janet and Rue, H{\aa}vard},
+  options = {useprefix=true},
+  title = {Low-rank Variational {Bayes} correction to the {Laplace} method},
+  journal = {Journal of Machine Learning Research},
+  volume = {25},
+  number = {62},
+  pages = {1--25},
+  year = {2024},
+  url = {https://jmlr.org/papers/v25/21-1405.html}
+}
+
+@Article{wakefield2007disease,
+  author = {Wakefield, J.},
+  title = {Disease mapping and spatial regression with count data},
+  journal = {Biostatistics},
+  volume = {8},
+  number = {2},
+  pages = {158--183},
+  year = {2007},
+  doi = {10.1093/biostatistics/kxl008}
+}
+
+@Article{waller1997hierarchical,
+  author = {Waller, Lance A. and Carlin, Bradley P. and Xia, Hong and Gelfand, Alan E.},
+  title = {Hierarchical Spatio-Temporal Mapping of Disease Rates},
+  journal = {Journal of the American Statistical Association},
+  volume = {92},
+  number = {438},
+  pages = {607--617},
+  year = {1997},
+  doi = {10.1080/01621459.1997.10474012}
+}
+
+@Book{wang2018bayesian,
+  author = {Wang, Xiaofeng and Yue, Yuryan and Faraway, Julian J.},
+  title = {{Bayesian} Regression Modeling with Inla},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2018},
+  doi = {10.1201/9781351165761},
+  url = {https://julianfaraway.github.io/brinla/}
+}
+
+@Article{watanabe2010asymptotic,
+  author = {Watanabe, Sumio},
+  title = {Asymptotic Equivalence of {Bayes} Cross Validation and Widely Applicable Information Criterion in Singular Learning Theory},
+  journal = {Journal of Machine Learning Research},
+  volume = {11},
+  number = {116},
+  pages = {3571--3594},
+  year = {2010},
+  url = {https://jmlr.org/papers/v11/watanabe10a.html}
+}
+
+@Book{west1997bayesian,
+  author = {West, Mike and Harrison, Jeff},
+  title = {{Bayesian} Forecasting and Dynamic Models},
+  edition = {2nd},
+  publisher = {Springer-Verlag},
+  year = {1997},
+  doi = {10.1007/b98971}
+}
+
+@Book{wickham2016ggplot2,
+  author = {Wickham, Hadley},
+  title = {{ggplot2}},
+  edition = {2nd},
+  publisher = {Springer International Publishing},
+  year = {2016},
+  doi = {10.1007/978-3-319-24277-4}
+}
+
+@Article{winkelmann1995duration,
+  author = {Winkelmann, Rainer},
+  title = {Duration Dependence and Dispersion in Count-Data Models},
+  journal = {Journal of Business \& Economic Statistics},
+  volume = {13},
+  number = {4},
+  pages = {467--474},
+  year = {1995},
+  doi = {10.1080/07350015.1995.10524620}
+}
+
+@Book{wood2017generalized,
+  author = {Wood, Simon N.},
+  title = {Generalized Additive Models: An Introduction with {R}},
+  edition = {2nd},
+  publisher = {Chapman \& Hall/CRC},
+  year = {2017},
+  doi = {10.1201/9781315370279}
+}
+
+@Article{yuan2017point,
+  author = {Yuan, Yuan and Bachl, Fabian E. and Lindgren, Finn and Borchers, David L. and Illian, Janine B. and Buckland, Stephen T. and Rue, H{\aa}vard and Gerrodette, Tim},
+  title = {Point process models for spatio-temporal distance sampling data from a large-scale survey of blue whales},
+  journal = {The Annals of Applied Statistics},
+  volume = {11},
+  number = {4},
+  pages = {2270--2297},
+  year = {2017},
+  doi = {10.1214/17-AOAS1078}
+}
+
+@Article{yue2014bayesian,
+  author = {Yue, Yu Ryan and Simpson, Daniel and Lindgren, Finn and Rue, H{\aa}vard},
+  title = {{Bayesian} Adaptive Smoothing Splines Using Stochastic Differential Equations},
+  journal = {Bayesian Analysis},
+  volume = {9},
+  number = {2},
+  pages = {397--424},
+  year = {2014},
+  doi = {10.1214/13-BA866}
+}
+
+@Article{zeileis2008regression,
+  author = {Zeileis, Achim and Kleiber, Christian and Jackman, Simon},
+  title = {Regression Models for Count Data in {R}},
+  journal = {Journal of Statistical Software},
+  volume = {27},
+  number = {8},
+  pages = {1--25},
+  year = {2008},
+  doi = {10.18637/jss.v027.i08}
+}
+
+% Added from the BYM2 pilot (verified by the vignette agent).
 
 @article{natario2003nonparametric,
   author  = {Nat{\'a}rio, Isabel and Knorr-Held, Leonhard},
@@ -55,75 +3102,6 @@
   number  = {6},
   pages   = {670--688},
   doi     = {10.1002/bimj.200390041}
-}
-
-% Models and priors
-
-@article{besag1974spatial,
-  author  = {Besag, Julian},
-  title   = {Spatial Interaction and the Statistical Analysis of Lattice Systems},
-  journal = {Journal of the Royal Statistical Society: Series B (Methodological)},
-  year    = {1974},
-  volume  = {36},
-  number  = {2},
-  pages   = {192--225},
-  doi     = {10.1111/j.2517-6161.1974.tb00999.x}
-}
-
-@article{besag1991bayesian,
-  author  = {Besag, Julian and York, Jeremy and Molli{\'e}, Annie},
-  title   = {Bayesian Image Restoration, with Two Applications in Spatial Statistics},
-  journal = {Annals of the Institute of Statistical Mathematics},
-  year    = {1991},
-  volume  = {43},
-  number  = {1},
-  pages   = {1--20},
-  doi     = {10.1007/BF00116466}
-}
-
-@article{sorbye2014scaling,
-  author  = {S{\o}rbye, Sigrunn Holbek and Rue, H{\aa}vard},
-  title   = {Scaling Intrinsic {Gaussian} {Markov} Random Field Priors in Spatial Modelling},
-  journal = {Spatial Statistics},
-  year    = {2014},
-  volume  = {8},
-  pages   = {39--51},
-  doi     = {10.1016/j.spasta.2013.06.004}
-}
-
-@article{riebler2016intuitive,
-  author  = {Riebler, Andrea and S{\o}rbye, Sigrunn H. and Simpson, Daniel and Rue, H{\aa}vard},
-  title   = {An Intuitive {Bayesian} Spatial Model for Disease Mapping that Accounts for Scaling},
-  journal = {Statistical Methods in Medical Research},
-  year    = {2016},
-  volume  = {25},
-  number  = {4},
-  pages   = {1145--1165},
-  doi     = {10.1177/0962280216660421}
-}
-
-@article{simpson2017penalising,
-  author  = {Simpson, Daniel and Rue, H{\aa}vard and Riebler, Andrea and Martins, Thiago G. and S{\o}rbye, Sigrunn H.},
-  title   = {Penalising Model Component Complexity: A Principled, Practical Approach to Constructing Priors},
-  journal = {Statistical Science},
-  year    = {2017},
-  volume  = {32},
-  number  = {1},
-  pages   = {1--28},
-  doi     = {10.1214/16-STS576}
-}
-
-% Inference and model assessment
-
-@article{rue2009approximate,
-  author  = {Rue, H{\aa}vard and Martino, Sara and Chopin, Nicolas},
-  title   = {Approximate {Bayesian} Inference for Latent {Gaussian} Models by Using Integrated Nested {Laplace} Approximations},
-  journal = {Journal of the Royal Statistical Society: Series B (Statistical Methodology)},
-  year    = {2009},
-  volume  = {71},
-  number  = {2},
-  pages   = {319--392},
-  doi     = {10.1111/j.1467-9868.2008.00700.x}
 }
 
 @article{richardson2004interpreting,
@@ -137,112 +3115,13 @@
   doi     = {10.1289/ehp.6740}
 }
 
-@article{spiegelhalter2002bayesian,
-  author  = {Spiegelhalter, David J. and Best, Nicola G. and Carlin, Bradley P. and van der Linde, Angelika},
-  title   = {Bayesian Measures of Model Complexity and Fit},
-  journal = {Journal of the Royal Statistical Society: Series B (Statistical Methodology)},
-  year    = {2002},
-  volume  = {64},
-  number  = {4},
-  pages   = {583--639},
-  doi     = {10.1111/1467-9868.00353}
-}
-
-@article{watanabe2010asymptotic,
-  author  = {Watanabe, Sumio},
-  title   = {Asymptotic Equivalence of {Bayes} Cross Validation and Widely Applicable Information Criterion in Singular Learning Theory},
-  journal = {Journal of Machine Learning Research},
-  year    = {2010},
-  volume  = {11},
-  number  = {116},
-  pages   = {3571--3594},
-  url     = {https://www.jmlr.org/papers/v11/watanabe10a.html}
-}
-
-@article{vanniekerk2023new,
-  author  = {van Niekerk, Janet and Krainski, Elias and Rustand, Denis and Rue, H{\aa}vard},
-  options = {useprefix=true},
-  title   = {A New Avenue for {Bayesian} Inference with {INLA}},
-  journal = {Computational Statistics \& Data Analysis},
-  year    = {2023},
-  volume  = {181},
-  pages   = {107692},
-  doi     = {10.1016/j.csda.2023.107692}
-}
-
-@article{vanniekerk2024lowrank,
-  author  = {van Niekerk, Janet and Rue, H{\aa}vard},
-  options = {useprefix=true},
-  title   = {Low-Rank Variational {Bayes} Correction to the {Laplace} Method},
-  journal = {Journal of Machine Learning Research},
-  year    = {2024},
-  volume  = {25},
-  number  = {62},
-  pages   = {1--25},
-  url     = {https://jmlr.org/papers/v25/21-1405.html}
-}
-
-% Software
-
-@article{martins2013bayesian,
-  author  = {Martins, Thiago G. and Simpson, Daniel and Lindgren, Finn and Rue, H{\aa}vard},
-  title   = {Bayesian Computing with {INLA}: New Features},
-  journal = {Computational Statistics \& Data Analysis},
-  year    = {2013},
-  volume  = {67},
-  pages   = {68--83},
-  doi     = {10.1016/j.csda.2013.04.014}
-}
-
-@article{lindgren2015bayesian,
-  author  = {Lindgren, Finn and Rue, H{\aa}vard},
-  title   = {Bayesian Spatial Modelling with {R-INLA}},
-  journal = {Journal of Statistical Software},
-  year    = {2015},
-  volume  = {63},
-  number  = {19},
-  pages   = {1--25},
-  doi     = {10.18637/jss.v063.i19}
-}
-
-@article{rue2017bayesian,
-  author  = {Rue, H{\aa}vard and Riebler, Andrea and S{\o}rbye, Sigrunn H. and Illian, Janine B. and Simpson, Daniel P. and Lindgren, Finn K.},
-  title   = {Bayesian Computing with {INLA}: A Review},
-  journal = {Annual Review of Statistics and Its Application},
-  year    = {2017},
-  volume  = {4},
-  pages   = {395--421},
-  doi     = {10.1146/annurev-statistics-060116-054045}
-}
-
-@book{wickham2016ggplot2,
-  author    = {Wickham, Hadley},
-  title     = {{ggplot2}: Elegant Graphics for Data Analysis},
-  publisher = {Springer},
-  address   = {Cham},
-  edition   = {2},
-  series    = {Use {R}!},
-  year      = {2016},
-  doi       = {10.1007/978-3-319-24277-4}
-}
-
-@article{pebesma2018simple,
-  author  = {Pebesma, Edzer},
-  title   = {Simple Features for {R}: Standardized Support for Spatial Vector Data},
-  journal = {The R Journal},
-  year    = {2018},
-  volume  = {10},
+@article{knorrheld2000bayesiandetection,
+  author  = {Knorr-Held, Leonhard and Ra{\ss}er, G{\"u}nter},
+  title   = {Bayesian Detection of Clusters and Discontinuities in Disease Maps},
+  journal = {Biometrics},
+  year    = {2000},
+  volume  = {56},
   number  = {1},
-  pages   = {439--446},
-  doi     = {10.32614/RJ-2018-009}
-}
-
-@article{christ2023plots,
-  author  = {Christ, Simon and Schwabeneder, Daniel and Rackauckas, Christopher and Borregaard, Michael Krabbe and Breloff, Thomas},
-  title   = {{Plots.jl} -- A User Extendable Plotting {API} for the {Julia} Programming Language},
-  journal = {Journal of Open Research Software},
-  year    = {2023},
-  volume  = {11},
-  pages   = {5},
-  doi     = {10.5334/jors.431}
+  pages   = {13--21},
+  doi     = {10.1111/j.0006-341X.2000.00013.x}
 }

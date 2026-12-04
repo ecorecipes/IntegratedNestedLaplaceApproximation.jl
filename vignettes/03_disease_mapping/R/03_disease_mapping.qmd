@@ -56,10 +56,10 @@ meaning, so they take penalised complexity (PC) priors
 This vignette follows the steps of Moraga's tutorial on areal data
 [@moraga2019geospatial, chs 5 and 6]: standardised ratios, a BYM2 model
 with PC priors, maps of the relative risks, and exceedance probabilities.
-@gomezrubio2020bayesian [sec. 7.2] fits the BYM model and other models
+@gomezrubio2020bayesianinference [sec. 7.2] fits the BYM model and other models
 for areal data in the same way. The data are the deaths from oral cavity
 cancer in Germany of
-@knorrheld2000bayesian, also analysed by @rue2005gaussian. The model is
+@knorrheld2000bayesiandetection, also analysed by @rue2005gaussian. The model is
 fitted with integrated nested Laplace approximations [INLA,
 @rue2009approximate] in R-INLA [@martins2013bayesian;
 @lindgren2015bayesian; @rue2017bayesian; @vanniekerk2023new], with maps
@@ -91,7 +91,7 @@ The data have one row for each of the 544 districts of Germany: the
 number of deaths from oral cavity cancer in 1986–1990, `Y`, the expected
 number `E`, computed from the district's population so that the expected
 counts add up to the observed total, and `x`, an index of smoking
-consumption (from 3 to 97) [@knorrheld2000bayesian; @rue2005gaussian].
+consumption (from 3 to 97) [@knorrheld2000bayesiandetection; @rue2005gaussian].
 Smoking is rarely measured directly in such studies, and a proxy takes
 its place; @natario2003nonparametric, for example, used lung cancer
 mortality.
@@ -459,7 +459,7 @@ Three fixes explain them:
   than a ten-thousandth of a posterior standard deviation.
 * The coefficient of the smoking index differs more, by about a hundredth
   of a posterior standard deviation. R-INLA's variational Bayes
-  correction of the means [@vanniekerk2024lowrank] adds `FLT_EPSILON`
+  correction of the means [@vanniekerk2024low] adds `FLT_EPSILON`
   (about $1.2 \times 10^{-7}$) to its matrix in the units of the nodes'
   variances, and the variance of a coefficient of a covariate on a scale
   of 0 to 100 is small, so the official build damps the correction of
