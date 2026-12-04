@@ -1,0 +1,396 @@
+---
+title: "A binomial GLMM with overdispersion in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Binomial proportions often vary more than the binomial distribution
+allows: the units on which they are measured differ in ways the
+covariates do not capture. This **overdispersion**, or extra-binomial
+variation, makes a plain logistic regression overconfident. Two common
+remedies are a random effect of the unit on the logit scale, which makes a
+**generalised linear mixed model** (GLMM), and a beta-binomial likelihood,
+in which the probability itself varies from unit to unit
+[@crowder1978beta].
+
+The classic example is Crowder's germination experiment: seeds of two
+varieties germinating on two root extracts, on 21 plates. With $r_i$ of
+$n_i$ seeds germinating on plate $i$, the GLMM is
+
+$$
+r_i \sim \text{Binomial}(n_i, p_i), \qquad
+\operatorname{logit}(p_i) = \beta_0 + \beta_1 x_{1i} + \beta_2 x_{2i}
++ \beta_{12} x_{1i} x_{2i} + u_i, \qquad
+u_i \sim N(0, \tau^{-1}),
+$$
+
+where $x_{1i}$ and $x_{2i}$ code the seed and the extract, and the plate
+effect $u_i$ has standard deviation $\sigma = \tau^{-1/2}$.
+
+| Term | Meaning |
+|:--|:--|
+| $\beta_0$ | log-odds of germination for seed 0 on extract 0 |
+| $\beta_1$, $\beta_2$ | log odds ratios of seed 1 and of extract 1 |
+| $\beta_{12}$ | interaction: how the effect of the extract differs between the seeds |
+| $\sigma$ | standard deviation of the plate effects: the overdispersion |
+
+This vignette follows the "Seeds" example of the BUGS examples
+[@lunn2000winbugs], which @breslow1993approximate analysed by penalised
+quasi-likelihood and @fong2010bayesian revisited with INLA. It fits the
+model with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2026inla], an R [@rcoreteam2026r]
+package, and draws the figures with ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../12_glmm_binomial.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The data are Crowder's [@crowder1978beta, table 3], as in the BUGS
+examples: on each of 21 plates, the number of seeds, `n`, and the number
+that germinated, `r`. The seeds are of two varieties of the parasitic
+plant *Orobanche aegyptiaca*, 75 (`x1 = 0`) and 73 (`x1 = 1`), and the
+plates hold an extract of the roots of bean (`x2 = 0`) or cucumber
+(`x2 = 1`):
+
+```{r}
+seeds <- read.csv("../seeds.csv")
+seeds$proportion <- seeds$r / seeds$n
+head(seeds)
+```
+
+The proportions germinating differ between the four combinations of seed
+and extract, and also between plates with the same combination, which is
+the overdispersion:
+
+```{r}
+#| label: fig-seeds
+#| fig-cap: "Proportion of seeds germinating on each plate, by seed and root extract, with points sized by the number of seeds."
+seeds$group <- paste0("seed ", seeds$x1, ", extract ", seeds$x2)
+ggplot(seeds, aes(group, proportion)) +
+    geom_point(aes(size = n), alpha = 0.6) +
+    scale_size_area(guide = "none") +
+    labs(x = "seed and extract", y = "proportion germinating") +
+    theme_minimal()
+```
+
+## The model
+
+The model above has an intercept, the two main effects and their
+interaction as fixed effects, and an iid random effect of the plate. The
+fixed effects have vague Gaussian priors, and the precision $\tau$ of the
+plate effects the default log-gamma prior: a gamma prior with shape 1 and
+rate $5 \times 10^{-5}$ on $\tau$. In the formula, `x1 * x2` expands to
+both main effects and their interaction:
+
+```{r}
+formula <- r ~ x1 * x2 + f(plate, model = "iid")
+```
+
+## Fitting the model
+
+```{r}
+fit <- inla(formula, family = "binomial", data = seeds, Ntrials = n,
+            control.predictor = list(compute = TRUE),
+            control.compute = list(dic = TRUE, waic = TRUE))
+summary(fit)
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fit$summary.fixed
+```
+
+The effects are on the log-odds scale. On bean, the two seeds germinate
+about equally well ($\beta_1$ is close to 0); the cucumber extract raises
+the odds of germination of seed 75 several-fold ($\beta_2$); and the
+negative interaction $\beta_{12}$ says that it helps seed 73 less.
+
+### Hyperparameters
+
+```{r}
+fit$summary.hyperpar
+```
+
+The standard deviation of the plate effects, $\sigma = \tau^{-1/2}$, is
+the size of the overdispersion on the logit scale:
+
+```{r}
+sigma_default <- inla.tmarginal(function(t) 1 / sqrt(t), fit$marginals.hyperpar[["Precision for plate"]])
+inla.zmarginal(sigma_default)
+```
+
+Under the default prior, the posterior median of the precision of the
+plate effects is about 14,000, and their standard deviation is about
+0.01, with a 97.5% quantile below 0.05: the model has all but removed
+the plate effects. The default prior is the reason. A gamma prior with
+shape 1 and rate $5 \times 10^{-5}$ on $\tau$ has mean 20,000, and puts
+98% of its mass on standard deviations below 0.05. With 21 plates the
+data say little about $\sigma$, and do not overcome the prior.
+
+### Random effects
+
+The plate effects, with the plates' observed proportions:
+
+```{r}
+plates <- fit$summary.random$plate
+data.frame(plate = plates$ID, proportion = seeds$proportion, mean = plates$mean, sd = plates$sd)
+```
+
+Accordingly, the plate effects are all within a few thousandths of
+zero.
+
+### Fitted values
+
+The fitted values are the plates' probabilities of germination:
+
+```{r}
+data.frame(plate = seeds$plate, n = seeds$n, observed = seeds$proportion,
+           fitted = fit$summary.fitted.values$mean)
+```
+
+and the fitted probabilities are, to three digits, those of the four
+groups of plates: 0.364 for seed 75 on bean, 0.681 for seed 75 on
+cucumber, 0.398 for seed 73 on bean and 0.532 for seed 73 on cucumber.
+
+## A penalised complexity prior
+
+A penalised complexity (PC) prior [@simpson2017penalising] is set on the
+standard deviation instead, by a statement such as $P(\sigma > 1) = 0.01$:
+the standard deviation of the plate effects on the log-odds scale is
+unlikely to exceed 1. The PC prior also shrinks towards no
+overdispersion, $\sigma = 0$, but only as far as the data allow:
+
+```{r}
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula_pc <- r ~ x1 * x2 + f(plate, model = "iid", hyper = pc)
+fit_pc <- inla(formula_pc, family = "binomial", data = seeds, Ntrials = n,
+               control.predictor = list(compute = TRUE),
+               control.compute = list(dic = TRUE, waic = TRUE))
+sigma_pc <- inla.tmarginal(function(t) 1 / sqrt(t), fit_pc$marginals.hyperpar[["Precision for plate"]])
+inla.zmarginal(sigma_pc)
+```
+
+```{r}
+#| label: fig-sigma
+#| fig-cap: 'Posterior distribution functions of the standard deviation $\sigma$ of the plate effects under the default and the PC prior.'
+grid <- seq(0.001, 0.8, length.out = 300)
+cdfs <- rbind(data.frame(x = grid, y = inla.pmarginal(grid, sigma_pc), prior = "PC prior"),
+              data.frame(x = grid, y = inla.pmarginal(grid, sigma_default), prior = "default prior"))
+ggplot(cdfs, aes(x, y, linetype = prior)) +
+    geom_line(linewidth = 1) +
+    labs(x = expression(sigma), y = expression("posterior probability of " * sigma * " or less"),
+         linetype = NULL) +
+    theme_minimal()
+```
+
+The two posteriors differ completely. Under the default prior almost
+all the posterior probability is on standard deviations below 0.05;
+under the PC prior the standard deviation of the plate effects is about
+0.26 (the posterior median), with a 95% credible interval from 0.07 to
+0.53. With the overdispersion in the model, the fixed effects are less
+certain: their posterior standard deviations are 40% to 50% larger than
+under the default prior:
+
+```{r}
+fit_pc$summary.fixed
+```
+
+With the PC prior, the fitted probabilities lie between each plate's
+observed proportion and the fitted proportion of its group, closest to
+the observed one for the plates with many seeds:
+
+```{r}
+data.frame(plate = seeds$plate, n = seeds$n, observed = seeds$proportion,
+           default = fit$summary.fitted.values$mean, pc = fit_pc$summary.fitted.values$mean)
+```
+
+## Odds ratios
+
+Odds ratios are the exponentials of the log odds ratios, and
+`inla.tmarginal()` gives their posterior marginals. For seed 75, the odds
+ratio of the cucumber extract against bean is $\exp(\beta_2)$; that of
+seed 73 against seed 75, on bean, is $\exp(\beta_1)$. Those of the fit
+with the PC prior:
+
+```{r}
+odds_ratio <- function(name) unlist(inla.zmarginal(inla.tmarginal(exp, fit_pc$marginals.fixed[[name]]),
+                                                   silent = TRUE))
+t(sapply(c(x1 = "x1", x2 = "x2", "x1:x2" = "x1:x2"), odds_ratio))
+```
+
+The cucumber extract multiplies the odds of germination of seed 75 by
+about 4 (95% credible interval 2.3 to 6.7). On bean, the two seeds do not
+clearly differ. For seed 73, the interaction, an odds ratio of about
+0.48, halves the effect of the extract, though its interval reaches 1.
+
+## The beta-binomial model
+
+The beta-binomial model puts the overdispersion in the likelihood
+instead: given the covariates, a plate's probability of germination has a
+beta distribution, with an overdispersion parameter $\rho$ between 0 and
+1, the correlation between two seeds of the same plate. There is no plate
+effect:
+
+```{r}
+fit_bb <- inla(r ~ x1 * x2, family = "betabinomial", data = seeds, Ntrials = n,
+               control.predictor = list(compute = TRUE),
+               control.compute = list(dic = TRUE, waic = TRUE))
+fit_bb$summary.fixed
+```
+
+```{r}
+fit_bb$summary.hyperpar
+```
+
+The two models describe the overdispersion differently, but agree on the
+effects of seed and extract, the beta-binomial model with posterior
+standard deviations about 20% larger than the GLMM's with the PC prior.
+The correlation between two seeds of the same plate is about 0.04.
+
+The deviance information criterion [DIC, @spiegelhalter2002bayesian] and
+the widely applicable information criterion [WAIC,
+@watanabe2010asymptotic] compare the three fits; smaller is better:
+
+```{r}
+fits <- list(fit, fit_pc, fit_bb)
+data.frame(model = c("GLMM, default prior", "GLMM, PC prior", "beta-binomial"),
+           DIC = sapply(fits, function(f) f$dic$dic), WAIC = sapply(fits, function(f) f$waic$waic))
+```
+
+The GLMM with the PC prior has the smallest DIC and WAIC, and that with
+the default prior, which has nearly no plate effects, larger ones. The
+GLMMs' criteria are conditional on the plate effects, while the
+beta-binomial likelihood averages over the overdispersion, so they do not
+compare the GLMMs with the beta-binomial model like with like
+[@millar2009comparison]; the
+[model criteria vignette](../../09_model_criteria/R/09_model_criteria.qmd)
+shows this for counts.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the three models with the forked build,
+in a separate R process, and names the fix behind each difference. The
+helper `rinla_builds.R` finds the forked build through the environment
+variables `INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes'
+README), and writes the summaries of both builds' fits for the Julia
+vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(list(default = fit, pc = fit_pc, betabinomial = fit_bb), "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(seeds) {
+    pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    fit_model <- function(formula, family) {
+        inla(formula, family = family, data = seeds, Ntrials = n,
+             control.predictor = list(compute = TRUE),
+             control.compute = list(dic = TRUE, waic = TRUE))
+    }
+    fits <- list(default = fit_model(r ~ x1 * x2 + f(plate, model = "iid"), "binomial"),
+                 pc = fit_model(r ~ x1 * x2 + f(plate, model = "iid", hyper = pc), "binomial"),
+                 betabinomial = fit_model(r ~ x1 * x2, "betabinomial"))
+    list(fits = fits, build = rinla_build())
+}, seeds = seeds)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+official_fits <- list(default = fit, pc = fit_pc, betabinomial = fit_bb)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+colnames(differences) <- c("GLMM, default prior", "GLMM, PC prior", "beta-binomial")
+knitr::kable(ifelse(abs(differences) >= 1, sprintf("%.0f", differences), sprintf("%.1e", differences)),
+             align = "r")
+```
+
+The two builds agree to within $3.4 \times 10^{-7}$ posterior standard
+deviations. Fits with the official program plus a single fix show that
+one fix explains all but about $5 \times 10^{-9}$ of the differences:
+that of the skewness correction of the hyperparameters' standard
+deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves the summaries of the hyperparameters and the log marginal
+likelihoods, and through them those of the fixed effects.
+
+## Summary
+
+In this vignette we:
+
+1. Saw overdispersion in the proportions of seeds germinating on 21
+   plates of a 2 × 2 factorial experiment.
+2. Fitted a binomial GLMM with an iid plate effect, and saw R-INLA's
+   default prior on its precision all but remove the plate effects.
+3. Refitted the GLMM with a PC prior on the standard deviation of the
+   plate effects, and compared the posteriors under the two priors.
+4. Turned log odds ratios into odds ratios with `inla.tmarginal()`.
+5. Fitted a beta-binomial model, and compared the three fits with DIC and
+   WAIC.
+6. Refitted the three models with the forked build of R-INLA, and named
+   the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

@@ -66,10 +66,6 @@ nc_sids <- function() {
 }
 
 exports <- list(
-    "01_glmm" = function() {
-        data(Seeds, package = "INLA")
-        out(Seeds, "01_glmm", "seeds.csv")
-    },
     "02_time_series" = function() {
         data(Tokyo, Drivers, package = "INLA")
         out(Tokyo, "02_time_series", "tokyo.csv")
