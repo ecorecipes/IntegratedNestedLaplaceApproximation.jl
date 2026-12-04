@@ -1,18 +1,134 @@
 # Vignettes
 
-Each numbered directory contains a Quarto vignette (`.qmd`) for
-IntegratedNestedLaplaceApproximation.jl, its dataset(s) as CSV files, and an
-`R/` subdirectory with a companion vignette that runs the same analysis with
-R-INLA or inlabru on the **same** data. The companion saves its results to
-`R/results_official.json` or `R/results_fixes.json`, depending on the builds
-of R-INLA, fmesher and inlabru it runs (below), and the Julia vignette ends
-with tables of the largest differences from them.
+The vignettes are tutorials on Bayesian inference with integrated nested
+Laplace approximations (INLA) in IntegratedNestedLaplaceApproximation.jl.
+Each follows a published tutorial or book, and each numbered directory
+contains a Quarto vignette (`.qmd`), its dataset(s) as CSV files, and an
+`R/` subdirectory with a vignette that runs the same analysis with R-INLA,
+under the same headings, on the **same** data. They cite their sources
+from the shared, checked bibliography `references.bib`, and follow the
+style guide `STYLE.md`.
+
+The R vignette also runs its models with a forked build of R-INLA that
+carries the fixes of the R-INLA bugs that the Julia package fixes (below),
+and writes both builds' results to `R/results_official.json` and
+`R/results_fixes.json`. The Julia vignette ends with a short table that
+sets its fits, with the default numerics and with `INLACompat()`, beside
+those results.
+
+GFM renders (`.md` plus `*_files/` figures) and the R vignettes' results
+are checked in so the vignettes can be browsed on GitHub; re-render them
+after changing a `.qmd` or the package. HTML and PDF renders are
+local-only build artifacts.
+
+The vignettes are being rewritten in this form. `03_disease_mapping` is
+the first; the others (below) are the previous vignettes, kept until
+their rewrites replace them.
+
+## Rendering
+
+From this directory (requires [Quarto](https://quarto.org), a LaTeX
+installation for PDF, an instantiated Julia environment, and R with
+R-INLA, Matrix, ggplot2, sf, callr, jsonlite, knitr and rmarkdown):
+
+```bash
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. -e 'using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, JSON, Plots'   # warm the cache; see below
+quarto render 03_disease_mapping/R/03_disease_mapping.qmd   # first: it writes R/results_*.json
+quarto render 03_disease_mapping/03_disease_mapping.qmd
+```
+
+Each render produces Markdown (GFM), HTML and PDF. Render the R vignette
+first, as the Julia vignette's comparison reads its results.
+
+Warm the precompilation cache before rendering. Quarto captures whatever
+the first cell prints, so a `using` that triggers a rebuild writes Julia's
+`Precompiling packages...` progress into the checked-in `.md`, which is
+why the warm-up line is there. It only bites the first vignette rendered
+after the package changes, which makes it easy to miss in a batch.
+
+`Project.toml` takes the package from this repository and, until they are
+in a registry, its companion package INLACompatGPL (R-INLA's GPL-licensed
+numerics, which `INLACompat()` needs) and INLACompatGPL_jll from their
+public repositories.
+
+### R-INLA's official and forked builds
+
+The R vignettes fit their models with R-INLA as installed, the official
+build. To use another installation, point `R_LIBS` at its library, and
+R-INLA's own `INLA_CALL` at its program if that is not installed with it.
+
+Their section "Official and forked R-INLA" refits the models with the
+forked build: R-INLA from the `fixes` branch of
+[ecorecipes/r-inla](https://github.com/ecorecipes/r-inla), fmesher from the
+`reference` branch of [ecorecipes/fmesher](https://github.com/ecorecipes/fmesher)
+and inlabru from the `fixes` branch of
+[ecorecipes/inlabru](https://github.com/ecorecipes/inlabru), built as
+[`../test/reference/README.md`](../test/reference/README.md) describes. The fixes are listed in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and `INLACompat()` follows this build. The helper `rinla_builds.R` runs
+the fits in a child R process (callr), so that the two builds never share
+a session, and finds the forked build through two environment variables:
+
+* `INLA_FORK_LIB`: the R library holding the forked INLA package, and the
+  forked fmesher and inlabru; several libraries are separated by `:`, as
+  in `R_LIBS`;
+* `INLA_FORK_CALL`: the forked `inla.run`, unless it is installed in the
+  library, as `INLA/bin/<version>/bin/inla.run`.
+
+Quarto reads them from `_environment.local` in this directory, which is
+not checked in:
+
+```
+INLA_FORK_LIB=/path/to/Rlib-fork:/path/to/Rlib-fmesher-fork
+INLA_FORK_CALL=/path/to/Version_26.11.21-fixes/bin/inla.run
+```
+
+Without them the R vignette skips that section with a note, and the Julia
+vignette's table shows the official build only. The results record each
+build's R-INLA version, its program's build tag (from the `BUILDINFO` file
+beside the program, if there is one), and the builds of fmesher and
+inlabru (from the `BUILDS.txt` file beside them, if there is one).
+
+## Data
+
+Datasets from R packages are exported to CSV by `export_data.R`, for
+every vignette or for those named:
+
+```bash
+Rscript export_data.R 03_disease_mapping
+```
+
+Data that are distributed under the GNU General Public License, or
+without a licence for redistribution, are not checked in: the R vignettes
+download or write them when they are rendered, and they are git-ignored.
+The rest are included for the vignettes only; they are not part of the
+Julia package.
+
+| File | Source | Licence |
+|---|---|---|
+| `03_disease_mapping/germany.csv` | R-INLA's `Germany`: deaths from oral cavity cancer in the 544 districts of Germany, 1986–1990 (Knorr-Held and Raßer, 2000, *Biometrics* 56, 13–21; Rue and Held, 2005, *Gaussian Markov Random Fields*) | MIT (R-INLA) |
+| `03_disease_mapping/germany_graph.csv` | R-INLA's `demodata/germany.graph`, the districts' neighbours, as its edges `i < j` | MIT (R-INLA) |
+| `03_disease_mapping/germany_map.csv` | R-INLA's `demodata/Bym.map`, the districts' boundaries, one row per vertex | MIT (R-INLA) |
+
+## Index
+
+| Vignette | Topic | Data | Follows |
+|---|---|---|---|
+| `03_disease_mapping` | BYM2 disease mapping with PC priors; relative risks, exceedance probabilities, a smooth covariate effect | Oral cavity cancer in Germany | Moraga (2019), *Geospatial Health Data*, chs 5–6 |
+
+### Previous vignettes, to be rewritten
+
+These are the earlier vignettes and their R companions, which compare
+the Julia fits with R-INLA in detail, through `common.R` and `parity.jl`.
+Rendering them needs the previous version of this directory's
+`Project.toml` (with CairoMakie). Their data's provenance is in
+`README.md` files in their directories (05, 09–20) or below.
 
 | Vignette | Models | Data |
 |---|---|---|
 | `01_glmm` | Binomial GLMM with an iid random effect; default and PC priors | Seeds |
 | `02_time_series` | Cyclic RW1 and RW2; RW2 or AR(1) trend with a seasonal effect | Tokyo, Drivers |
-| `03_disease_mapping` | BYM2 with PC priors, and a smooth covariate effect | Germany |
 | `04_survival` | Weibull and Cox models with a frailty | Kidney |
 | `05_spde` | SPDE model through `INLAStack`: estimation, and point and grid prediction | SPDEtoy |
 | `06_distance_sampling` | inlabru: distance sampling along transects, a non-linear detection function and an SPDE field | Mexican dolphins |
@@ -32,184 +148,10 @@ with tables of the largest differences from them.
 | `20_survival` | Weibull and log-normal AFT, stratified Cox, Weibull mixture cure | Larynx (brinla), bone marrow transplants (smcure), downloaded |
 | `21_custom_likelihood` | A likelihood R-INLA lacks, the Conway–Maxwell–Poisson, as a `Family` and as R-INLA's `cloglike` in C (compiled at render time); a built-in family re-expressed | Simulated (written by the R companion) |
 
-Vignettes 05 and 09–20 port published examples (see each directory's
-`README.md` for the source, the data's provenance and licence).
-
-GFM renders (`.md` plus `*_files/` figures) and the companions' results
-(`R/results_*.json`) are checked in so the vignettes can be browsed on GitHub;
-re-render them after changing a `.qmd` or the package. HTML/PDF renders are
-local-only build artifacts.
-
-## How the results are compared
-
-The package has two numerical modes: exact numerics (the default), which
-evaluate every formula exactly, and `numerics = INLACompat()`, which
-reproduces R-INLA's algorithm, its approximations and its arithmetic, and
-needs the companion package INLACompatGPL (R-INLA's GPL-licensed numerics),
-which every vignette and `parity.jl` load. R-INLA's bugs that the package
-knows of are fixed in both modes. Each Julia vignette fits its models in
-both modes and reports the largest difference from R-INLA in each part of
-the results: posterior summaries (means, standard deviations and
-quantiles) in units of R-INLA's posterior standard deviation, and the log
-marginal likelihood, DIC and WAIC as absolute differences; 0 is bit for
-bit. The tables have three columns:
-
-* **INLACompat**: `INLACompat()` against R-INLA, fmesher and inlabru with
-  the fixes of those bugs (the `fixes` builds, below), which it follows.
-  These fits are expected to be bit for bit, and are, except where a
-  vignette gives the reason, each one of these: more than 32 linear
-  constraints, beyond which R-INLA's build solves its constrained systems
-  with ArmPL kernels that the package does not reproduce (12's types II and
-  IV, 16's ST2 and ST4); user-written functions in Julia's arithmetic (15's
-  `rgeneric` models, 21's `cloglike` likelihood); and computations outside
-  the inference algorithm that are not ported step by step (14's
-  cross-validation scores, to 5e-15; 18's `inla.spde2.result`, to 1e-12).
-  Monte Carlo summaries (08) are compared within their Monte Carlo error,
-  and the vignettes' own statistics, computed in Julia here and in R in
-  the companion, can differ in the last bits. The guide
-  [Numerics and parity](../docs/src/guide/numerics.md) describes what
-  `INLACompat()` reproduces. 16's ST4 amplifies the last bits of its
-  103 constraints into its hyperparameters' modes, and so differs by up
-  to 4.5e-2 sd in their summaries, but only by 1.3e-2 in DIC: with R-INLA
-  124, its VB correction of the means no longer amplifies them too.
-* **INLACompat vs official**: the same fits against the official builds,
-  which users have. Where they differ, the vignette names the bug behind
-  the difference by its number in the package's list of
-  [upstream bugs and fixes](../docs/src/upstream_fixes.md): R-INLA 123
-  (the skewness correction of the hyperparameters' standard deviations
-  starts one of its two evaluations from the latent field that the other
-  left; nearly every fit, mostly in its last digits, but up to 5.5e-3 sd
-  in 19's product model), R-INLA 122 (the VB correction of the mean damps
-  its steps along nodes of small variance; most fits with non-Gaussian
-  data, in their last digits, but 0.09 sd in 17's rain model, whose
-  covariate is a distance in km), R-INLA 124 (filed with 122: in units of
-  the nodes' sds, the correction's steps must leave alone the combinations
-  of its nodes that the constraints fix, or they follow the rounding
-  there, as in 16's ST4 with 122's fix alone; in 12, 16 and 20), R-INLA
-  036 (BYM2's normalising constant, in 03 and 13), R-INLA 029 (the constant of the
-  `pc.alphaw` prior, in 04, 11, 17 and 20), R-INLA 120 (the line search's
-  robust minimum, in 20's cure model), R-INLA 019 (PIT values of 0 for
-  likelihoods without a distribution function, in 20), R-INLA 065 (the
-  default prior of 1-D `spde2.matern` models, in 11) and fmesher 007 (a
-  point on a mesh edge that the locator misses, in 05). A constant offset
-  of the log posterior does not change the posterior, but the official
-  R-INLA's optimiser compares values that differ by it, rounded
-  differently, and can stop at another point within its tolerance. The
-  modes of transformed marginals (the `mode` column of the summaries)
-  differ between the builds in every vignette (hrue/r-inla#130, item 15),
-  and the tables leave modes out.
-* **Exact**: exact numerics against the `fixes` builds. They differ where
-  R-INLA approximates: its optimiser's tolerance, its finite differences,
-  its tabulated priors and marginals, its stopping rules, and its
-  integration design, whose `integration` estimate of the log marginal
-  likelihood carries an offset that depends on the design.
-
-By default R-INLA is not exactly reproducible from run to run, so the
-companions run it on one thread with the TAUCS solver and no internal
-re-optimisation (in `common.R`,
-`inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)`).
-Even so, its start-up tuning by timing (BLAS-1 and sort cut-offs) can
-change the last bits. Timed reruns usually agree to 1e-8 or better, but for
-Gaussian data, quantile links, flat posteriors and badly conditioned
-constraints they can differ by up to several hundredths of a posterior
-sd. `common.R` therefore runs R-INLA with the constant clock of
-`test/reference/deterministic` once it is built (see
-`test/reference/README.md`), which makes its runs bit-identical, and the
-checked-in results were rendered with it. The clock makes the tuning take
-R-INLA's default cut-offs, so its run is one of R-INLA's possible results,
-not necessarily a typical one. Both sides set `cmin = 0`, because R-INLA's
-default, `-Inf`, behaves differently on macOS and Linux.
-
-Each companion is run with two builds of R-INLA, fmesher and inlabru,
-chosen by the environment variable `VIGNETTE_REFERENCE` (in `common.R`):
-
-* `official` (the default): the builds that users have, R-INLA 26.11.21,
-  fmesher 0.8.0.9005 and inlabru 2.15.0.9007 as their authors distribute
-  them, which write `R/results_official.json`;
-* `fixes`: the same with the fixes of the bugs that the package fixes
-  under both numerics, which `INLACompat()` follows: R-INLA's
-  program and R package from the `fixes` branch of
-  [ecorecipes/r-inla](https://github.com/ecorecipes/r-inla) (build tag
-  `26.11.21+fixes-d03d4cd`), fmesher from the `reference` branch of
-  [ecorecipes/fmesher](https://github.com/ecorecipes/fmesher) and inlabru
-  from the `fixes` branch of
-  [ecorecipes/inlabru](https://github.com/ecorecipes/inlabru), as the
-  package's goldens use them (`test/reference/README.md`), which write
-  `R/results_fixes.json`. `common.R` finds them beside the official
-  program of the setup script (below), or in `INLA_FIXES_RLIB` and
-  `FMESHER_FIXES_RLIB`.
-
-The checked-in companion renders (`R/*.md`) are those of the official
-builds.
-
-## Rendering
-
-From this directory (requires [Quarto](https://quarto.org), a LaTeX
-installation for PDF, an instantiated Julia environment, and R with R-INLA
-for the companions):
-
-```bash
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=. -e 'using IntegratedNestedLaplaceApproximation, INLACompatGPL, CairoMakie, CSV, DataFrames, JSON'   # warm the cache
-cc -O2 -dynamiclib -o ../test/reference/deterministic/libfakeclock.dylib \
-    ../test/reference/deterministic/fakeclock.c   # the constant clock (macOS), for reproducible R-INLA runs
-# the companion first, with the fixed builds (R/results_fixes.json), then the
-# official ones (R/results_official.json and the checked-in render)
-VIGNETTE_REFERENCE=fixes quarto render 01_glmm/R/01_glmm.qmd --to gfm
-quarto render 01_glmm/R/01_glmm.qmd
-quarto render 01_glmm/01_glmm.qmd
-```
-
-`quarto render` with no arguments renders every vignette, companions
-first. Each render produces Markdown (GFM), HTML and PDF.
-
-Warm the precompilation cache before rendering: Quarto captures whatever
-the first cell prints, so a `using` that triggers a rebuild writes Julia's
-`Precompiling packages...` progress into the checked-in `.md`.
-
-The companions load R-INLA from R's library. To use another installation,
-set `INLA_REFERENCE_SETUP` to an R script that loads it, for example in
-`_environment.local` (not checked in):
-
-```
-INLA_REFERENCE_SETUP=/path/to/setup.R
-```
-
-## Data
-
-The datasets of 01–05 and 08 are classic examples shipped with R-INLA,
-exported to CSV by `export_data.R`:
-
-```bash
-Rscript export_data.R
-```
-
-R-INLA is distributed under the MIT licence (copyright Håvard Rue and the
-R-INLA authors). The CSV files are included for the vignettes only; they
-are not part of the Julia package. Original sources, as documented in
-R-INLA:
-
-| File | R-INLA dataset | Source |
-|---|---|---|
-| `01_glmm/seeds.csv` | `Seeds` | Germination of seeds on 21 plates (Crowder, 1978); WinBUGS/OpenBUGS Examples, Vol. I |
-| `02_time_series/tokyo.csv` | `Tokyo` | Daily rainfall occurrence in Tokyo, 1983–1984; Rue and Held (2005), *Gaussian Markov Random Fields* |
-| `02_time_series/drivers.csv` | `Drivers` | Monthly UK drivers killed or seriously injured, 1969–1984; Rue and Held (2005) |
-| `03_disease_mapping/germany.csv`, `germany_graph.csv` | `Germany`, `demodata/germany.graph` | Oral cavity cancer deaths in 544 German districts; Rue and Held (2005). The graph is stored as its edges `i < j`. |
-| `04_survival/kidney.csv` | `Kidney` | Recurrence times of kidney infections (McGilchrist and Aisbett, 1991, *Biometrics* 47, 461–466) |
-| `05_spde/spdetoy.csv` | `SPDEtoy` | Simulated data of the R-INLA SPDE tutorial |
-| `08_criteria_sampling/epil.csv` | `Epil` | Seizure counts in an epilepsy trial (Thall and Vail, 1990); WinBUGS/OpenBUGS Examples, Vol. I |
-
-inlabru is distributed under the GNU General Public License, version 2 or
-later, and its datasets are not redistributed here. The R companions of
-06 and 07 write them to CSV when they are rendered (17 significant digits,
-so that both sides use the same doubles). Render each companion before its
-Julia vignette; `quarto render` does so. The CSV files are git-ignored.
-
-| File | inlabru dataset | Source |
-|---|---|---|
-| `06_distance_sampling/*.csv` (written by `R/06_distance_sampling.qmd`) | `mexdolphin_sf` (mesh, detections, transects) | Pan-tropical spotted dolphins, NOAA Southeast Fisheries Science Center (1996) Gulf of Mexico cetacean survey, via the dsm package |
-| `07_lgcp/*.csv` (written by `R/07_lgcp.qmd`) | `gorillas_sf` (mesh, nests, boundary, plots) | Gorilla nesting sites in the Kagwene Gorilla Sanctuary, Cameroon (Funwi-Gabga and Mateu, 2012), via spatstat.data |
-
-Datasets without a clear licence for redistribution, such as those of
-vignettes 12, 16, 18 and 19, are likewise downloaded or written at render
-time; each of those directories has a `README.md` with their provenance.
+The classic R-INLA datasets of 01, 02, 04, 05 and 08 are exported by
+`export_data.R` under R-INLA's MIT licence: `Seeds` (Crowder, 1978;
+WinBUGS/OpenBUGS Examples, Vol. I), `Tokyo` and `Drivers` (Rue and Held,
+2005), `Kidney` (McGilchrist and Aisbett, 1991, *Biometrics* 47,
+461–466), `SPDEtoy` (R-INLA's SPDE tutorial) and `Epil` (Thall and Vail,
+1990; WinBUGS/OpenBUGS Examples, Vol. I). inlabru's datasets (GPL ≥ 2) of
+06, 07 and 19 are written to CSV by their R companions when rendered.

@@ -1,12 +1,15 @@
 project:
   type: default
-  # The R companions first: they write <vignette>/R/results_<reference>.json
-  # (see common.R), which the Julia vignettes compare against.
-  render:
-    - "*/R/*.qmd"
-    - "*/*.qmd"
 
 engine: julia
 
 julia:
   project: "."
+
+# PDF: code and output in JuliaMono (TeX Live's juliamono package), which,
+# unlike Latin Modern Mono, has Greek letters and box-drawing characters.
+format:
+  pdf:
+    monofont: JuliaMono
+    monofontoptions:
+      - Scale=MatchLowercase
