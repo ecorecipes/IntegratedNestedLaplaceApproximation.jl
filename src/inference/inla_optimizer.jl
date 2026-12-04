@@ -407,6 +407,7 @@ function optimizer_run!(o::INLAObjective, d, θ0::AbstractVector, opt::INLAOptim
                  nothing
     backend = bfgs_backend(numerics)
     state, f, g = bfgs_start(backend, value, gradient, value_and_gradient, θ0, constants, fallback; sectioning)
+    isempty(best_θ(o)) && m > 0 && throw(no_theta_evaluated(θ0))
     x = Vector{Float64}(θ0)
     x_previous = copy(x)
     f_best_previous, θ_best_previous = best_f(o), copy(best_θ(o))

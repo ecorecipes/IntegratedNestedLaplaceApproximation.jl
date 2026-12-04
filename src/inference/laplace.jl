@@ -194,7 +194,7 @@ function NewtonSetting(model::LatentGaussianModel, θ::AbstractVector, numerics:
 end
 
 """
-    newton_expansion(block, η, offset, θ, setting; scale = nothing)
+    newton_expansion(block, η, offset, θ, setting; scale = nothing, cmin = setting.cmin)
 
 The expansion of an observation block's log-likelihoods at the predictor `η`
 (with `lp.scale`'s scales `scale`) in R-INLA's Newton iterations
@@ -205,17 +205,18 @@ drops the linear term of each expansion whose curvature is `cmin`, the
 clamped value (compared after the weight scales it). Neither applies to the
 likelihoods whose curvature `cmin` does not clamp.
 """
-function newton_expansion(block::ObservationBlock, η, offset, θ, setting::NewtonSetting; scale = nothing)
+function newton_expansion(block::ObservationBlock, η, offset, θ, setting::NewtonSetting; scale = nothing,
+                          cmin::Float64 = setting.cmin)
     ℓ = block.likelihood
     clamped = clamps_curvature(ℓ)
-    a, b, c = if adaptive_cmin(setting.cmin) && clamped
+    a, b, c = if adaptive_cmin(cmin) && clamped
         adaptive_expansion(ℓ, block.y, η, offset, θ, block.aux, block.weights, setting.method; scale)
     else
-        expansion(ℓ, block.y, η, offset, θ, block.aux, block.weights, setting.method; cmin = setting.cmin, scale)
+        expansion(ℓ, block.y, η, offset, θ, block.aux, block.weights, setting.method; cmin, scale)
     end
     if setting.skip_linear && clamped
         for i in eachindex(b, c)
-            c[i] == setting.cmin && (b[i] = 0.0)
+            c[i] == cmin && (b[i] = 0.0)
         end
     end
     return a, b, c
@@ -281,19 +282,20 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
     chol = nothing
     err_previous = Inf
     diagonal = zeros(N)
-    for iteration in 1:max_iterations
-        η = model.A * x
+    function expand(η, cmin)
         a, b, c = zeros(npredictor(model)), zeros(npredictor(model)), zeros(npredictor(model))
         for (k, block) in enumerate(model.observations)
             r = block.rows
             ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
-                                          scale = observation_scales(model, setting.full, k))
+                                          scale = observation_scales(model, setting.full, k), cmin)
             a[r] .+= ak
             b[r] .+= bk
             c[r] .+= ck
         end
         values = add_likelihood_curvature!(copy(setting.prior_values), s, c)
-        diagonal = values[s.diagonal_positions]
+        return a, b, values
+    end
+    function factorise(values)
         adds = added_diagonal(setting, damping, N)
         adds === nothing || (values[s.diagonal_positions] .+= adds)
         Q = with_values(s, values)
@@ -301,15 +303,34 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
             chol === nothing ? (chol = SparseCholesky(Q, true)) : refactorize!(chol, Q)
         catch e
             e isa PosDefException || e isa ZeroPivotException || rethrow()
-            return nothing, diagonal
+            return nothing
         end
+        return Q
+    end
+    for iteration in 1:max_iterations
+        η = model.A * x
+        a, b, values = expand(η, setting.cmin)
+        diagonal = values[s.diagonal_positions]
+        Q = factorise(values)
+        # Where the likelihood is not log-concave (Student-t's far from the
+        # data), its curvature can make the precision indefinite away from the
+        # mode: the step then floors it at zero, as cmin = 0 does, and the
+        # approximation is only taken where the precision with the curvature
+        # (cmin's) is positive definite.
+        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data
+        if floored
+            a, b, values = expand(η, 0.0)
+            diagonal = values[s.diagonal_positions]
+            Q = factorise(values)
+        end
+        Q === nothing && return nothing, diagonal
         g = ConditionedGaussian(Q, chol, setting.bp .+ model.A' * b, model.constraints; δ = setting.δ)
         x̂ = mean(g)
         err = sqrt(sum(abs2, x̂ .- x) / N)
         isfinite(err) || return nothing, diagonal
-        converged = setting.gaussian_data || err < setting.tolerance ||
-                    predictor_fixed(setting.numerics, model.A * (x̂ .- x), setting.tolerance)
-        !converged && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
+        converged = !floored && (setting.gaussian_data || err < setting.tolerance ||
+                                 predictor_fixed(setting.numerics, model.A * (x̂ .- x), setting.tolerance))
+        !converged && !floored && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
         newton_update!(x, step, x̂, setting.numerics)
         if converged
