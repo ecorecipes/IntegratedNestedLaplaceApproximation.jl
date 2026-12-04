@@ -346,6 +346,7 @@ include("excursions/gaussian_integration.jl")
 include("excursions/excursion_sets.jl")
 include("excursions/contour_maps.jl")
 include("excursions/fits.jl")
+include("excursions/continuous.jl")
 include("frontend/deprecated.jl")
 
 # MIT implementations that replace GPL-derived and Numerical Recipes code
@@ -476,8 +477,8 @@ export barrier_pcmatern, barrier_fem, barrier_q, barrier_polygon, BarrierFEM
 # R-INLA's inla.knmodels and inla.knmodels.sample.
 export knmodels, knmodels_sample
 # The excursions package's excursion sets, contour credible regions, contour
-# maps and Gaussian integrals.
-export excursions, Excursions, contour_map, ContourMap, gaussian_probability
+# maps, their continuous-domain sets and Gaussian integrals.
+export excursions, Excursions, contour_map, ContourMap, continuous_sets, ContinuousSets, gaussian_probability
 # R-INLA's graph files.
 export read_graph, write_graph, debug_graph, geobugs2inla
 # R-INLA's model and SPDE helpers.

@@ -39,8 +39,8 @@ to machine precision where feasible. It builds on standard packages:
   samples.
 * **Excursion sets and contour maps:** joint excursion sets, contour
   credible regions and the uncertainty of contour maps, for Gaussian models
-  and fits, as the R package excursions computes them
-  ([Excursion sets and contour maps](@ref)).
+  and fits, on the nodes or on a continuous domain, as the R package
+  excursions computes them ([Excursion sets and contour maps](@ref)).
 * **inlabru:**
   * components with mappers;
   * non-linear predictors fitted by iterated INLA;
