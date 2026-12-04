@@ -193,7 +193,8 @@ map to some nodes (R's `ind`), and `variances` gives the marginal
 variances if known.
 
 Returns a [`ContourMap`](@ref). For a fitted model see
-[`contour_map(fit, name)`](@ref contour_map(::AbstractRNG, ::INLAResult, ::AbstractString)).
+[`contour_map(fit, name)`](@ref contour_map(::AbstractRNG, ::INLAResult, ::AbstractString)),
+and for the sets on a continuous domain [`continuous_sets`](@ref).
 R's `type = "pretty"` (R's `pretty` levels) and its `"P0-optimal"`,
 `"P1-optimal"` and `"P2-optimal"` types are not available; `levels` takes
 any levels.
