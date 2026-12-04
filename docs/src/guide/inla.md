@@ -315,6 +315,13 @@ helpers](@ref)):
 | `inla.agaussian` | [`agaussian`](@ref): the statistics of grouped Gaussian data that `AGaussian` takes |
 | `control.compute = list(graph = TRUE, q = TRUE)` | [`latent_graph`](@ref): the graph of the latent field's precision |
 
+R's INLABMA package, which combines fits conditional on some parameters
+into the posterior of the whole model, has its counterparts too:
+[`AveragedFits`](@ref) for its `INLABMA` (Bayesian model averaging over a
+grid of a parameter) and [`MetropolisFits`](@ref) for its `INLAMH` (INLA
+within Metropolis–Hastings); see [Model averaging and INLA within
+MCMC](@ref).
+
 ## Marginals
 
 The posterior marginals are Distributions.jl distributions, in the

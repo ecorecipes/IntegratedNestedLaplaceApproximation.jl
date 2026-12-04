@@ -153,6 +153,8 @@ include("impact/include_test.jl")
         include_test("frontend/test_smaller_options.jl")
         # R-INLA's helpers of fits: priors.used, merge, scopy.summary, nmix.lambda.fitted, iidkd.sample, agaussian
         include_test("frontend/test_result_helpers.jl")
+        # Bayesian model averaging and INLA within Metropolis–Hastings (R's INLABMA)
+        include_test("frontend/test_model_averaging.jl")
         # inla.knmodels: Knorr-Held's space-time interactions
         include_test("frontend/test_knmodels.jl")
         # R-INLA's small helpers: inla.stack.LHS/RHS and inla.link.invqpoisson

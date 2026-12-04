@@ -58,6 +58,16 @@ Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["frontend/latent_graph.jl", "frontend/result_helpers.jl"]
 ```
 
+## Bayesian model averaging and INLA within MCMC
+
+Fits conditional on some parameters combined into the posterior of the
+whole model (R's INLABMA; see [Model averaging and INLA within MCMC](@ref)).
+
+```@autodocs
+Modules = [IntegratedNestedLaplaceApproximation]
+Pages = ["frontend/model_averaging.jl"]
+```
+
 ## StatsAPI's methods for fits
 
 A fit answers StatsAPI's questions (the methods that StatsBase and GLM.jl
