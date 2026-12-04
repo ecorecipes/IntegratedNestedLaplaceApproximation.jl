@@ -207,7 +207,7 @@ summary(fit_weibull)
 ```
 
     Time used:
-        Pre = 0.856, Running = 0.358, Post = 0.0583, Total = 1.27 
+        Pre = 2.2, Running = 0.368, Post = 0.0729, Total = 2.64 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -3.895 1.001     -5.860   -3.894     -1.933 -3.894   0
@@ -241,17 +241,17 @@ fit_weibull$summary.fixed
 ```
 
                        mean         sd   0.025quant    0.5quant  0.975quant
-    (Intercept) -3.89469892 1.00134127 -5.860432070 -3.89393460 -1.93330459
-    stage2       0.11589533 0.46040588 -0.786889030  0.11588613  1.01873210
-    stage3       0.65831435 0.35524076 -0.038272060  0.65831242  1.35491176
-    stage4       1.64890777 0.40403949  0.857453125  1.64861649  2.44200875
-    age          0.02016376 0.01421543 -0.007711251  0.02016373  0.04803889
+    (Intercept) -3.89468882 1.00133495 -5.860407783 -3.89392511 -1.93330520
+    stage2       0.11589459 0.46040575 -0.786889537  0.11588539  1.01873110
+    stage3       0.65831410 0.35524069 -0.038272191  0.65831217  1.35491139
+    stage4       1.64890356 0.40403618  0.857454693  1.64861254  2.44199733
+    age          0.02016375 0.01421543 -0.007711251  0.02016373  0.04803889
                        mode          kld
-    (Intercept) -3.89392703 1.929187e-10
-    stage2       0.11588609 5.512473e-11
-    stage3       0.65831241 5.525280e-11
-    stage4       1.64861159 1.901261e-10
-    age          0.02016373 5.453700e-11
+    (Intercept) -3.89391755 1.926973e-10
+    stage2       0.11588535 5.512473e-11
+    stage3       0.65831216 5.525289e-11
+    stage4       1.64860765 1.899044e-10
+    age          0.02016373 5.453741e-11
 
 In a PH model, $e^{\beta}$ is a **hazard ratio**. Against stage 1, the
 hazard of death is about 5 times as high at stage 4, with a 95% credible
@@ -279,10 +279,10 @@ larger.)
 fit_weibull$summary.hyperpar
 ```
 
-                                        mean        sd 0.025quant 0.5quant
-    alpha parameter for weibullsurv 1.070563 0.0771982  0.9583464 1.059751
+                                        mean         sd 0.025quant 0.5quant
+    alpha parameter for weibullsurv 1.070556 0.07717144  0.9583788 1.059749
                                     0.975quant     mode
-    alpha parameter for weibullsurv   1.207638 1.010045
+    alpha parameter for weibullsurv   1.207561 1.010041
 
 The posterior mean of $\alpha$ is 1.07, and its 95% credible interval
 contains 1: the hazard grows a little with time, if at all, and the
@@ -406,11 +406,11 @@ data.frame(PH = fit_weibull$summary.fixed$mean, "AFT times alpha" = fit_aft$summ
 ```
 
                          PH AFT times alpha
-    (Intercept) -3.89469892     -3.88377790
-    stage2       0.11589533      0.11208541
-    stage3       0.65831435      0.66264687
-    stage4       1.64890777      1.64179208
-    age          0.02016376      0.02039763
+    (Intercept) -3.89468882     -3.88377790
+    stage2       0.11589459      0.11208541
+    stage3       0.65831410      0.66264687
+    stage4       1.64890356      1.64179208
+    age          0.02016375      0.02039763
 
 The two fits agree closely, but not exactly: their posteriors of
 $\alpha$ differ a little, with means 1.07 and 1.02, as their vague
@@ -494,7 +494,7 @@ data.frame(model = names(fits), DIC = sapply(fits, function(f) f$dic$dic),
 
              model      DIC     WAIC
     1  exponential 293.6755 294.3544
-    2      Weibull 293.0917 294.6775
+    2      Weibull 293.0912 294.6772
     3   log-normal 294.9720 295.6256
     4 log-logistic 295.0072 295.1107
     5     Gompertz 294.0016 295.2770
@@ -582,10 +582,10 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
 |  | exponential | weibull | lognormal | loglogistic | gompertz | weibull_aft |
 |:---|---:|---:|---:|---:|---:|---:|
 | log marginal likelihood | 0 | 3.4e+00 | -2.4e-09 | 2.1e-08 | 1.9e-05 | 3.4e+00 |
-| fixed effects (sd) | 2.3e-05 | 2.3e-05 | 2.6e-06 | 1.1e-05 | 2.2e-05 | 2.2e-05 |
-| hyperparameters (sd) | — | 1.3e-04 | 1.5e-08 | 1.6e-08 | 3.1e-05 | 2.0e-05 |
+| fixed effects (sd) | 2.3e-05 | 2.8e-05 | 2.6e-06 | 1.1e-05 | 2.2e-05 | 2.2e-05 |
+| hyperparameters (sd) | — | 2.2e-04 | 1.5e-08 | 1.6e-08 | 3.1e-05 | 2.0e-05 |
 
-Four fixes explain them, as refits with the official program plus one
+Five fixes explain them, as refits with the official program plus one
 fix show:
 
 - The log marginal likelihoods of the two Weibull models are higher by
@@ -607,7 +607,15 @@ fix show:
   about 3e-4 posterior standard deviations, by amounts that change from
   run to run: R-INLA chooses a few of its routines at start-up by timing
   them, and for these models the choice changes the last digits of the
-  mode, in both builds. No single fix accounts for these differences.
+  mode, in both builds. With R-INLA’s clock held constant, as in the
+  package’s tests, single fixes account for them: fix 029 for the
+  Weibull models, through the last digits of R-INLA’s search for the
+  mode, and for the Gompertz model a portability bug of the official
+  macOS build ([R-INLA bug
+  054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+  with the default `cmin = -Inf` it takes the adaptive step of the
+  likelihood’s finite differences that other builds take only for
+  `cmin = Inf`.
 
 The official build also labels the log-logistic shape “alpha for
 qloglogisticsurv observations”, the name of another likelihood ([R-INLA

@@ -435,7 +435,7 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-Four fixes explain them, as refits with the official program plus one
+Five fixes explain them, as refits with the official program plus one
 fix show:
 
 * The log marginal likelihoods of the two Weibull models are higher by
@@ -456,7 +456,15 @@ fix show:
   about 3e-4 posterior standard deviations, by amounts that change from
   run to run: R-INLA chooses a few of its routines at start-up by timing
   them, and for these models the choice changes the last digits of the
-  mode, in both builds. No single fix accounts for these differences.
+  mode, in both builds. With R-INLA's clock held constant, as in the
+  package's tests, single fixes account for them: fix 029 for the
+  Weibull models, through the last digits of R-INLA's search for the
+  mode, and for the Gompertz model a portability bug of the official
+  macOS build
+  ([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+  with the default `cmin = -Inf` it takes the adaptive step of the
+  likelihood's finite differences that other builds take only for
+  `cmin = Inf`.
 
 The official build also labels the log-logistic shape "alpha for
 qloglogisticsurv observations", the name of another likelihood
