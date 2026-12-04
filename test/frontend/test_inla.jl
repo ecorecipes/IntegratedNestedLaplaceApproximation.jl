@@ -104,6 +104,13 @@ end
     end
 end
 
+@testset "The printed summary counts one hyperparameter and one node in the singular" begin
+    fit = inla(@inlaformula(y ~ 1 + f(g, IID())), (y = [1, 3, 0, 2, 5, 1], g = fill(1, 6)); family = Poisson())
+    printed = sprint(show, MIME("text/plain"), fit)
+    @test occursin("1 hyperparameter)", printed) && occursin("Random effect g: 1 node", printed)
+    @test sprint(show, fit) == "INLAResult(ExactNumerics, 1 hyperparameter)"
+end
+
 @testset "R's intercept rules and factor coding" begin
     df = DataFrame(y = collect(1.0:12), x = collect(0.5:0.5:6), grp = repeat(["a", "b", "c"], 4), h = repeat(["u", "v"], 6))
     names(f) = IntegratedNestedLaplaceApproximation.compile(f, df).fixed_names

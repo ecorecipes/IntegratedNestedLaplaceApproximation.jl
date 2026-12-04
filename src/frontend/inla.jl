@@ -772,21 +772,24 @@ struct INLAResult
 end
 
 Base.show(io::IO, r::INLAResult) =
-    print(io, "INLAResult($(nameof(typeof(r.theta.numerics))), $(length(r.theta.mode)) hyperparameters)")
+    print(io, "INLAResult($(nameof(typeof(r.theta.numerics))), $(counted(length(r.theta.mode), "hyperparameter")))")
+
+# "1 node", "2 nodes".
+counted(n::Integer, noun::AbstractString) = "$n $noun$(n == 1 ? "" : "s")"
 
 function Base.show(io::IO, ::MIME"text/plain", r::INLAResult)
     println(io, "INLAResult ($(nameof(typeof(r.theta.numerics)))$(libraries_note(r.libraries)), ",
-            "$(length(r.theta.mode)) hyperparameters)")
+            "$(counted(length(r.theta.mode), "hyperparameter")))")
     history = r.iterations
     if history !== nothing
         runs = length(history.track) + 1
-        println(io, "$runs INLA run$(runs == 1 ? "" : "s")", is_linear(history.model) ? " (linear model)" :
-                                                              history.converged ? ", converged" : ", not converged")
+        println(io, counted(runs, "INLA run"), is_linear(history.model) ? " (linear model)" :
+                                               history.converged ? ", converged" : ", not converged")
     end
     println(io, "\nFixed effects:")
     show(io, r.summary_fixed; summary = false, eltypes = false)
     for (name, df) in r.summary_random
-        print(io, "\n\nRandom effect $name: $(nrow(df)) nodes")
+        print(io, "\n\nRandom effect $name: $(counted(nrow(df), "node"))")
     end
     if nrow(r.summary_hyperpar) > 0
         println(io, "\n\nHyperparameters:")
