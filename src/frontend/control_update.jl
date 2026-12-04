@@ -73,7 +73,7 @@ end
     update_quadratic(p, θ, numerics)
 
 `Σᵢ -½ (zᵢ/σᵢ^±)²` of a [`ThetaUpdatePrior`](@ref) at `θ`; under
-[`INLACompat`](@ref) as inla_update_density and GMRFLib_ai_theta2z compute
+[`INLACompat`](@ref) as `inla_update_density` and `GMRFLib_ai_theta2z` compute
 it, `zᵢ = √λᵢ Σⱼ Vⱼᵢ (θⱼ - θ*ⱼ)` with the products fused into the running
 sum.
 """

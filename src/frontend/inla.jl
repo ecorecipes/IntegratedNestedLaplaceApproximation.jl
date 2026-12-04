@@ -237,33 +237,37 @@ of a [`CensoredPoisson`](@ref). `E`, `Ntrials`, `scale`, the values of `aux`,
 
 `lp_scale` is R-INLA's `lp.scale`: a scale number `k` for each observation
 (`missing`, `NaN` or 0 for none) whose likelihood then takes the predictor
-`offset + βₖ (A x)`, with hyperparameters `βₖ` ("beta[k] for lp_scale",
+`offset + βₖ (A x)`, with hyperparameters `βₖ` (`"beta[k] for lp_scale"`,
 last among the hyperparameters; identity scale, initial value 1, prior
 N(1, precision 10)). `control_lp_scale = (hyper = (theta2 = (prior = GaussianPrior(1, 1),
 initial = 0.5, fixed = true),),)` sets scale 2's (R-INLA's
 `control.lp.scale`). The reported linear predictor and fitted values stay
-unscaled, as in R-INLA. Families whose options come from the data (the classes
-of an ordinal family, the cure covariates of survival responses) are set up
-from the responses, and those that take covariates as auxiliary data (a
-[`BlendedGEV`](@ref)'s spread and tail) from its names. `control_fixed` sets the
-fixed-effect priors as in R-INLA: `mean`, `prec` (scalars, or Dicts by
-name), `mean_intercept` and `prec_intercept`, and the coding of factors,
-`expand_factor_strategy`: `"model.matrix"` (the default, R's coding, with
-missing factor values an error) or `"inla"` (one effect per level whatever
-the intercept, and none for a missing value, as needed for factors in the
-effect blocks of a stack; see [`LevelIndicatorTerm`](@ref)),
+unscaled, as in R-INLA.
+
+Families whose options come from the data (the classes of an ordinal family, the
+cure covariates of survival responses) are set up from the responses, and those
+that take covariates as auxiliary data (a [`BlendedGEV`](@ref)'s spread and
+tail) from its names.
+
+`control_fixed` sets the fixed-effect priors as in R-INLA: `mean`, `prec`
+(scalars, or Dicts by name), `mean_intercept` and `prec_intercept`, and the
+coding of factors, `expand_factor_strategy`: `"model.matrix"` (the default, R's
+coding, with missing factor values an error) or `"inla"` (one effect per level
+whatever the intercept, and none for a missing value, as needed for factors in
+the effect blocks of a stack; see [`LevelIndicatorTerm`](@ref)),
 `correlation_matrix = true`, which adds a linear combination for each fixed
 effect (see [`inla`](@ref)), and `remove_names`, fixed effects to leave out
-after the coding, e.g. `"(Intercept)"` to code factors as with an intercept
-and have none. `contrasts` is R's `contrasts` argument: the
-coding of factors under `"model.matrix"`, a `NamedTuple` or `Dict` giving
-for a factor a StatsModels coding (`DummyCoding(base = "b")`,
-`EffectsCoding()`, `HelmertCoding()`, ...), R's name of one (`"contr.sum"`,
-`"contr.helmert"`, `"contr.poly"`, ...) or a matrix, for which R's names of
-the columns are those of [`RContrasts`](@ref); factors not listed have R's
-defaults, `contr.treatment`, and `contr.poly` for ordered factors (ordered
-`CategoricalArray`s, with CategoricalArrays loaded). As in R-INLA, missing
-values of numeric covariates count as zero.
+after the coding, e.g. `"(Intercept)"` to code factors as with an intercept and
+have none.
+
+`contrasts` is R's `contrasts` argument: the coding of factors under
+`"model.matrix"`, a `NamedTuple` or `Dict` giving for a factor a StatsModels
+coding (`DummyCoding(base = "b")`, `EffectsCoding()`, `HelmertCoding()`, ...),
+R's name of one (`"contr.sum"`, `"contr.helmert"`, `"contr.poly"`, ...) or a
+matrix, for which R's names of the columns are those of [`RContrasts`](@ref);
+factors not listed have R's defaults, `contr.treatment`, and `contr.poly` for
+ordered factors (ordered `CategoricalArray`s, with CategoricalArrays loaded). As
+in R-INLA, missing values of numeric covariates count as zero.
 
 `control_expert = (globalconstr = (A = A, e = e),)` is R-INLA's
 `control.expert = list(globalconstr = list(A = A, e = e))`: constraints

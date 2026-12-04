@@ -25,8 +25,8 @@ arithmetic too). The normalising constant is numerical, as in R-INLA (see
 [`numerical_log_normalizing_constant`](@ref)).
 
 Hyperparameters: `log τ` (`LogGamma(1, 5e-5)`, initial 4) and
-`θ = logit ρ*` with `ρ* = (ρ - rho_min)/(rho_max - rho_min)` ("Rho_intern",
-`GaussianPrior(0, 10)`, initial 0). As in R-INLA, the user scale ("Rho") is
+`θ = logit ρ*` with `ρ* = (ρ - rho_min)/(rho_max - rho_min)` (`"Rho_intern"`,
+`GaussianPrior(0, 10)`, initial 0). As in R-INLA, the user scale (`"Rho"`) is
 `ρ* ∈ (0, 1)`, not `ρ`.
 """
 struct SLM <: AbstractLatentModel

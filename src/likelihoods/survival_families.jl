@@ -163,7 +163,7 @@ and `loglikelihood_qloglogistic`, inla-likelihood.c), used under
 [`INLACompat`](@ref) for `loglogistic`, `qloglogistic` and their survival
 versions: the CDF `1/(1 + λy^{-α})` (variant 0) or `1/(1 + (λy)^{-α})`
 (variant 1) and its log density, with R-INLA's λ (the quantile versions'
-from the quantile y_q: `(1/q - 1) y_qᵅ`, or `(1/(1/q - 1))^{1/α}/y_q`),
+from the quantile `y_q`: `(1/q - 1) y_qᵅ`, or `(1/(1/q - 1))^{1/α}/y_q`),
 libamath's `exp`, `log`, `log1p` and `pow`, and its fused products.
 """
 struct INLALogLogistic <: ContinuousUnivariateDistribution

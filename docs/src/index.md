@@ -37,6 +37,10 @@ to machine precision where feasible. It builds on standard packages:
 * **Model criteria and sampling:** DIC, WAIC, CPO and PIT, GCPO,
   residuals, linear combinations, and joint posterior and hyperparameter
   samples.
+* **Excursion sets and contour maps:** joint excursion sets, contour
+  credible regions and the uncertainty of contour maps, for Gaussian models
+  and fits, as the R package excursions computes them
+  ([Excursion sets and contour maps](@ref)).
 * **inlabru:**
   * components with mappers;
   * non-linear predictors fitted by iterated INLA;

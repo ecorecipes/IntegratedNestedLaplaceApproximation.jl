@@ -389,7 +389,7 @@ R-INLA's S3 methods are:
 | Entry | Status | Julia, or why not |
 |:--|:--|:--|
 | `q.location`, `q.spread`, `q.mix` | covered | `BlendedGEV`'s `q_location`, `q_spread`, `q_mix` |
-| `beta.ab` | n/a | the inla program ignores it ("argument beta_ab is not used") |
+| `beta.ab` | n/a | the inla program ignores it (`"argument beta_ab is not used"`) |
 
 ### `control.sem`
 

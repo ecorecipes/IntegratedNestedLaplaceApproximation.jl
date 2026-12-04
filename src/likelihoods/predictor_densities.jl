@@ -55,7 +55,7 @@ linear predictor `η` (identity link) when `η ~ Gamma(a, b s)`,
 with shape `a = exp(θ₁)` and rate `b = exp(θ₂)` (log-gamma(100, 100) priors,
 initial values 0), and `s` the auxiliary data `scale` (R-INLA's `scale`, 1
 by default). R-INLA's normalising constant has the wrong sign,
-`-a log(b s) - log Γ(a)` (loglikelihood_iid_gamma, inla-likelihood.c), a bug
+`-a log(b s) - log Γ(a)` (`loglikelihood_iid_gamma`, inla-likelihood.c), a bug
 fixed under both numerics; with it R-INLA cannot fit the family unless its
 hyperparameters are fixed. Used as [`IIDLogitBeta`](@ref) is:
 

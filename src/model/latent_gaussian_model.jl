@@ -131,7 +131,7 @@ end
 """
     rinla_constraint_order(model)
 
-The rows of `model.constraints` in R-INLA's order (GMRFLib_preopt_init): the
+The rows of `model.constraints` in R-INLA's order (`GMRFLib_preopt_init`): the
 plain sum-to-zero constraints of the terms (`f_sumzero`, see
 [`LatentTerm`](@ref)), then the terms' other constraints, then the global
 ones, each group in term order. The constrained solves round differently in
@@ -265,7 +265,7 @@ end
 """
     compat_mean_constant(model, full)
 
-The constant `-½ Σᵢ bᵢμᵢ` of the terms with a prior mean, as GMRFLib_bnew
+The constant `-½ Σᵢ bᵢμᵢ` of the terms with a prior mean, as `GMRFLib_bnew`
 sums it over the latent nodes ([`prior_linear_term`](@ref) under
 [`INLACompat`](@ref)). R-INLA adds it to the Laplace approximation's value
 before `extra()`'s priors and constants; `-0.0` without such terms.

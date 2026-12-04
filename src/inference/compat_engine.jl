@@ -45,7 +45,7 @@ end
 """
     CompatPreopt
 
-What GMRFLib_preopt_init builds for a model, for [`INLACompat`](@ref): the
+What `GMRFLib_preopt_init` builds for a model, for [`INLACompat`](@ref): the
 rows of `A` (the linear predictor), the columns of the rows the likelihood
 sees (`Aᵀb`), for each pair of latent nodes the terms `A[r, i] A[r, j]` of
 `AᵀDA`, the pattern of the posterior precision (the latent and likelihood
@@ -248,7 +248,7 @@ end
 """
     compat_newton_mode(setting, pre, x0, step_factor, max_iterations, damping)
 
-[`newton_mode`](@ref) as GMRFLib_init_GMRF_approximation_store computes it,
+[`newton_mode`](@ref) as `GMRFLib_init_GMRF_approximation_store` computes it,
 on the model's [`CompatPreopt`](@ref): the linear predictor, the
 likelihood's expansion, the precision and linear term, the factorisation
 and the constrained mean of each iteration in R-INLA's order, and
@@ -346,8 +346,8 @@ compat_diagonal_terms(pre::CompatPreopt, i::Integer) =
 
 [`initial_latent`](@ref) as inla.c computes it on the pre-opt
 representation: the pseudo-observations, the scales `1/(1 + Σᵣ A[r, i]²)`
-(the terms `A[r, i] A[r, i]` of `AᵀA` by GMRFLib_dsum, or with a
-`control.predictor` matrix the squares of `pAA`'s column by GMRFLib_dssqr),
+(the terms `A[r, i] A[r, i]` of `AᵀA` by `GMRFLib_dsum`, or with a
+`control.predictor` matrix the squares of `pAA`'s column by `GMRFLib_dssqr`),
 and the gradient steps with the likelihood's rows of the predictor, `Aᵀe`
 and the dot products of GMRFLib and ArmPL.
 """

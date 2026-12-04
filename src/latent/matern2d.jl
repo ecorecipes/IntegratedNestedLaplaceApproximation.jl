@@ -23,7 +23,7 @@ in R-INLA (see [`numerical_log_normalizing_constant`](@ref)). Under
 lattice neighbourhood of `ν + 1` cells in each direction, zeros included.
 
 Hyperparameters: `log τ` (`LogGamma(1, 5e-5)`, initial 4) and `log r`
-("Range_intern"/"Range", `LogGamma(1, 0.01)`, initial 2).
+(`"Range_intern"`/`"Range"`, `LogGamma(1, 0.01)`, initial 2).
 """
 struct Matern2D <: AbstractLatentModel
     nrow::Int

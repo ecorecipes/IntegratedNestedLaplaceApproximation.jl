@@ -380,7 +380,7 @@ end
 """
     taucs_logdet(F::TaucsFactor)
 
-`log|Q|` as GMRFLib_log_determinant_TAUCS computes it: twice the sum of the
+`log|Q|` as `GMRFLib_log_determinant_TAUCS` computes it: twice the sum of the
 logarithms of the diagonal of `L`, in blocks of 64 summed by GMRFLib's
 `dsum`.
 """
@@ -520,7 +520,7 @@ end
     taucs_qinv(F::TaucsFactor) -> SparseMatrixCSC
 
 `Q⁻¹` on the pattern of `L + Lᵀ` in the permuted order, by the recursions
-of GMRFLib_compute_Qinv_TAUCS_compute: for the columns j from the last,
+of `GMRFLib_compute_Qinv_TAUCS_compute`: for the columns j from the last,
 `Σᵢⱼ = (δᵢⱼ/Lᵢᵢ - Σₖ Lₖᵢ Σₖⱼ) / Lᵢᵢ` for the rows i of row j of `L`, from
 the diagonal up, with GMRFLib's vectorised sparse dot product.
 """

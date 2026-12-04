@@ -110,7 +110,7 @@ The public names follow Julia's conventions, with the module as namespace:
    Distributions' for collections and distribution-like objects (`rand`,
    `vcat`), GeoInterface's for geometries and coordinate reference systems;
 4. Julia's case and grammar: types in UpperCamelCase, functions in
-   lowercase snake_case, verbs for functions that compute or transform,
+   lowercase snake\_case, verbs for functions that compute or transform,
    nouns for queries, objects from their types' constructors;
 5. R's names are found through the documentation: every docstring names
    its R counterpart, and the coverage pages map R's names to the
@@ -133,7 +133,7 @@ read are not applicable.
 The package is MIT-licensed, except the files derived from fmesher, which
 stay under fmesher's Mozilla Public License 2.0 inside it, each with a
 header, all listed in `NOTICE` ([Licences](@ref)). The companion
-INLACompatGPL and its library INLACompatGPL_jll are separate packages under
+INLACompatGPL and its library `INLACompatGPL_jll` are separate packages under
 GPL-3.0-or-later. The three repositories are public under
 github.com/ecorecipes and registered in ecorecipes/EcorecipesRegistry.
 Continuous integration runs on GitHub-hosted runners; the parity suite with

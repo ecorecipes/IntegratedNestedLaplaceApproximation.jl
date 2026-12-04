@@ -23,8 +23,8 @@ normalising constant is
     2(n - r) log(1/√(2π)) + (n - r)/2 (log κ + log τ - 2 log a).
 
 Hyperparameters: `log τ` (`LogGamma(1, 5e-5)`, initial 4) and `log a`
-("Scale parameter a_intern", `LogGamma(10, 10)`, initial 0; its user-scale
-name keeps R-INLA's spelling, "Scale paramter a").
+(`"Scale parameter a_intern"`, `LogGamma(10, 10)`, initial 0; its user-scale
+name keeps R-INLA's spelling, `"Scale paramter a"`).
 """
 struct Besag2 <: AbstractLatentModel
     besag::Besag

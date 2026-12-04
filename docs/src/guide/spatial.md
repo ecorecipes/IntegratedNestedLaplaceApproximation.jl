@@ -174,26 +174,27 @@ off; `ExactNumerics` keeps both, and agrees with sf's `st_transform`.
 ## GeoInterface geometries
 
 The package's [`Polygon`](@ref), [`Polyline`](@ref) and [`MultiPoint`](@ref)
-implement GeoInterface's traits, and [`crs`](@ref) is GeoInterface's own
-`crs` (the function that Rasters.jl and other packages export), whose
-values, [`CRS`](@ref)s, are GeoFormatTypes CRS formats. Any GeoInterface
-geometry (Shapefile.jl's, GeoDataFrames.jl's, LibGEOS.jl's,
+implement GeoInterface's traits, and [`crs`](@ref) is GeoInterface's own `crs`
+(the function that Rasters.jl and other packages export), whose values,
+[`CRS`](@ref)s, are GeoFormatTypes CRS formats.
+
+Any GeoInterface geometry (Shapefile.jl's, GeoDataFrames.jl's, LibGEOS.jl's,
 GeometryBasics.jl's and others') serves where the package's do: as a mesh's
-boundary, interior lines or points ([`mesh_2d`](@ref), [`rcdt_2d`](@ref)),
-as integration samplers (alone, in a vector, in a table with a `geometry`
-column such as GeoDataFrames', whose CRS its geometries take, or as a
-feature collection, its features' `weight` properties as the samplers'
-weights), and as the domain of [`pixels`](@ref)' mask,
-[`mesh_intersection`](@ref), [`hexagon_lattice`](@ref),
-[`mesh_contains`](@ref), [`nonconvex_hull`](@ref), [`bounding_box`](@ref)
-and [`PolygonCovariate`](@ref). Their CRSs (GeoFormatTypes values) are read
-as `CRS(format)`, and `Polygon(geometry)`, `Polyline(geometry)` and
-`MultiPoint(geometry)` convert them explicitly, and
-[`transform_crs`](@ref) transforms them (into the package's types). A
-multipolygon becomes one `Polygon` of all its rings, which the even-odd rule
+boundary, interior lines or points ([`mesh_2d`](@ref), [`rcdt_2d`](@ref)), as
+integration samplers (alone, in a vector, in a table with a `geometry` column
+such as GeoDataFrames', whose CRS its geometries take, or as a feature
+collection, its features' `weight` properties as the samplers' weights), and
+as the domain of [`pixels`](@ref)' mask, [`mesh_intersection`](@ref),
+[`hexagon_lattice`](@ref), [`mesh_contains`](@ref), [`nonconvex_hull`](@ref),
+[`bounding_box`](@ref) and [`PolygonCovariate`](@ref). Their CRSs
+(GeoFormatTypes values) are read as `CRS(format)`, and `Polygon(geometry)`,
+`Polyline(geometry)` and `MultiPoint(geometry)` convert them explicitly, and
+[`transform_crs`](@ref) transforms them (into the package's types).
+
+A multipolygon becomes one `Polygon` of all its rings, which the even-odd rule
 reads as the union of its polygons, as sf does for valid ones; a ring is a
-hole if an odd number of the others enclose it, and the overlaps of an
-invalid multipolygon's polygons are left out.
+hole if an odd number of the others enclose it, and the overlaps of an invalid
+multipolygon's polygons are left out.
 
 ```julia
 using Shapefile                                     # or GeoDataFrames, LibGEOS, ...
@@ -371,7 +372,6 @@ of θ has a higher one, where the field interpolates the data and the
 observations' precision sits at the mode of its default prior
 (`log τ ≈ 9.9`).
 
-<!-- M19: stacks, groups, spheres, degree-2 meshes, spde3. -->
 ## Stacks and predictor matrices
 
 R-INLA's `inla.stack` workflow assembles observation and prediction blocks

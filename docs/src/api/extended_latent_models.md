@@ -14,7 +14,6 @@ Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["latent/ou.jl", "latent/crw2.jl", "latent/rw2d.jl", "latent/generic3.jl", "latent/multivariate_iid.jl", "latent/dmatern.jl", "latent/user_defined.jl", "latent/scopy.jl", "latent/besag2.jl", "latent/intslope.jl"]
 ```
 
-<!-- M18: the remaining R-INLA latent models. -->
 ## Further latent models
 
 Fractional Gaussian noise, the lattice Matérn field, the spatial lag model,

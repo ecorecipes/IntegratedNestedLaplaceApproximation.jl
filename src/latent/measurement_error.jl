@@ -22,10 +22,10 @@ normalising constant adds the likelihood of `w`,
 
 `vᵢ = 1/(1/(sᵢτ_u) + 1/τ_x)`.
 
-Hyperparameters, in R-INLA's order: `β` ("MEC beta", `GaussianPrior(1, 0.001)`,
-initial 1, through `range` as for [`Copy`](@ref)), `log τ_u` ("MEC prec_u",
-`LogGamma(1, 1e-4)`, fixed at `log 10⁴`), `μ_x` ("MEC mean_x",
-`GaussianPrior(0, 1e-4)`, fixed at 0) and `log τ_x` ("MEC prec_x",
+Hyperparameters, in R-INLA's order: `β` (`"MEC beta"`, `GaussianPrior(1, 0.001)`,
+initial 1, through `range` as for [`Copy`](@ref)), `log τ_u` (`"MEC prec_u"`,
+`LogGamma(1, 1e-4)`, fixed at `log 10⁴`), `μ_x` (`"MEC mean_x"`,
+`GaussianPrior(0, 1e-4)`, fixed at 0) and `log τ_x` (`"MEC prec_x"`,
 `LogGamma(1, 10⁴)`, fixed at `log 10⁻⁴`): by default a fixed effect `βw`.
 R writes the initial values to the inla program with 7 significant digits
 (`±9.21034`); [`INLACompat`](@ref) uses those for the default fixed values,
@@ -64,8 +64,8 @@ values = w)`: the predictor holds `νᵢ = β xᵢ` for a true covariate
 precision with a prior mean ([`prior_mean`](@ref)) and the exact
 normalising constant `(n - r)(log(1/√(2π)) + ½(log τ_u + mean(log s) - log β²))`.
 
-Hyperparameters: `β` ("MEB beta", `GaussianPrior(1, 0.001)`, initial 1,
-through `range`) and `log τ_u` ("MEB prec_u", `LogGamma(1, 1e-4)`, initial
+Hyperparameters: `β` (`"MEB beta"`, `GaussianPrior(1, 0.001)`, initial 1,
+through `range`) and `log τ_u` (`"MEB prec_u"`, `LogGamma(1, 1e-4)`, initial
 `log 1000`).
 """
 struct MEB <: AbstractLatentModel

@@ -35,19 +35,24 @@ Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["spde/mesh_helpers.jl"]
 ```
 
-<!-- M19: meshes on the sphere, degree-2 1-D meshes, spde3. -->
+## Meshes on the sphere, degree-2 1-D meshes and `spde3`
+
 ```@autodocs
 Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["spde/sphere.jl", "spde/bspline.jl", "spde/spde3.jl", "spde/fem_extras.jl", "spde/basis_extras.jl"]
 ```
 
-<!-- fmesher's tensor product function spaces. -->
+## fmesher's tensor product function spaces
+
 ```@autodocs
 Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["spde/tensor.jl"]
 ```
 
-<!-- fmesher's 2-D mesh generator (fmesher_rcdt), ported as a submodule. -->
+## fmesher's 2-D mesh generator
+
+fmesher's `fmesher_rcdt`, ported as a submodule.
+
 ```@docs
 IntegratedNestedLaplaceApproximation.FmesherRCDT
 IntegratedNestedLaplaceApproximation.FmesherRCDT.fmesher_rcdt
