@@ -61,10 +61,12 @@ Gómez-Rubio (2020, sec. 7.2) fits the BYM model and other models for
 areal data in the same way. The data are the deaths from oral cavity
 cancer in Germany of Knorr-Held and Raßer (2000), also analysed by Rue
 and Held (2005). The model is fitted with integrated nested Laplace
-approximations (INLA, Rue et al. 2009), and the maps are drawn with
-Plots.jl (Christ et al. 2023). The [R
-vignette](R/03_disease_mapping.qmd) fits the same models with R-INLA
-(Rue et al. 2017; van Niekerk et al. 2023).
+approximations (INLA, Rue et al. 2009) in
+IntegratedNestedLaplaceApproximation.jl (Frost 2026b), a Julia (Bezanson
+et al. 2017) package, and the maps are drawn with Plots.jl (Christ et
+al. 2023). The [R vignette](R/44_disease_mapping.qmd) fits the same
+models with R-INLA (Rue et al. 2026, 2017; van Niekerk et al. 2023) in R
+(R Core Team 2026).
 
 ## Setup
 
@@ -166,7 +168,7 @@ district_map(germany.SMR; title = "SMR")
 <div id="fig-smr">
 
 <img
-src="03_disease_mapping_files/figure-commonmark/fig-smr-output-1.png"
+src="44_disease_mapping_files/figure-commonmark/fig-smr-output-1.png"
 width="536" height="575" />
 
 Figure 1: Standardised mortality ratios of oral cavity cancer in the
@@ -304,7 +306,7 @@ plot(grid, pdf.(phi, grid); xlabel = "φ", ylabel = "density", legend = false, l
 
 <div id="fig-phi">
 
-![](03_disease_mapping_files/figure-commonmark/fig-phi-output-1.svg)
+![](44_disease_mapping_files/figure-commonmark/fig-phi-output-1.svg)
 
 Figure 2: Posterior density of the proportion of spatially structured
 variance, $\phi$.
@@ -341,7 +343,7 @@ district_map(b.mean; title = "b")
 
 <div id="fig-b">
 
-<img src="03_disease_mapping_files/figure-commonmark/fig-b-output-1.png"
+<img src="44_disease_mapping_files/figure-commonmark/fig-b-output-1.png"
 width="536" height="575" />
 
 Figure 3: Posterior means of the area effects b of the BYM2 model.
@@ -378,7 +380,7 @@ district_map(germany.RR; title = "relative risk")
 <div id="fig-rr">
 
 <img
-src="03_disease_mapping_files/figure-commonmark/fig-rr-output-1.png"
+src="44_disease_mapping_files/figure-commonmark/fig-rr-output-1.png"
 width="536" height="575" />
 
 Figure 4: Posterior means of the relative risks.
@@ -398,7 +400,7 @@ png_figure(p)
 <div id="fig-shrinkage">
 
 <img
-src="03_disease_mapping_files/figure-commonmark/fig-shrinkage-output-1.png"
+src="44_disease_mapping_files/figure-commonmark/fig-shrinkage-output-1.png"
 width="645" height="461" />
 
 Figure 5: Posterior mean relative risk against the SMR, with points
@@ -428,7 +430,7 @@ district_map(germany.exceedance; title = "P(θ > 1.2)", clims = (0, 1))
 <div id="fig-exceedance">
 
 <img
-src="03_disease_mapping_files/figure-commonmark/fig-exceedance-output-1.png"
+src="44_disease_mapping_files/figure-commonmark/fig-exceedance-output-1.png"
 width="536" height="575" />
 
 Figure 6: Posterior probabilities that the relative risk exceeds 1.2.
@@ -471,7 +473,7 @@ plot(s.ID, s.mean; ribbon = (s.mean .- s[!, "0.025quant"], s[!, "0.975quant"] .-
 
 <div id="fig-smooth">
 
-![](03_disease_mapping_files/figure-commonmark/fig-smooth-output-1.svg)
+![](44_disease_mapping_files/figure-commonmark/fig-smooth-output-1.svg)
 
 Figure 7: Smooth effect of the smoking index on the log relative risk:
 posterior mean and 95% credible interval.
@@ -502,11 +504,11 @@ smaller DIC and WAIC: a linear effect of smoking is enough here.
 
 ## Comparison with R-INLA
 
-The [R vignette](R/03_disease_mapping.qmd) fits the linear model with
+The [R vignette](R/44_disease_mapping.qmd) fits the linear model with
 R-INLA’s official build and with the forked build that carries the fixes
 of the R-INLA bugs that this package fixes. Here the same model is also
 fitted with `INLACompat()`, which reproduces R-INLA’s approximations and
-needs the companion package INLACompatGPL:
+needs the companion package INLACompatGPL (Frost 2026a):
 
 ``` julia
 using INLACompatGPL
@@ -561,8 +563,8 @@ In this vignette we:
 <div id="ref-besag1974spatial" class="csl-entry">
 
 Besag, Julian. 1974. “Spatial Interaction and the Statistical Analysis
-of Lattice Systems.” *Journal of the Royal Statistical Society: Series B
-(Methodological)* 36 (2): 192–225.
+of Lattice Systems.” *Journal of the Royal Statistical Society Series B:
+Statistical Methodology* 36 (2): 192–225.
 <https://doi.org/10.1111/j.2517-6161.1974.tb00999.x>.
 
 </div>
@@ -576,6 +578,14 @@ the Institute of Statistical Mathematics* 43 (1): 1–20.
 
 </div>
 
+<div id="ref-bezanson2017julia" class="csl-entry">
+
+Bezanson, Jeff, Alan Edelman, Stefan Karpinski, and Viral B. Shah. 2017.
+“Julia: A Fresh Approach to Numerical Computing.” *SIAM Review* 59 (1):
+65–98. <https://doi.org/10.1137/141000671>.
+
+</div>
+
 <div id="ref-christ2023plots" class="csl-entry">
 
 Christ, Simon, Daniel Schwabeneder, Christopher Rackauckas, Michael
@@ -586,14 +596,34 @@ for the Julia Programming Language.” *Journal of Open Research Software*
 
 </div>
 
-<div id="ref-gomezrubio2020bayesian" class="csl-entry">
+<div id="ref-frost2026inlacompatgpl" class="csl-entry">
+
+Frost, Simon. 2026a. *<span class="nocase">INLACompatGPL.jl</span>:
+GPL-Licensed Companion of
+<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
+R-INLA’s GSL, Rmath and Inlabru Code for INLACompat*.
+<https://github.com/ecorecipes/INLACompatGPL.jl>.
+
+</div>
+
+<div id="ref-frost2026integratednestedlaplaceapproximation"
+class="csl-entry">
+
+Frost, Simon. 2026b.
+*<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
+Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+<https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
+
+</div>
+
+<div id="ref-gomezrubio2020bayesianinference" class="csl-entry">
 
 Gómez-Rubio, Virgilio. 2020. *Bayesian Inference with INLA*. Chapman &
 Hall/CRC. <https://doi.org/10.1201/9781315175584>.
 
 </div>
 
-<div id="ref-knorrheld2000bayesian" class="csl-entry">
+<div id="ref-knorrheld2000bayesiandetection" class="csl-entry">
 
 Knorr-Held, Leonhard, and Günter Raßer. 2000. “Bayesian Detection of
 Clusters and Discontinuities in Disease Maps.” *Biometrics* 56 (1):
@@ -626,6 +656,14 @@ Statistics & Data Analysis* 181: 107692.
 
 </div>
 
+<div id="ref-rcoreteam2026r" class="csl-entry">
+
+R Core Team. 2026. *R: A Language and Environment for Statistical
+Computing*. R Foundation for Statistical Computing.
+<https://www.R-project.org/>.
+
+</div>
+
 <div id="ref-richardson2004interpreting" class="csl-entry">
 
 Richardson, Sylvia, Andrew Thomson, Nicky Best, and Paul Elliott. 2004.
@@ -637,18 +675,26 @@ Studies.” *Environmental Health Perspectives* 112 (9): 1016–25.
 
 <div id="ref-riebler2016intuitive" class="csl-entry">
 
-Riebler, Andrea, Sigrunn H. Sørbye, Daniel Simpson, and Håvard Rue.
-2016. “An Intuitive Bayesian Spatial Model for Disease Mapping That
-Accounts for Scaling.” *Statistical Methods in Medical Research* 25 (4):
-1145–65. <https://doi.org/10.1177/0962280216660421>.
+Riebler, Andrea, Sigrunn H Sørbye, Daniel Simpson, and Håvard Rue. 2016.
+“An Intuitive Bayesian Spatial Model for Disease Mapping That Accounts
+for Scaling.” *Statistical Methods in Medical Research* 25 (4): 1145–65.
+<https://doi.org/10.1177/0962280216660421>.
 
 </div>
 
 <div id="ref-rue2005gaussian" class="csl-entry">
 
-Rue, Håvard, and Leonhard Held. 2005. *Gaussian Markov Random Fields:
-Theory and Applications*. Chapman & Hall/CRC.
-<https://doi.org/10.1201/9780203492024>.
+Rue, Havard, and Leonhard Held. 2005. *Gaussian Markov Random Fields*.
+Chapman & Hall/CRC. <https://doi.org/10.1201/9780203492024>.
+
+</div>
+
+<div id="ref-rue2026inla" class="csl-entry">
+
+Rue, Håvard, Finn Lindgren, Esmail Abdul Fattah, Elias Teixeira
+Krainski, and Sara Martino. 2026. *INLA: Full Bayesian Analysis of
+Latent Gaussian Models Using Integrated Nested Laplace Approximations*.
+<https://www.r-inla.org>.
 
 </div>
 
@@ -656,8 +702,8 @@ Theory and Applications*. Chapman & Hall/CRC.
 
 Rue, Håvard, Sara Martino, and Nicolas Chopin. 2009. “Approximate
 Bayesian Inference for Latent Gaussian Models by Using Integrated Nested
-Laplace Approximations.” *Journal of the Royal Statistical Society:
-Series B (Statistical Methodology)* 71 (2): 319–92.
+Laplace Approximations.” *Journal of the Royal Statistical Society
+Series B: Statistical Methodology* 71 (2): 319–92.
 <https://doi.org/10.1111/j.1467-9868.2008.00700.x>.
 
 </div>
@@ -666,8 +712,8 @@ Series B (Statistical Methodology)* 71 (2): 319–92.
 
 Rue, Håvard, Andrea Riebler, Sigrunn H. Sørbye, Janine B. Illian, Daniel
 P. Simpson, and Finn K. Lindgren. 2017. “Bayesian Computing with INLA: A
-Review.” *Annual Review of Statistics and Its Application* 4: 395–421.
-<https://doi.org/10.1146/annurev-statistics-060116-054045>.
+Review.” *Annual Review of Statistics and Its Application* 4 (1):
+395–421. <https://doi.org/10.1146/annurev-statistics-060116-054045>.
 
 </div>
 
@@ -691,10 +737,9 @@ Statistics* 8: 39–51. <https://doi.org/10.1016/j.spasta.2013.06.004>.
 <div id="ref-spiegelhalter2002bayesian" class="csl-entry">
 
 Spiegelhalter, David J., Nicola G. Best, Bradley P. Carlin, and Angelika
-van der Linde. 2002. “Bayesian Measures of Model Complexity and Fit.”
-*Journal of the Royal Statistical Society: Series B (Statistical
-Methodology)* 64 (4): 583–639.
-<https://doi.org/10.1111/1467-9868.00353>.
+Van Der Linde. 2002. “Bayesian Measures of Model Complexity and Fit.”
+*Journal of the Royal Statistical Society Series B: Statistical
+Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 
 </div>
 
@@ -703,7 +748,7 @@ Methodology)* 64 (4): 583–639.
 Watanabe, Sumio. 2010. “Asymptotic Equivalence of Bayes Cross Validation
 and Widely Applicable Information Criterion in Singular Learning
 Theory.” *Journal of Machine Learning Research* 11 (116): 3571–94.
-<https://www.jmlr.org/papers/v11/watanabe10a.html>.
+<https://jmlr.org/papers/v11/watanabe10a.html>.
 
 </div>
 

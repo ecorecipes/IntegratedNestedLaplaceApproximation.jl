@@ -3,7 +3,7 @@
 ## vignettes read identical inputs. Run from this directory, for every
 ## vignette or for the ones named:
 ##   Rscript export_data.R
-##   Rscript export_data.R 03_disease_mapping
+##   Rscript export_data.R 44_disease_mapping
 ## Provenance and licences are listed in README.md.
 if (nzchar(Sys.getenv("INLA_REFERENCE_SETUP"))) source(Sys.getenv("INLA_REFERENCE_SETUP"))
 suppressPackageStartupMessages(library(INLA))
@@ -40,6 +40,31 @@ germany_map <- function() {
     }))
 }
 
+## R-INLA's Epil with the centred covariates of its example, computed here so
+## that both languages read the same values.
+epil <- function() {
+    data(Epil, package = "INLA")
+    center <- function(x) x - mean(x)
+    Epil$CTrt <- center(Epil$Trt)
+    Epil$ClBase4 <- center(log(Epil$Base / 4))
+    Epil$CV4 <- center(Epil$V4)
+    Epil$ClAge <- center(log(Epil$Age))
+    Epil$CBT <- center(Epil$Trt * Epil$ClBase4)
+    Epil
+}
+
+## spData's North Carolina SIDS data (CC0): births, SIDS deaths and non-white
+## births by county, 1974-78, with the proportion of non-white births and the
+## expected deaths (births times the overall rate).
+nc_sids <- function() {
+    data(nc.sids, package = "spData")
+    sids <- data.frame(county = rownames(nc.sids), id = nc.sids$CNTY.ID, births = nc.sids$BIR74,
+                       deaths = nc.sids$SID74, nonwhite = nc.sids$NWBIR74)
+    sids$nonwhite_prop <- sids$nonwhite / sids$births
+    sids$expected <- sids$births * sum(sids$deaths) / sum(sids$births)
+    sids
+}
+
 exports <- list(
     "01_glmm" = function() {
         data(Seeds, package = "INLA")
@@ -50,12 +75,12 @@ exports <- list(
         out(Tokyo, "02_time_series", "tokyo.csv")
         out(Drivers, "02_time_series", "drivers.csv")
     },
-    "03_disease_mapping" = function() {
+    "44_disease_mapping" = function() {
         data(Germany, package = "INLA")
-        out(Germany, "03_disease_mapping", "germany.csv")
-        out(graph_edges(system.file("demodata/germany.graph", package = "INLA")), "03_disease_mapping",
+        out(Germany, "44_disease_mapping", "germany.csv")
+        out(graph_edges(system.file("demodata/germany.graph", package = "INLA")), "44_disease_mapping",
             "germany_graph.csv")
-        out(germany_map(), "03_disease_mapping", "germany_map.csv", quote = FALSE)
+        out(germany_map(), "44_disease_mapping", "germany_map.csv", quote = FALSE)
     },
     "04_survival" = function() {
         data(Kidney, package = "INLA")
@@ -66,16 +91,26 @@ exports <- list(
         out(SPDEtoy, "05_spde", "spdetoy.csv")
     },
     "08_criteria_sampling" = function() {
-        ## Epil with the centred covariates of R-INLA's example, computed here
-        ## so that both sides read the same values.
-        data(Epil, package = "INLA")
-        center <- function(x) x - mean(x)
-        Epil$CTrt <- center(Epil$Trt)
-        Epil$ClBase4 <- center(log(Epil$Base / 4))
-        Epil$CV4 <- center(Epil$V4)
-        Epil$ClAge <- center(log(Epil$Age))
-        Epil$CBT <- center(Epil$Trt * Epil$ClBase4)
-        out(Epil, "08_criteria_sampling", "epil.csv")
+        out(epil(), "08_criteria_sampling", "epil.csv")
+    },
+    "01_inla_basics" = function() {
+        data(Surg, package = "INLA")
+        out(Surg, "01_inla_basics", "surg.csv")
+    },
+    "04_posterior_marginals" = function() {
+        out(epil(), "04_posterior_marginals", "epil.csv")
+    },
+    "09_model_criteria" = function() {
+        out(epil(), "09_model_criteria", "epil.csv")
+        out(nc_sids(), "09_model_criteria", "sids.csv")
+    },
+    "12_glmm_binomial" = function() {
+        data(Seeds, package = "INLA")
+        out(Seeds, "12_glmm_binomial", "seeds.csv")
+    },
+    "05_predictor_matrix" = function() {
+        data(Tokyo, package = "INLA")
+        out(Tokyo, "05_predictor_matrix", "tokyo.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

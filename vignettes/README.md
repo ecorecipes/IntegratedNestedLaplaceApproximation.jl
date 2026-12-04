@@ -21,7 +21,7 @@ are checked in so the vignettes can be browsed on GitHub; re-render them
 after changing a `.qmd` or the package. HTML and PDF renders are
 local-only build artifacts.
 
-The vignettes are being rewritten in this form. `03_disease_mapping` is
+The vignettes are being rewritten in this form. `44_disease_mapping` is
 the first; the others (below) are the previous vignettes, kept until
 their rewrites replace them.
 
@@ -36,8 +36,8 @@ ragg, callr, jsonlite, knitr and rmarkdown):
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 quarto render _warmup.qmd --output -    # warm up; see below
 quarto call engine julia stop
-quarto render 03_disease_mapping/R/03_disease_mapping.qmd   # first: it writes R/results_*.json
-quarto render 03_disease_mapping/03_disease_mapping.qmd
+quarto render 44_disease_mapping/R/44_disease_mapping.qmd   # first: it writes R/results_*.json
+quarto render 44_disease_mapping/44_disease_mapping.qmd
 quarto call engine julia stop
 ```
 
@@ -108,7 +108,7 @@ Datasets from R packages are exported to CSV by `export_data.R`, for
 every vignette or for those named:
 
 ```bash
-Rscript export_data.R 03_disease_mapping
+Rscript export_data.R 44_disease_mapping
 ```
 
 Data that are distributed under the GNU General Public License, or
@@ -119,9 +119,9 @@ Julia package.
 
 | File | Source | Licence |
 |---|---|---|
-| `03_disease_mapping/germany.csv` | R-INLA's `Germany`: deaths from oral cavity cancer in the 544 districts of Germany, 1986–1990 (Knorr-Held and Raßer, 2000, *Biometrics* 56, 13–21; Rue and Held, 2005, *Gaussian Markov Random Fields*) | MIT (R-INLA) |
-| `03_disease_mapping/germany_graph.csv` | R-INLA's `demodata/germany.graph`, the districts' neighbours, as its edges `i < j` | MIT (R-INLA) |
-| `03_disease_mapping/germany_map.csv` | R-INLA's `demodata/Bym.map`, the districts' boundaries, one row per vertex | MIT (R-INLA) |
+| `44_disease_mapping/germany.csv` | R-INLA's `Germany`: deaths from oral cavity cancer in the 544 districts of Germany, 1986–1990 (Knorr-Held and Raßer, 2000, *Biometrics* 56, 13–21; Rue and Held, 2005, *Gaussian Markov Random Fields*) | MIT (R-INLA) |
+| `44_disease_mapping/germany_graph.csv` | R-INLA's `demodata/germany.graph`, the districts' neighbours, as its edges `i < j` | MIT (R-INLA) |
+| `44_disease_mapping/germany_map.csv` | R-INLA's `demodata/Bym.map`, the districts' boundaries, one row per vertex | MIT (R-INLA) |
 
 ## Index
 

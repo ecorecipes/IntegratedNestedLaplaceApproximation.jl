@@ -61,9 +61,13 @@ with PC priors, maps of the relative risks, and exceedance probabilities.
 for areal data in the same way. The data are the deaths from oral cavity
 cancer in Germany of @knorrheld2000bayesiandetection, also analysed by
 @rue2005gaussian. The model is fitted with integrated nested Laplace
-approximations [INLA, @rue2009approximate], and the maps are drawn with
-Plots.jl [@christ2023plots]. The [R vignette](R/03_disease_mapping.qmd)
-fits the same models with R-INLA [@rue2017bayesian; @vanniekerk2023new].
+approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the maps are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/44_disease_mapping.qmd) fits the
+same models with R-INLA [@rue2026inla; @rue2017bayesian;
+@vanniekerk2023new] in R [@rcoreteam2026r].
 
 ## Setup
 
@@ -324,11 +328,11 @@ smaller DIC and WAIC: a linear effect of smoking is enough here.
 
 ## Comparison with R-INLA
 
-The [R vignette](R/03_disease_mapping.qmd) fits the linear model with
+The [R vignette](R/44_disease_mapping.qmd) fits the linear model with
 R-INLA's official build and with the forked build that carries the fixes
 of the R-INLA bugs that this package fixes. Here the same model is also
 fitted with `INLACompat()`, which reproduces R-INLA's approximations and
-needs the companion package INLACompatGPL:
+needs the companion package INLACompatGPL [@frost2026inlacompatgpl]:
 
 ```{julia}
 using INLACompatGPL

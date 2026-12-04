@@ -61,11 +61,14 @@ for areal data in the same way. The data are the deaths from oral cavity
 cancer in Germany of
 @knorrheld2000bayesiandetection, also analysed by @rue2005gaussian. The model is
 fitted with integrated nested Laplace approximations [INLA,
-@rue2009approximate] in R-INLA [@martins2013bayesian;
-@lindgren2015bayesian; @rue2017bayesian; @vanniekerk2023new], with maps
-drawn by ggplot2 [@wickham2016ggplot2] and sf [@pebesma2018simple]. The
-[Julia vignette](../03_disease_mapping.qmd) fits the same models with
-IntegratedNestedLaplaceApproximation.jl.
+@rue2009approximate] in R-INLA [@rue2026inla; @martins2013bayesian;
+@lindgren2015bayesian; @rue2017bayesian; @vanniekerk2023new], an R
+[@rcoreteam2026r] package, with maps drawn by ggplot2
+[@wickham2016ggplot2] and sf [@pebesma2018simple]. The
+[Julia vignette](../44_disease_mapping.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
 
 ## Setup
 

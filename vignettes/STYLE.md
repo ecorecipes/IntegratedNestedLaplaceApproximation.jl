@@ -5,7 +5,7 @@ The vignettes follow the house style of the other ecorecipes packages, chiefly
 [IntegralProjectionModels.jl](https://github.com/ecorecipes/IntegralProjectionModels.jl/tree/main/vignettes).
 The previous INLA vignettes are not a model for style. Reuse their working
 analyses, data and code where useful, but write every vignette afresh in this
-style. `03_disease_mapping` is the template: copy its structure, its Setup and
+style. `44_disease_mapping` is the template: copy its structure, its Setup and
 its comparison and parity sections.
 
 ## Layout (as GAM.jl)
@@ -183,7 +183,7 @@ Modern Mono lacks) for every vignette.
 
 ## Comparison and parity
 
-R, in `## Official and forked R-INLA` (as `03_disease_mapping/R`):
+R, in `## Official and forked R-INLA` (as `44_disease_mapping/R`):
 
 ```r
 source("../../rinla_builds.R")
@@ -228,8 +228,9 @@ table shows "—" for a build whose results are missing.
 ## Data
 
 A vignette's data are CSV files in its directory, read by both languages.
-Declare each in `README.md`'s data table with its source and licence, and cite
-the source in both vignettes.
+Declare each in a `README.md` in the vignette's directory (as
+`44_disease_mapping/README.md`): its source, its licence, how it is made, and
+any attribution its licence asks for. Cite the source in both vignettes.
 
 * Redistributable data (MIT, CC BY, public domain, ...) are checked in.
   Datasets of R packages are exported by `export_data.R`: add an entry named
