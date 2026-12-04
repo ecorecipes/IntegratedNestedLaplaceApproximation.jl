@@ -22,7 +22,8 @@ fgn and fgn2, matern2d, slm, mec and meb, prw2, clinear, sigm, revsigm,
 log1exp and logdist, and cyclic group random walks. Model
 criteria (DIC, WAIC, CPO/PIT, GCPO), posterior sampling and R-INLA's marginal
 utilities (`inla.pmarginal`, `inla.tmarginal`, …, to the last bits of R's) are
-included. So is inlabru's layer:
+included, and so are the joint excursion sets, contour credible regions and
+contour map measures of the R package excursions. So is inlabru's layer:
 * components and mappers, with spatial covariates and marginal transforms;
 * non-linear and aggregated predictors, fitted by iterated INLA;
 * prediction;
