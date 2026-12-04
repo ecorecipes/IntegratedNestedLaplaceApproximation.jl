@@ -84,8 +84,9 @@ library(sf)
     Linking to GEOS 3.14.1, GDAL 3.8.5, PROJ 9.5.1; sf_use_s2() is TRUE
 
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
-internal online optimisations, so that its results are repeatable from
-run to run:
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing
+them, so the last digits of its results vary from run to run.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -234,7 +235,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 2.1, Running = 0.747, Post = 0.0771, Total = 2.92 
+        Pre = 13, Running = 2.78, Post = 0.198, Total = 15.9 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.383 0.066     -0.512   -0.383     -0.254 -0.383   0
@@ -321,7 +322,7 @@ ggplot(phi, aes(x, y)) +
 
 <div id="fig-phi">
 
-![](03_disease_mapping_files/figure-commonmark/fig-phi-1.png)
+![](03_disease_mapping_files/figure-commonmark/fig-phi-1.svg)
 
 Figure 2: Posterior density of the proportion of spatially structured
 variance, $\phi$.
@@ -485,7 +486,7 @@ ggplot(s, aes(ID, mean)) +
 
 <div id="fig-smooth">
 
-![](03_disease_mapping_files/figure-commonmark/fig-smooth-1.png)
+![](03_disease_mapping_files/figure-commonmark/fig-smooth-1.svg)
 
 Figure 7: Smooth effect of the smoking index on the log relative risk:
 posterior mean and 95% credible interval.

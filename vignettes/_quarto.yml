@@ -6,9 +6,17 @@ engine: julia
 julia:
   project: "."
 
-# PDF: code and output in JuliaMono (TeX Live's juliamono package), which,
-# unlike Latin Modern Mono, has Greek letters and box-drawing characters.
+# Figures: SVG by default in gfm and html (R's knitr follows fig-format; Julia
+# shows Plots.jl figures as SVG anyway), vector PDF in pdf. Maps and other
+# heavy plots are PNG in every format: png_figure() in Julia (figures.jl),
+# `dev: png` in R (see STYLE.md). PDF code and output are set in JuliaMono
+# (TeX Live's juliamono package), which, unlike Latin Modern Mono, has Greek
+# letters and box-drawing characters.
 format:
+  gfm:
+    fig-format: svg
+  html:
+    fig-format: svg
   pdf:
     monofont: JuliaMono
     monofontoptions:

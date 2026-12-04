@@ -68,9 +68,14 @@ vignette](R/03_disease_mapping.qmd) fits the same models with R-INLA
 
 ## Setup
 
+The vignettes’ `figures.jl` defines `png_figure`, which shows a plot as
+a PNG image: the maps and a scatter plot use it, as their hundreds of
+polygons and points would make large SVG files.
+
 ``` julia
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, SparseArrays, Statistics, Plots
+include("../figures.jl")
 ```
 
 ## Data
@@ -147,9 +152,9 @@ rings = reverse(collect(groupby(boundaries, [:region, :ring])))
 shapes = [Shape(r.x, r.y) for r in rings]
 owner = [first(r.region) for r in rings]
 district_map(values; kwargs...) =
-    plot(shapes; fill_z = permutedims(values[owner]), color = :viridis, linecolor = :white,
-         linewidth = 0.1, aspect_ratio = :equal, axis = false, ticks = false, legend = false,
-         colorbar = true, size = (560, 600), right_margin = 6Plots.mm, kwargs...)
+    png_figure(plot(shapes; fill_z = permutedims(values[owner]), color = :viridis, linecolor = :white,
+                    linewidth = 0.1, aspect_ratio = :equal, axis = false, ticks = false, legend = false,
+                    colorbar = true, size = (560, 600), right_margin = 6Plots.mm, kwargs...))
 ```
 
     district_map (generic function with 1 method)
@@ -160,7 +165,9 @@ district_map(germany.SMR; title = "SMR")
 
 <div id="fig-smr">
 
-![](03_disease_mapping_files/figure-commonmark/fig-smr-output-1.svg)
+<img
+src="03_disease_mapping_files/figure-commonmark/fig-smr-output-1.png"
+width="536" height="575" />
 
 Figure 1: Standardised mortality ratios of oral cavity cancer in the
 districts of Germany, 1986–1990.
@@ -334,7 +341,8 @@ district_map(b.mean; title = "b")
 
 <div id="fig-b">
 
-![](03_disease_mapping_files/figure-commonmark/fig-b-output-1.svg)
+<img src="03_disease_mapping_files/figure-commonmark/fig-b-output-1.png"
+width="536" height="575" />
 
 Figure 3: Posterior means of the area effects b of the BYM2 model.
 
@@ -369,7 +377,9 @@ district_map(germany.RR; title = "relative risk")
 
 <div id="fig-rr">
 
-![](03_disease_mapping_files/figure-commonmark/fig-rr-output-1.svg)
+<img
+src="03_disease_mapping_files/figure-commonmark/fig-rr-output-1.png"
+width="536" height="575" />
 
 Figure 4: Posterior means of the relative risks.
 
@@ -379,14 +389,17 @@ The model shrinks the SMRs towards the risk of the neighbouring
 districts, and most where the expected counts are small:
 
 ``` julia
-scatter(germany.SMR, germany.RR; markersize = 1 .+ sqrt.(germany.E) ./ 2, alpha = 0.5,
-        xlabel = "SMR", ylabel = "posterior mean relative risk", legend = false)
-plot!(identity, 0, 2.6; linestyle = :dash, color = :grey)
+p = scatter(germany.SMR, germany.RR; markersize = 1 .+ sqrt.(germany.E) ./ 2, alpha = 0.5,
+            xlabel = "SMR", ylabel = "posterior mean relative risk", legend = false)
+plot!(p, identity, 0, 2.6; linestyle = :dash, color = :grey)
+png_figure(p)
 ```
 
 <div id="fig-shrinkage">
 
-![](03_disease_mapping_files/figure-commonmark/fig-shrinkage-output-1.svg)
+<img
+src="03_disease_mapping_files/figure-commonmark/fig-shrinkage-output-1.png"
+width="645" height="461" />
 
 Figure 5: Posterior mean relative risk against the SMR, with points
 sized by the expected number of deaths.
@@ -414,7 +427,9 @@ district_map(germany.exceedance; title = "P(θ > 1.2)", clims = (0, 1))
 
 <div id="fig-exceedance">
 
-![](03_disease_mapping_files/figure-commonmark/fig-exceedance-output-1.svg)
+<img
+src="03_disease_mapping_files/figure-commonmark/fig-exceedance-output-1.png"
+width="536" height="575" />
 
 Figure 6: Posterior probabilities that the relative risk exceeds 1.2.
 

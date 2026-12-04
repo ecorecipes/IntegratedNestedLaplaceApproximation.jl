@@ -77,8 +77,9 @@ library(sf)
 ```
 
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
-internal online optimisations, so that its results are repeatable from run
-to run:
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
 
 ```{r}
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -150,6 +151,10 @@ district_map <- function(values, title, limits = NULL) {
 ```{r}
 #| label: fig-smr
 #| fig-cap: "Standardised mortality ratios of oral cavity cancer in the districts of Germany, 1986–1990."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
 district_map(germany$SMR, "SMR")
 ```
 
@@ -258,6 +263,10 @@ head(b, 5)
 ```{r}
 #| label: fig-b
 #| fig-cap: "Posterior means of the area effects b of the BYM2 model."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
 district_map(b$mean, "b")
 ```
 
@@ -276,6 +285,10 @@ summary(germany[, c("SMR", "RR", "RR_width")])
 ```{r}
 #| label: fig-rr
 #| fig-cap: "Posterior means of the relative risks."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
 district_map(germany$RR, "relative risk")
 ```
 
@@ -285,6 +298,8 @@ districts, and most where the expected counts are small:
 ```{r}
 #| label: fig-shrinkage
 #| fig-cap: "Posterior mean relative risk against the SMR, with points sized by the expected number of deaths."
+#| dev: ragg_png
+#| fig-dpi: 150
 ggplot(germany, aes(SMR, RR)) +
     geom_point(aes(size = E), alpha = 0.5) +
     geom_abline(linetype = "dashed", colour = "grey") +
@@ -309,6 +324,10 @@ c(above_0_8 = sum(germany$exceedance > 0.8), below_0_2 = sum(germany$exceedance 
 ```{r}
 #| label: fig-exceedance
 #| fig-cap: "Posterior probabilities that the relative risk exceeds 1.2."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
 district_map(germany$exceedance, expression(P(theta > 1.2)), limits = c(0, 1))
 ```
 

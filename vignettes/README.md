@@ -28,24 +28,36 @@ their rewrites replace them.
 ## Rendering
 
 From this directory (requires [Quarto](https://quarto.org), a LaTeX
-installation for PDF, an instantiated Julia environment, and R with
-R-INLA, Matrix, ggplot2, sf, callr, jsonlite, knitr and rmarkdown):
+installation for PDF with the JuliaMono font (TeX Live's `juliamono`), an
+instantiated Julia environment, and R with R-INLA, Matrix, ggplot2, sf,
+ragg, callr, jsonlite, knitr and rmarkdown):
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=. -e 'using IntegratedNestedLaplaceApproximation, INLACompatGPL, CSV, DataFrames, JSON, Plots'   # warm the cache; see below
+quarto render _warmup.qmd --output -    # warm up; see below
+quarto call engine julia stop
 quarto render 03_disease_mapping/R/03_disease_mapping.qmd   # first: it writes R/results_*.json
 quarto render 03_disease_mapping/03_disease_mapping.qmd
+quarto call engine julia stop
 ```
 
 Each render produces Markdown (GFM), HTML and PDF. Render the R vignette
-first, as the Julia vignette's comparison reads its results.
+first, as the Julia vignette's comparison reads its results. `STYLE.md`
+("Rendering") has the checks to make before committing a render.
 
-Warm the precompilation cache before rendering. Quarto captures whatever
-the first cell prints, so a `using` that triggers a rebuild writes Julia's
-`Precompiling packages...` progress into the checked-in `.md`, which is
-why the warm-up line is there. It only bites the first vignette rendered
-after the package changes, which makes it easy to miss in a batch.
+Warm up before rendering. Quarto captures whatever the first cell prints,
+so a `using` that triggers precompilation writes Julia's `Precompiling
+packages...` progress into the checked-in `.md`. Rendering `_warmup.qmd`
+loads every package in a Quarto worker, which precompiles them and the
+worker's extensions for them (such as `QuartoNotebookWorkerPlotsExt`,
+which a plain `julia` warm-up does not reach), and writes nothing to disk.
+It only matters for the first vignette rendered after the package, Quarto
+or the environment changes, which makes it easy to miss in a batch.
+
+Stop Quarto's Julia server after rendering (`quarto call engine julia
+stop`, or `kill` if a notebook is busy). Otherwise it stays up for five
+minutes, and the next render reuses it with the environment it was started
+with.
 
 `Project.toml` takes the package from this repository and, until they are
 in a registry, its companion package INLACompatGPL (R-INLA's GPL-licensed
