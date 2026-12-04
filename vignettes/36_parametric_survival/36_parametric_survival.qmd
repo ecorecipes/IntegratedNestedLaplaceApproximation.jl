@@ -362,7 +362,8 @@ comparison_table(fit_weibull, fit_compat, "weibull")
 posterior standard deviations, in $\alpha$: R-INLA chooses a few of its
 routines at start-up by timing them, and for the Weibull models the
 choice changes the last digits of its fits from run to run, by about as
-much. The official build differs from the forked one in its log marginal
+much. With R-INLA's clock held constant, as in the package's tests,
+`INLACompat()` reproduces the forked build's Weibull fits bit for bit. The official build differs from the forked one in its log marginal
 likelihood, by
 $\lambda - \log \lambda \approx 3.39$ for the PC prior on $\alpha$ of rate
 $\lambda = 5$, and in the last digits of its summaries, through fixes that

@@ -207,7 +207,7 @@ summary(fit_weibull)
 ```
 
     Time used:
-        Pre = 1.98, Running = 0.927, Post = 0.077, Total = 2.98 
+        Pre = 0.856, Running = 0.358, Post = 0.0583, Total = 1.27 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -3.895 1.001     -5.860   -3.894     -1.933 -3.894   0
@@ -310,11 +310,13 @@ Figure 2: Posterior density of the Weibull shape $\alpha$.
 
 The survival function and the hazard of a man of a given stage and age
 are functions of the coefficients and of $\alpha$. Their posteriors come
-from joint samples of these, here 1000, for a man aged 65 at each stage:
+from joint samples of these, here 1000, for a man aged 65 at each stage.
+R-INLA’s sampler takes its own seed, `seed`, besides R’s, which picks
+the hyperparameters’ values; with both, the samples are reproducible:
 
 ``` r
 set.seed(20261204)
-samples <- inla.posterior.sample(1000, fit_weibull)
+samples <- inla.posterior.sample(1000, fit_weibull, seed = 20261204L)
 t <- seq(0.05, 10, by = 0.05)
 curves <- function(stage) {
     draws <- inla.posterior.sample.eval(function(t, stage) {
