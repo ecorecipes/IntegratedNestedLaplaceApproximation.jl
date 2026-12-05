@@ -279,4 +279,16 @@ end
     mt = coxph_expansion(IntegratedNestedLaplaceApproximation.StatsModels.@formula(y ~ 1 + x), t, CoxPH(cutpoints = [0, 0.5, 1]))
     @test mt.data[!, Symbol("E..coxph")] ≈ [0.15, 0.3, 0.4]
     @test mt.data[!, Symbol("y..coxph")] == [1, 0, 0]
+    # R-INLA's formula: its response an expression of the data, its f() terms
+    # before the baseline hazard's.
+    d = g.inputs.data
+    tbl = DataFrame(time = gvec(d.time), event = Int.(gvec(d.event)), x = gvec(d.x))
+    tbl.g = mod1.(1:size(tbl, 1), 3)
+    mi = coxph_expansion(@inlaformula(SurvivalTime(time, event) ~ 1 + x + f(g, IID())), tbl)
+    @test string(mi.formula) == string(m.formula)
+    @test mi.data[!, Symbol("E..coxph")] == m.data[!, Symbol("E..coxph")]
+    @test mi.data[!, Symbol("y..coxph")] == m.data[!, Symbol("y..coxph")]
+    @test mi.data.g == tbl.g[mi.subject]
+    @test [t.column for t in mi.random] == [:g, Symbol("baseline.hazard")]
+    @test_throws ArgumentError coxph_expansion(@inlaformula(SurvivalTime(time, event) ~ x + offset(x)), tbl)
 end
