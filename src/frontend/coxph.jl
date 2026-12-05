@@ -42,6 +42,67 @@ function coxph_interval(t, cutpoints; lowest::Bool)
     return max(1, searchsortedfirst(cutpoints, t) - 1)
 end
 
+check_coxph_response(response) =
+    all(y -> y isa SurvivalTime && y.event in (0, 1), response) ||
+        throw(ArgumentError("a Cox model needs SurvivalTime responses with events 0 (censored) or 1 (failure)"))
+
+# Each subject's time: its event time, or its censoring time.
+coxph_times(response) = [y.event == 1 ? y.time : y.lower for y in response]
+
+# The Poisson rows of R-INLA's expansion (inla.get.poisson.data.1): for each
+# subject, one row per interval it is at risk in, from its truncation time to
+# its time, with the subject, the interval, the time at risk in it (`E`) and
+# its event (`y`, in the last interval).
+function coxph_rows(response::AbstractVector, cutpoints::AbstractVector)
+    time = coxph_times(response)
+    subject, interval, E, y = Int[], Int[], Float64[], Float64[]
+    for (i, r) in enumerate(response)
+        last = coxph_interval(time[i], cutpoints; lowest = true)
+        last === nothing && throw(DomainError(time[i], "the time is beyond the last cut-point"))
+        first = r.truncation > 0 ? coxph_interval(r.truncation, cutpoints; lowest = false) : nothing
+        first === nothing && (first = 1)
+        first <= last || throw(ArgumentError("truncation after the event time for subject $i"))
+        for k in first:last
+            start = k == first ? max(r.truncation, cutpoints[k]) : cutpoints[k]
+            push!(subject, i)
+            push!(interval, k)
+            push!(E, k == last ? time[i] - start : cutpoints[k + 1] - start)
+            push!(y, k == last ? r.event : 0)
+        end
+    end
+    return (; subject, interval, E, y)
+end
+
+# The Poisson rows of recurrent events in calendar time (R-INLA's
+# inla.get.poisson.data.2, for inla.surv's `subject`): each subject 1, …, n
+# (its rows of `response`) takes every interval, with its number of events
+# in it and its time at risk, up to its last time (0 after it).
+function coxph_recurrent_rows(response::AbstractVector, subjects::AbstractVector{<:Integer}, cutpoints::AbstractVector)
+    time = coxph_times(response)
+    K = length(cutpoints) - 1
+    widths = diff(cutpoints)
+    subject, interval, E, y = Int[], Int[], Float64[], Float64[]
+    for i in 1:maximum(subjects)
+        rows = findall(==(i), subjects)
+        isempty(rows) && throw(ArgumentError("the subjects of recurrent events must be numbered 1, 2, …, n"))
+        counts = zeros(K)
+        for r in rows
+            k = coxph_interval(time[r], cutpoints; lowest = false)
+            k === nothing || (counts[k] += response[r].event)
+        end
+        tmax = maximum(time[rows])
+        last = coxph_interval(tmax, cutpoints; lowest = true)
+        last === nothing && throw(DomainError(tmax, "the time is beyond the last cut-point"))
+        for k in 1:K
+            push!(subject, i)
+            push!(interval, k)
+            push!(E, k < last ? widths[k] : k == last ? tmax - cutpoints[last] : 0.0)
+            push!(y, counts[k])
+        end
+    end
+    return (; subject, interval, E, y)
+end
+
 """
     coxph_expansion(formula, data, family::CoxPH = CoxPH())
 
@@ -65,26 +126,10 @@ event time fall in the same interval `k`; here it is `t - truncation`.
 function coxph_expansion(formula::StatsModels.FormulaTerm, data, family::CoxPH = CoxPH())
     table = Tables.columntable(data)
     response = getproperty(table, formula.lhs.sym)
-    all(y -> y isa SurvivalTime && y.event in (0, 1), response) ||
-        throw(ArgumentError("a Cox model needs SurvivalTime responses with events 0 (censored) or 1 (failure)"))
-    time = [y.event == 1 ? y.time : y.lower for y in response]
-    cutpoints = family.cutpoints === nothing ? coxph_cutpoints(maximum(time), family.n_intervals) : family.cutpoints
-    widths = diff(cutpoints)
-    subject, interval, E, y = Int[], Int[], Float64[], Float64[]
-    for (i, r) in enumerate(response)
-        last = coxph_interval(time[i], cutpoints; lowest = true)
-        last === nothing && throw(DomainError(time[i], "the time is beyond the last cut-point"))
-        first = r.truncation > 0 ? coxph_interval(r.truncation, cutpoints; lowest = false) : nothing
-        first === nothing && (first = 1)
-        first <= last || throw(ArgumentError("truncation after the event time for subject $i"))
-        for k in first:last
-            start = k == first ? max(r.truncation, cutpoints[k]) : cutpoints[k]
-            push!(subject, i)
-            push!(interval, k)
-            push!(E, k == last ? time[i] - start : cutpoints[k + 1] - start)
-            push!(y, k == last ? r.event : 0)
-        end
-    end
+    check_coxph_response(response)
+    cutpoints = family.cutpoints === nothing ? coxph_cutpoints(maximum(coxph_times(response)), family.n_intervals) :
+        family.cutpoints
+    (; subject, interval, E, y) = coxph_rows(response, cutpoints)
     expanded = DataFrame(Dict(name => collect(getproperty(table, name))[subject] for name in keys(table)
                               if name != formula.lhs.sym))
     expanded[!, Symbol("y..coxph")] = y

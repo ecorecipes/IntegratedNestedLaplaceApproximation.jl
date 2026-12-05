@@ -23,6 +23,7 @@ makedocs(;
             "inlabru models" => "guide/bru.md",
             "inlabru and fmesher coverage" => "guide/inlabru_coverage.md",
             "Excursion sets and contour maps" => "guide/excursions.md",
+            "Joint models" => "guide/joint_models.md",
             "Adding a likelihood" => "guide/likelihoods.md",
             "Numerics and parity" => "guide/numerics.md",
             "Family parity with R-INLA" => "guide/family_parity.md",
