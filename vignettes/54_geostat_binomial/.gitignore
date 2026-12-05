@@ -1,0 +1,5 @@
+# Written by R/54_geostat_binomial.qmd when it is rendered: the villages of
+# geoR's gambia data (GPL) and the elevation grid downloaded by geodata.
+villages.csv
+grid.csv
+elevation/

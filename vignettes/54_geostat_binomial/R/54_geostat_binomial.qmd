@@ -1,0 +1,553 @@
+---
+title: "Binomial geostatistics in R-INLA: malaria in The Gambia"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A prevalence survey tests people for an infection at a set of places and
+asks how common the infection is everywhere else. The counts are
+binomial: $Y_i$ of the $N_i$ people tested at place $s_i$ are positive.
+A **binomial geostatistical model** [@diggle1998model] gives the
+prevalence $p_i$ a covariate and a Gaussian field on the logit scale,
+
+$$
+Y_i \sim \text{Binomial}(N_i, p_i), \qquad
+\operatorname{logit}(p_i) = \beta_0 + \beta_1\, \text{elevation}_i + u(s_i),
+$$
+
+where $u$ is a Gaussian field with a Matérn covariance, represented by the
+stochastic partial differential equation (SPDE) on a mesh
+[@lindgren2011explicit]. The field soaks up what the covariate leaves
+unexplained: places close together have similar prevalence. The fitted
+model predicts the prevalence on a grid of the whole country, with its
+uncertainty, and the probability that it exceeds a level of concern,
+place by place or jointly over a region [@bolin2015excursion].
+
+| Term | Meaning |
+|:--|:--|
+| $Y_i$, $N_i$ | the children who tested positive, and those tested, in village $i$ |
+| $p_i$ | the prevalence of malaria in village $i$ |
+| $\beta_0$, $\beta_1$ | the intercept and the effect of elevation (in metres) on the log odds |
+| $u(s)$ | the Matérn field at $s$, with range $\rho$ and standard deviation $\sigma$ |
+
+The vignette follows the analysis of malaria in The Gambia of
+@moraga2019geospatial [ch. 9]: the village prevalences, elevation as a
+covariate, the SPDE model with a stack for estimation and prediction,
+maps of the predicted prevalence and of the probability that it exceeds
+20%. It adds the joint excursion sets of @bolin2015excursion, which the
+R package excursions computes [@bolin2018calculating]. The data are
+those of @thomson1999predicting, analysed with model-based
+geostatistics by @diggle2002childhood and distributed with the R package
+geoR [@ribeiro2025geor]. The model is fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla], with the mesh from
+fmesher [@lindgren2026fmesher], in R [@rcoreteam2026r]; the elevation
+comes from geodata [@hijmans2026geodata] and is handled with terra
+[@hijmans2026terra], the coordinates are transformed with sf
+[@pebesma2018simple], and the figures are drawn by ggplot2
+[@wickham2016ggplot2]. The [Julia vignette](../54_geostat_binomial.qmd)
+fits the same model with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(fmesher)
+library(excursions)
+library(ggplot2)
+```
+
+sf, terra and geodata handle the coordinates and the elevation grid;
+their start-up messages, about the libraries they link to, are hidden:
+
+```{r}
+#| message: false
+library(sf)
+library(terra)
+library(geodata)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+geoR's `gambia` holds the malaria tests of 2035 children, aged one to
+five, in 65 villages of The Gambia [@thomson1999predicting]: `pos` is 1
+if malaria parasites were found in the child's blood sample, and `x` and
+`y` locate the child's village, in metres in UTM zone 28. The other
+columns, the child's age, whether the child sleeps under a bed net and
+whether it is treated with insecticide, the greenness of the vegetation
+around the village and whether the village has a health centre, are
+the covariates of @diggle2002childhood, not used here.
+
+```{r}
+data(gambia, package = "geoR")
+head(gambia)
+```
+
+As in @moraga2019geospatial [sec. 9.2], the tests are counted by
+village: the children tested, `total`, and those positive, `positive`.
+The coordinates become kilometres, so that the field's range is in
+kilometres, and sf adds the villages' longitudes and latitudes:
+
+```{r}
+gambia$tested <- 1
+villages <- aggregate(cbind(tested, pos) ~ x + y, data = gambia, FUN = sum)
+names(villages) <- c("x", "y", "total", "positive")
+lonlat <- st_coordinates(st_transform(st_as_sf(villages, coords = c("x", "y"), crs = 32628), 4326))
+villages <- data.frame(village = seq_len(nrow(villages)), easting = round(villages$x / 1000, 6),
+                       northing = round(villages$y / 1000, 6), long = round(lonlat[, 1], 6),
+                       lat = round(lonlat[, 2], 6), total = villages$total, positive = villages$positive)
+summary(villages$positive / villages$total)
+```
+
+Between 8 and 63 children were tested in a village, 31 on average, and
+the prevalence ranges from none of them to 93%.
+
+### Elevation
+
+The covariate is the elevation, which @moraga2019geospatial [sec. 9.3]
+takes from the 30 arc-second (about 1 km) grid of the Shuttle Radar
+Topography Mission [@farr2007shuttle]. geodata downloads it, cut to the
+country's outline, into this vignette's folder. Two villages fall in
+cells just outside the outline, which have no value: they take the mean
+elevation of the cells around them, which `focal` gives the cells without
+a value.
+
+```{r}
+elevation <- elevation_30s(country = "GMB", path = "..")
+filled <- focal(elevation, w = 3, fun = "mean", na.rm = TRUE, na.policy = "only")
+villages$elevation <- round(extract(filled, cbind(villages$long, villages$lat))[, 1], 2)
+summary(villages$elevation)
+```
+
+The model predicts the prevalence on a coarser grid, of cells five times
+as wide, about 4.5 km [@moraga2019geospatial, sec. 9.9]: the 411 cells
+that lie wholly within the country, with their mean elevation and their
+coordinates in kilometres.
+
+```{r}
+coarse <- aggregate(elevation, fact = 5, fun = "mean")
+grid <- as.data.frame(coarse, xy = TRUE, na.rm = TRUE)
+names(grid) <- c("long", "lat", "elevation")
+utm <- st_coordinates(st_transform(st_as_sf(grid, coords = c("long", "lat"), crs = 4326), 32628))
+grid <- data.frame(long = round(grid$long, 6), lat = round(grid$lat, 6), easting = round(utm[, 1] / 1000, 6),
+                   northing = round(utm[, 2] / 1000, 6), elevation = round(grid$elevation, 2))
+nrow(grid)
+```
+
+The villages and the grid are written to CSV files, which the Julia
+vignette reads, and read back, so that both vignettes fit the same
+numbers. The files are not checked in, as geoR's licence, the GPL, does
+not suit this MIT-licensed repository: rendering this vignette writes
+them.
+
+```{r}
+write.csv(villages, "../villages.csv", row.names = FALSE)
+write.csv(grid, "../grid.csv", row.names = FALSE)
+villages <- read.csv("../villages.csv")
+grid <- read.csv("../grid.csv")
+```
+
+The grid's cells are squares of 1/24 degree, which the maps draw as
+tiles:
+
+```{r}
+#| label: fig-data
+#| fig-cap: "The observed prevalence of malaria in the 65 villages, on the elevation of the prediction grid."
+#| fig-width: 7
+#| fig-height: 3
+#| dev: ragg_png
+#| fig-dpi: 150
+villages$prevalence <- villages$positive / villages$total
+cell <- 1 / 24
+ggplot() +
+    geom_tile(aes(long, lat, fill = elevation), data = grid, width = cell, height = cell) +
+    scale_fill_gradient(low = "grey95", high = "grey45", name = "elevation (m)") +
+    geom_point(aes(long, lat, colour = prevalence), data = villages, size = 2) +
+    scale_colour_viridis_c(name = "prevalence", limits = c(0, 1)) +
+    coord_quickmap() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+```
+
+The villages lie in five groups along the River Gambia, from the west
+of the country to the east, where the prevalence is highest. The
+country is low: its elevation rises to 63 m.
+
+## The model
+
+### The mesh
+
+The mesh covers the prediction grid as well as the villages:
+`loc.domain` extends its inner boundary to the convex hull of the
+grid's cells, which holds triangles with edges of at most 5 km, about a
+quarter of the field's range, and an outer layer with edges of up to
+50 km keeps the SPDE's boundary effects away [@krainski2019advanced,
+sec. 2.6]. The villages are vertices, merged within 1 km:
+
+```{r}
+loc <- cbind(villages$easting, villages$northing)
+grid_loc <- cbind(grid$easting, grid$northing)
+mesh <- fm_mesh_2d_inla(loc = loc, loc.domain = grid_loc, max.edge = c(5, 50), cutoff = 1)
+c(nodes = mesh$n)
+```
+
+```{r}
+#| label: fig-mesh
+#| fig-cap: "The mesh, in kilometres (UTM zone 28), with the villages (red)."
+#| fig-width: 7
+#| fig-height: 3.6
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot() +
+    geom_fm(data = mesh) +
+    geom_point(aes(easting, northing), data = villages, colour = "red", size = 0.8) +
+    labs(x = NULL, y = NULL) +
+    theme_minimal()
+```
+
+### The field and the stacks
+
+The field has penalised complexity (PC) priors on its range and standard
+deviation [@fuglstad2019constructing], $P(\rho < 10\ \text{km}) = 0.05$
+and $P(\sigma > 2) = 0.05$: ranges shorter than the distances between
+neighbouring villages are unlikely, and a standard deviation of 2 on the
+log odds would let the prevalence vary from a few percent to most
+children. The fixed effects have R-INLA's default priors, $N(0, 1000)$.
+@moraga2019geospatial uses the default priors of `inla.spde2.matern`
+and a mesh in degrees of longitude and latitude instead.
+
+Two stacks join the projector matrices of the villages and of the grid's
+cells, for the field, to the intercept and the elevation
+[@krainski2019advanced, sec. 2.3.3]: the first, `est`, with the counts,
+and the second, `pred`, with missing counts, whose fitted values are the
+predictions [@moraga2019geospatial, sec. 9.10].
+
+```{r}
+spde <- inla.spde2.pcmatern(mesh, prior.range = c(10, 0.05), prior.sigma = c(2, 0.05))
+stack_est <- inla.stack(data = list(y = villages$positive, trials = villages$total),
+                        A = list(fm_basis(mesh, loc), 1),
+                        effects = list(list(s = seq_len(mesh$n)), data.frame(b0 = 1, elevation = villages$elevation)),
+                        tag = "est")
+stack_pred <- inla.stack(data = list(y = NA, trials = NA), A = list(fm_basis(mesh, grid_loc), 1),
+                         effects = list(list(s = seq_len(mesh$n)), data.frame(b0 = 1, elevation = grid$elevation)),
+                         tag = "pred")
+stack <- inla.stack(stack_est, stack_pred)
+```
+
+## Fitting the model
+
+`Ntrials` gives the children tested. `link = 1` gives the prediction
+rows, which have no data, the binomial family's logit link, so that
+their fitted values are prevalences; `config = TRUE` keeps what the
+excursion sets need, and `return.marginals.predictor = TRUE` the
+posterior marginals of the fitted values.
+
+```{r}
+formula <- y ~ 0 + b0 + elevation + f(s, model = spde)
+fit <- inla(formula, family = "binomial", Ntrials = trials, data = inla.stack.data(stack),
+            control.predictor = list(A = inla.stack.A(stack), compute = TRUE, link = 1),
+            control.compute = list(config = TRUE, return.marginals.predictor = TRUE))
+```
+
+## Results
+
+### Elevation and the field
+
+```{r}
+fit$summary.fixed
+```
+
+```{r}
+fit$summary.hyperpar
+```
+
+Elevation has no clear effect on the prevalence: the posterior mean of
+its coefficient, $-0.007$, would lower the odds of infection by 30%
+between the lowest and the highest villages, 49 m apart, but its 95%
+credible interval, from $-0.030$ to $0.016$, includes zero. The field
+carries the variation between villages: its standard deviation, 1.1 on
+the log odds, is large, and its range, about 23 km (95% credible
+interval 11 to 45 km), is about the size of a group of villages, so
+that villages of the same group share their prevalence more than
+villages of different groups.
+
+### Prevalence on the grid
+
+The fitted values of the `pred` rows are the posteriors of the
+prevalence in the grid's cells:
+
+```{r}
+pred <- inla.stack.index(stack, "pred")$data
+grid$mean <- fit$summary.fitted.values$mean[pred]
+grid$lower <- fit$summary.fitted.values$`0.025quant`[pred]
+grid$upper <- fit$summary.fitted.values$`0.975quant`[pred]
+summary(grid[, c("mean", "lower", "upper")])
+```
+
+```{r}
+#| label: fig-prevalence
+#| fig-cap: "Posterior mean of the prevalence of malaria, with the bounds of its 95% credible intervals."
+#| fig-width: 7
+#| fig-height: 5.6
+#| dev: ragg_png
+#| fig-dpi: 150
+long_grid <- rbind(data.frame(grid[, c("long", "lat")], value = grid$lower, quantity = "2.5% quantile"),
+                   data.frame(grid[, c("long", "lat")], value = grid$mean, quantity = "mean"),
+                   data.frame(grid[, c("long", "lat")], value = grid$upper, quantity = "97.5% quantile"))
+long_grid$quantity <- factor(long_grid$quantity, levels = c("mean", "2.5% quantile", "97.5% quantile"))
+ggplot(long_grid) +
+    geom_tile(aes(long, lat, fill = value), width = cell, height = cell) +
+    scale_fill_viridis_c(name = "prevalence", limits = c(0, 1)) +
+    facet_wrap(~quantity, ncol = 1) +
+    coord_quickmap() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal()
+```
+
+The predicted prevalence is highest in the east, up to 0.70, and lowest
+in two areas of the centre and the west, down to 0.08, around the
+villages with the fewest infected children. Far from the villages, the
+field returns to its mean, zero, and the prediction to that of the
+intercept and the elevation, about 0.39, with wide credible intervals,
+from about 0.06 to 0.8: the field's range is short beside the gaps
+between the groups of villages, which therefore say little about the
+prevalence there.
+
+## Exceedance probabilities
+
+Is the prevalence above 20%? The posterior marginal of each cell's
+prevalence answers it, $P(p(s) > 0.2 \mid y)$, one cell at a time
+[@moraga2019geospatial, sec. 9.13]:
+
+```{r}
+grid$exceedance <- sapply(fit$marginals.fitted.values[pred], function(m) 1 - inla.pmarginal(0.2, m))
+c(cells = nrow(grid), above_0.95 = sum(grid$exceedance > 0.95))
+```
+
+```{r}
+#| label: fig-exceedance
+#| fig-cap: "The posterior probability that the prevalence exceeds 20%, cell by cell."
+#| fig-width: 7
+#| fig-height: 2.4
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot(grid) +
+    geom_tile(aes(long, lat, fill = exceedance), width = cell, height = cell) +
+    scale_fill_viridis_c(name = "P(p > 0.2)", limits = c(0, 1), option = "magma") +
+    coord_quickmap() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal()
+```
+
+The prevalence exceeds 20% with probability over 0.95 in 46 of the 411
+cells, around the villages of the east and of two groups in the west;
+it is likely below 20% only around the villages with the fewest
+infections, in the centre and the west. Elsewhere the probability is
+about 0.8: far from the villages, the prediction is uncertain.
+
+## Excursion sets
+
+The marginal probabilities do not say where the prevalence exceeds 20%
+everywhere at once. Of the 46 cells, each above 20% with probability
+over 0.95, some are likely below it: the probability that all of them
+are above it is lower. The **positive excursion set** of the level 0.2
+at credibility $1 - \alpha$ is the largest set of cells in which the
+prevalence exceeds 0.2 jointly with probability at least $1 - \alpha$;
+the **excursion function** $F(s)$ is the largest credibility at which a
+cell is in the set, so that the set is where $F(s) \geq 1 - \alpha$
+[@bolin2015excursion]. $F$ is at most the marginal probability.
+
+`excursions.inla` computes them from the fit [@bolin2018calculating].
+The `QC` method takes the Gaussian approximation of the latent field at
+the posterior mode of the hyperparameters, with each cell's level moved
+so that its marginal probabilities are the fit's posterior marginals'.
+The level is on the scale of the linear predictor, the logit of 0.2:
+excursions 2.5.11 builds the name of the link function from R-INLA's,
+which R-INLA 26 now prefixes with `link_`, so its `u.link = TRUE` fails.
+`F.limit = 1` computes $F$ in every cell.
+
+```{r}
+excursion <- excursions.inla(fit, stack = stack, tag = "pred", u = qlogis(0.2), type = ">", method = "QC",
+                             alpha = 0.05, F.limit = 1, seed = 1, max.threads = 1)
+grid$F <- excursion$F
+c(marginal = sum(grid$exceedance > 0.95), joint = sum(excursion$E == 1))
+```
+
+```{r}
+#| label: fig-excursion
+#| fig-cap: "The excursion function of prevalence above 20%; the excursion set at credibility 0.95 that excursions finds, where the function exceeds 0.95, is dotted."
+#| fig-width: 7
+#| fig-height: 2.4
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot(grid) +
+    geom_tile(aes(long, lat, fill = F), width = cell, height = cell) +
+    geom_point(aes(long, lat), data = grid[excursion$E == 1, ], size = 0.4) +
+    scale_fill_viridis_c(name = "F", limits = c(0, 1), option = "magma") +
+    coord_quickmap() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal()
+```
+
+excursions' set has 34 cells, three quarters of the 46 that exceed 20%
+one at a time with probability over 0.95. Joint posterior samples of the
+linear predictor check it: the proportion of samples in which every cell
+of a set exceeds the logit of 0.2 estimates the probability that the
+prevalence exceeds 20% in all of them. `selection` keeps the samples of
+the prediction rows only. R's random number generator picks the
+hyperparameters' configurations of the samples, and `seed` sets
+R-INLA's, which draws the latent field, so both are set:
+
+```{r}
+set.seed(1)
+samples <- inla.posterior.sample(5000, fit, seed = 1, selection = list(APredictor = pred))
+eta <- sapply(samples, function(s) s$latent[, 1])
+all_above <- function(cells) mean(apply(eta[cells, , drop = FALSE] > qlogis(0.2), 2, all))
+c(excursion_set = all_above(which(excursion$E == 1)), marginal = all_above(which(grid$exceedance > 0.95)))
+```
+
+The cells that exceed 20% one at a time are jointly above it with
+probability 0.66 only. But excursions' set is too large as
+well: its cells are jointly above 20% with probability 0.86, not
+0.95. QC moves each cell's level by its variance in the Gaussian
+approximation, which excursions 2.5.11 takes from the diagonal of the
+inverse precision in R-INLA's configurations. For these rows, which
+have a covariate, those values are not the Gaussian approximation's
+variances: they range from 0.66 to 3.3 times the posterior
+variances of the linear predictor.
+
+```{r}
+summary(excursion$vars / fit$summary.linear.predictor$sd[pred]^2)
+```
+
+The excursion function still orders the cells as the Julia vignette's
+does. The largest set in its order whose cells exceed 20% jointly with
+probability at least 0.95, by the samples, is the set that the Julia
+vignette finds:
+
+```{r}
+ordered <- order(grid$F, decreasing = TRUE)
+joint <- sapply(1:60, function(k) all_above(ordered[1:k]))
+c(cells = max(which(joint >= 0.95)))
+```
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds of R-INLA and fmesher
+that carry those fixes. This section refits the model with the forked
+builds, in a separate R process. The helper `rinla_builds.R` finds the
+forked builds through the environment variable `INLA_FORK_LIB` (see the
+vignettes' README), and writes the summaries of both builds' fits for the
+Julia vignette's comparison, with the marginal exceedance probabilities
+and the excursion function.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(list(malaria = fit), "official")
+jsonlite::write_json(list(exceedance = grid$exceedance, F = grid$F, E = excursion$E), "results_excursions.json",
+                     digits = I(17), pretty = TRUE)
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(villages, grid, formula) {
+    loc <- cbind(villages$easting, villages$northing)
+    grid_loc <- cbind(grid$easting, grid$northing)
+    mesh <- fmesher::fm_mesh_2d_inla(loc = loc, loc.domain = grid_loc, max.edge = c(5, 50), cutoff = 1)
+    spde <- inla.spde2.pcmatern(mesh, prior.range = c(10, 0.05), prior.sigma = c(2, 0.05))
+    stack_est <- inla.stack(data = list(y = villages$positive, trials = villages$total),
+                            A = list(fmesher::fm_basis(mesh, loc), 1),
+                            effects = list(list(s = seq_len(mesh$n)),
+                                           data.frame(b0 = 1, elevation = villages$elevation)),
+                            tag = "est")
+    stack_pred <- inla.stack(data = list(y = NA, trials = NA), A = list(fmesher::fm_basis(mesh, grid_loc), 1),
+                             effects = list(list(s = seq_len(mesh$n)), data.frame(b0 = 1, elevation = grid$elevation)),
+                             tag = "pred")
+    stack <- inla.stack(stack_est, stack_pred)
+    environment(formula) <- environment()
+    fit <- inla(formula, family = "binomial", Ntrials = trials, data = inla.stack.data(stack),
+                control.predictor = list(A = inla.stack.A(stack), compute = TRUE, link = 1))
+    list(fits = list(malaria = fit), build = rinla_build(), nodes = mesh$n)
+}, villages = villages, grid = grid, formula = formula)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+c(nodes = forked$nodes)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked builds' posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+b <- forked$fits$malaria
+differences <- c("log marginal likelihood" = unname(fit$mlik[1, 1] - b$mlik[1, 1]),
+                 "fixed effects (sd)" = largest(fit$summary.fixed, b$summary.fixed),
+                 "hyperparameters (sd)" = largest(fit$summary.hyperpar, b$summary.hyperpar))
+knitr::kable(data.frame(difference = ifelse(differences == 0, "0", sprintf("%.1e", differences)),
+                        row.names = names(differences)), align = "r")
+```
+
+The differences are tiny, and one fix explains nearly all of them: the
+skewness correction of the hyperparameters' standard deviations starts
+one of its evaluations of their posterior from a stale latent field
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+The official program plus that fix reproduces the forked build's fit to
+2e-7 posterior standard deviations. The forked fmesher builds the same
+mesh, of 3423 nodes.
+
+## Summary
+
+In this vignette we:
+
+1. Counted the malaria tests of children by village, and took the
+   villages' elevation from a downloaded grid.
+2. Built a mesh that covers the villages and a prediction grid of the
+   whole country.
+3. Fitted a binomial model with an SPDE field and elevation, through
+   stacks for estimation and prediction.
+4. Mapped the predicted prevalence and its 95% credible intervals.
+5. Mapped the probability that the prevalence exceeds 20%, cell by cell.
+6. Found the cells where it exceeds 20% jointly, with excursion sets.
+7. Refitted the model with the forked builds of R-INLA and fmesher, and
+   named the fixes behind the differences.
+
+## References
