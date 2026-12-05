@@ -80,11 +80,16 @@ Modern Mono lacks) for every vignette.
      `INLACompat()` fit and the forked build differed by up to 8.5e-5
      posterior sd. Leave R-INLA's other defaults alone (`cmin`, `strategy`,
      `int.strategy`, ...) unless the source tutorial changes them.
-   * R-INLA's samplers ignore `set.seed`: `inla.posterior.sample`,
-     `inla.hyperpar.sample` and inlabru's `generate` and `predict` draw from a
-     random seed unless they are given `seed =` (any positive integer). Pass
-     one in every call, so that the R vignette's numbers do not change from
-     render to render.
+   * Seed R-INLA's samplers, so that the R vignette's numbers do not change
+     from render to render:
+     * `inla.posterior.sample` needs both `set.seed()` and `seed =` (any
+       positive integer): it chooses the integration points with R's random
+       numbers (`sample()`) and draws the latent field with the INLA
+       program's, which ignore `set.seed` and are random unless given
+       `seed =`. Call `set.seed()` immediately before it. The same holds for
+       inlabru's `generate` and `predict`, which call it.
+     * `inla.hyperpar.sample` has no `seed` argument: it draws with R's
+       random numbers, so `set.seed()` before it is enough.
 3. `## Data`: load the CSV (`CSV.read("data.csv", DataFrame)` or
    `read.csv("../data.csv")`), describe the variables, and perhaps show a first
    plot.
