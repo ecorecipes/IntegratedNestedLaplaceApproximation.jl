@@ -168,6 +168,25 @@ end
     @test abs(exact.summary_fixed.mean[1] - compat.summary_fixed.mean[1]) < 0.01 * compat.summary_fixed.sd[1]
 end
 
+# A non-stationary spde2.matern with six θ (compat_spde2_nonstationary.R).
+# R-INLA computes the field's parameters at the nodes by ArmPL's dgemv('T')
+# of seven rows, which INLACompat reproduces (armpl_gemv_t_kind) for any
+# number of θ.
+@testset "A non-stationary spde2.matern with six θ, INLACompat" begin
+    g = load_golden("compat_spde2_nonstationary")
+    i, d, o = g.inputs, g.inputs.data, g.output
+    mesh = IntervalMesh(gvec(i.knots))
+    spde = spde2_matern(mesh; B_tau = gmatrix(i.B_tau), B_kappa = gmatrix(i.B_kappa), theta_prior_mean = zeros(6),
+                        theta_prior_prec = 1, numerics = INLACompat())
+    data = (y = gvec(d.y), field = collect(1:nbasis(mesh)))
+    r = inla(@inlaformula(y ~ -1 + f(field, spde)), data; control_predictor = (A = gsparse(i.A; symmetric = false),),
+             numerics = INLACompat(), cmin = 0)
+    t = standalone_run() ? STANDALONE_FIT : (summary = 1e-4, hyper = 1e-4, mlik = 1e-6)
+    @test summary_agrees(r.summary_hyperpar, o.summary_hyperpar; tol = t.hyper)
+    @test summary_agrees(r.summary_random["field"], o.summary_random[:field]; tol = t.summary)
+    @test maximum(abs.(collect(values(r.mlik)) .- gvec(o.mlik))) < t.mlik
+end
+
 # R-INLA's inla.spde2.result (test/reference/R/spde_result.R): the model as R
 # fits it, the response observed through control.predictor's A (fmesher's
 # projector) of the predictor `1 + field`.

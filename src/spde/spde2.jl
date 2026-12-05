@@ -139,15 +139,15 @@ function spde2_tabulated_precision(m::SPDE2, θ::AbstractVector{Float64})
     for j in 1:n, i in view(rowvals(m.pattern), nzrange(m.pattern, j))
         i < j && (later[i] += 1)
     end
-    # each node's (d₀, d₁, d₂) by either of dgemv's arithmetics
-    function node_d(i, fused)
-        combination(B) = armpl_dgemv_t_entry(view(B, i, :), θ̃, fused)
+    # each node's (d₀, d₁, d₂) by each of dgemv's arithmetics that a row uses
+    function node_d(i, kind)
+        combination(B) = armpl_dgemv_t_entry(view(B, i, :), θ̃, kind)
         return (amath_exp(combination(m.B[1])), amath_exp(combination(m.B[2])),
                 spde2_compat_transform(Val(m.transform), combination(m.B[3])))
     end
-    plain = [node_d(i, false) for i in 1:n]
-    two_lanes = [node_d(i, true) for i in 1:n]
-    d(i, row) = armpl_gemv_fused(length(θ̃), 3 * (1 + later[row])) ? two_lanes[i] : plain[i]
+    row_kind = [armpl_gemv_t_kind(length(θ̃), 3 * (1 + later[row])) for row in 1:n]
+    by_kind = Dict(kind => [node_d(i, kind) for i in 1:n] for kind in unique(row_kind))
+    d(i, row) = by_kind[row_kind[row]][i]
     M0, M1, M1t, M2 = m.M
     values = map(eachindex(m.upper)) do k
         i, j = m.upper[k]
