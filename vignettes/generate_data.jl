@@ -7,6 +7,7 @@
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
 using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist
 using CSV, DataFrames, Random
+using LinearAlgebra: Symmetric, cholesky
 
 function out(df, dir, file)
     mkpath(dir)
@@ -59,6 +60,55 @@ const generators = Dict{String, Function}(
         y1 = round.(eta1 .+ 0.3 .* randn(rng, n); digits = 3)
         y2 = [rand(rng, Poisson(exp(0.5 + 0.8 * e))) for e in eta1]
         out(DataFrame(t = t, x = x, u = u, y1 = y1, y2 = y2), "48_multiple_likelihoods", "joint.csv")
+    end,
+    # Repeated measurements of non-Gaussian markers, after the simulations of
+    # Rustand, van Niekerk, Krainski and Rue (2026, ch. 3): 200 subjects
+    # measured at times 0, 1, ..., 5, half of them treated, every marker with
+    # the book's fixed effects 2 - t - 2 trt + trt t, but for the ordinal
+    # marker and the semicontinuous marker's binary part.
+    # A Gaussian (residual sd 1), a Poisson and a Bernoulli marker with
+    # correlated random intercepts (sds 1, 0.5 and 0.5; correlations 0.8,
+    # -0.5 and -0.3); a zero-inflated count, 0 with probability 0.4 and
+    # otherwise zero-truncated Poisson; a semicontinuous marker, positive with
+    # log odds -1 - t + 0.5 trt + trt t and then log-normal (residual sd 1),
+    # the two parts' random intercepts correlated (sds 1 and 0.5, correlation
+    # 0.8); a log-normal marker (residual sd 1) left-censored at its 10%
+    # quantile, a limit of detection; and an ordinal marker in five classes,
+    # of proportional odds with linear predictor 0.1 t + trt and cut-points
+    # 0.25, 0.75, 1.25 and 1.75. The random intercepts of the zero-inflated
+    # and the censored markers have sd 0.5, the ordinal marker's 1.
+    "42_longitudinal_markers" => function ()
+        rng = Xoshiro(20261242)
+        n, times = 200, 0:5
+        id = repeat(1:n; inner = length(times))
+        t = repeat(float.(collect(times)), n)
+        trt = rand(rng, 0:1, n)[id]
+        η = 2 .- t .- 2 .* trt .+ trt .* t
+        logistic(x) = 1 / (1 + exp(-x))
+        correlated(Σ) = (randn(rng, n, size(Σ, 1)) * cholesky(Symmetric(Σ)).U)[id, :]
+        intercepts(sd) = (sd .* randn(rng, n))[id]
+        b = correlated([1 0.4 -0.25; 0.4 0.25 -0.075; -0.25 -0.075 0.25])
+        y_gauss = round.(η .+ b[:, 1] .+ randn(rng, length(id)); digits = 4)
+        y_count = [rand(rng, Poisson(exp(e))) for e in η .+ b[:, 2]]
+        y_binary = [Int(rand(rng) < logistic(e)) for e in η .+ b[:, 3]]
+        function positive_poisson(λ)
+            while true
+                y = rand(rng, Poisson(λ))
+                y > 0 && return y
+            end
+        end
+        y_zip = [rand(rng) < 0.4 ? 0 : positive_poisson(exp(e)) for e in η .+ intercepts(0.5)]
+        a = correlated([1 0.4; 0.4 0.25])
+        positive = [Int(rand(rng) < logistic(e)) for e in -1 .- t .+ 0.5 .* trt .+ trt .* t .+ a[:, 1]]
+        level = [p == 1 ? round(exp(e + randn(rng)); digits = 4) : missing for (p, e) in zip(positive, η .+ a[:, 2])]
+        y = exp.(η .+ intercepts(0.5) .+ randn(rng, length(id)))
+        limit = round(sort(y)[length(y) ÷ 10]; digits = 4)
+        censored = Int.(y .< limit)
+        y_cens = ifelse.(censored .== 1, limit, round.(y; digits = 4))
+        α = [0.25, 0.75, 1.25, 1.75]
+        y_ord = [1 + count(rand(rng) .> logistic.(α .- e)) for e in 0.1 .* t .+ trt .+ intercepts(1.0)]
+        out(DataFrame(; id, time = t, trt, y_gauss, y_count, y_binary, y_zip, positive, level, y_cens, censored, y_ord),
+            "42_longitudinal_markers", "markers.csv")
     end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
