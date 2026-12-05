@@ -20,6 +20,12 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   likelihood's curvature makes indefinite (a Student-t's far from the data)
   floors the curvature at zero and is halved until it goes uphill; the
   approximation at the mode keeps the curvature.
+* Where Newton's method still fails (it diverges, does not converge, or
+  meets a precision that is not positive definite), Levenberg–Marquardt
+  steps centred on the current point, each kept only if it increases the
+  log density of `(x, y)`, take over until Newton's method converges from
+  where they end. (R-INLA's restart with a trust region, which `INLACompat`
+  keeps, damps the steps towards zero and keeps the damped approximation.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -31,6 +37,8 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   rules are Golub and Welsch's, the normal quantile Wichura's AS 241, and
   the splines of tabulated densities (θ marginals, leave-one-out densities)
   natural cubic splines, Steffen's monotone ones for quantile functions.
+  Beyond its knots, a tabulated density decreases outwards: the linear
+  extrapolation of its spline, R-INLA's, has its slope bounded there.
 * Non-linear inlabru models are iterated to the fixed point of the
   linearisation: until the modes and the linearisation point move by less
   than `fixed_point_tol` (1e-8) posterior sds, so that the result does not
