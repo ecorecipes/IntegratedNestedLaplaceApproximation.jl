@@ -1,0 +1,13 @@
+{
+  "build": {
+    "INLA": "26.11.21",
+    "program": "26.11.21+fixes-80a32a9",
+    "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
+    "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
+  },
+  "tools": {
+    "max_variance": 2.9430412345969037,
+    "log_density": 66.355609718654989,
+    "scale_factor": 0.56113272622503196
+  }
+}

@@ -1,0 +1,374 @@
+---
+title: "Gaussian Markov random fields: sampling, solving and reordering"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A **Gaussian Markov random field** (GMRF) is a Gaussian vector
+$x = (x_1, \dots, x_n)$ whose precision matrix $Q$ is sparse: $Q_{ij}$ is
+non-zero only if the nodes $i$ and $j$ are neighbours in a graph, and
+otherwise $x_i$ and $x_j$ are independent given the other nodes
+[@rue2005gaussian, ch. 2]. With mean $\mu$, its log density is
+
+$$
+\log \pi(x) = -\frac{n}{2} \log(2\pi) + \frac{1}{2} \log |Q|
+- \frac{1}{2} (x - \mu)^\top Q \, (x - \mu).
+$$
+
+The latent fields of INLA's models are GMRFs, and the computations with
+them go through the Cholesky factorisation $Q = L L^\top$, whose cost
+depends on the order of the nodes [@rue2001fast]. The package's tools for
+sparse precision matrices are R-INLA's:
+
+| Function | R-INLA | What it computes |
+|:--|:--|:--|
+| `spde_precision` | `inla.spde.precision` | the precision matrix of an SPDE model |
+| `qreordering` | `inla.qreordering` | an order of the nodes that keeps the Cholesky factor sparse |
+| `qsolve` | `inla.qsolve` | the solutions of $Q x = b$, $L x = b$ and $L^\top x = b$ |
+| `qinv` | `inla.qinv` | the marginal variances, and the covariances of neighbours |
+| `qsample` | `inla.qsample` | samples, with or without linear constraints, and log densities |
+| `scale_model` | `inla.scale.model` | an intrinsic model scaled to a generalised variance of one |
+
+The vignette follows @rue2005gaussian [chs 2 and 3], @rue2001fast and the
+R-INLA manual pages of these functions, on two GMRFs: a Matérn field on a
+triangulation of the unit square, through the SPDE approach
+[@lindgren2011explicit], and the intrinsic model of @besag1991bayesian on
+the 544 districts of Germany. The computations use
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the figures are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/82_gmrf_toolbox.qmd) does the same
+with R-INLA [@rue2026inla; @rue2017bayesian; @vanniekerk2023new] in R
+[@rcoreteam2026r].
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation, INLACompatGPL
+using CSV, DataFrames, LinearAlgebra, Plots, Random, SparseArrays, Statistics
+include("../figures.jl")
+```
+
+`qreordering`, and `qsolve` in its default order, compute R-INLA's order
+of the nodes, METIS's, which depends on how METIS's sort, derived from
+the GNU C library's quicksort, orders ties. That code is LGPL-licensed,
+so they need the companion package INLACompatGPL
+[@frost2026inlacompatgpl]. `figures.jl` defines
+`png_figure`, which shows a plot with many elements as a PNG image rather
+than SVG.
+
+## Data
+
+`export_data.R` writes the vignette's data: a triangulation that fmesher
+builds from the 200 locations of R-INLA's `SPDEtoy` data, in the unit
+square, with an extension around them, given by its vertices and by its
+triangles, rows of three vertex numbers; and the pairs of neighbouring
+districts of Germany, from R-INLA's `germany.graph`
+[@knorrheld2000bayesiandetection]. The mesh is rebuilt from its vertices
+and triangles:
+
+```{julia}
+vertices = Matrix(CSV.read("mesh_vertices.csv", DataFrame))
+triangles = Matrix(CSV.read("mesh_triangles.csv", DataFrame))
+mesh = TriangleMesh(vertices, triangles)
+edges = CSV.read("germany_graph.csv", DataFrame)
+(vertices = size(vertices, 1), triangles = size(triangles, 1), neighbour_pairs = nrow(edges))
+```
+
+## The model
+
+The first GMRF is a Matérn field with smoothness 1, range $\rho$ and
+standard deviation $\sigma$, represented on the mesh by the SPDE approach
+[@lindgren2011explicit]: its precision is
+
+$$
+Q = \tau^2 \left(\kappa^4 C + 2 \kappa^2 G + G C^{-1} G\right),
+\qquad \kappa = \frac{\sqrt{8}}{\rho}, \quad
+\tau = \frac{1}{\sqrt{4\pi} \, \kappa \sigma},
+$$
+
+where $C$ is the diagonal matrix of the integrals of the basis functions
+and $G$ the matrix of the integrals of the products of their gradients.
+Its hyperparameters are $\theta = (\log \rho, \log \sigma)$, here
+$\rho = 0.5$ and $\sigma = 1$; the priors of `spde2_pcmatern` play no
+part:
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (0.5, 0.5), prior_sigma = (1.0, 0.5))
+Q = spde_precision(spde, [log(0.5), log(1.0)])
+n_mesh = size(Q, 1)
+(nodes = n_mesh, non_zeros = nnz(Q))
+```
+
+The second is the Besag model on the graph of the districts, an
+**intrinsic** GMRF with precision $\tau R$, where $R_{ii}$ is the number
+of neighbours of district $i$ and $R_{ij} = -1$ if $i$ and $j$ are
+neighbours [@rue2005gaussian, ch. 3]. Each row of $R$ sums to zero, so
+$R$ is singular, of rank $n - 1$ on a connected graph, and the model is
+proper only under a constraint such as $\sum_i x_i = 0$:
+
+```{julia}
+n = 544
+W = sparse([edges.i; edges.j], [edges.j; edges.i], 1.0, n, n)
+neighbours = vec(sum(W; dims = 2))
+R = spdiagm(0 => neighbours) - W
+describe(DataFrame(neighbours = neighbours), :min, :q25, :median, :mean, :q75, :max)
+```
+
+## Reordering and fill-in
+
+The Cholesky factor $L$ has non-zeros wherever the lower triangle of $Q$
+has, and more, its **fill-in**, which depends on the order of the nodes.
+The cost of the factorisation grows with the squares of the numbers of
+non-zeros in the columns of $L$, so the order matters a great deal
+[@rue2005gaussian, ch. 2]. `qreordering` gives the order that R-INLA's
+sparse solver uses, by default the nested dissection of METIS
+[@karypis1998fast]. The numbers of non-zeros of $L$, in the natural order
+of the nodes and in METIS's:
+
+```{julia}
+reordering = qreordering(Q)
+factor(order) = sparse(cholesky(Symmetric(Q[order, order]); perm = 1:n_mesh).L)
+fill_in(order) = count(!iszero, factor(order))
+(lower_triangle_of_Q = nnz(tril(Q)), natural_order = fill_in(1:n_mesh),
+ metis = fill_in(reordering.ireordering))
+```
+
+```{julia}
+#| label: fig-fill-in
+#| fig-cap: "The non-zero entries of the Cholesky factor of the Matérn field's precision, with the nodes in their natural order and in METIS's."
+function pattern(order, title)
+    non_zero = Float64.(Matrix(factor(order) .!= 0))
+    heatmap(non_zero; color = cgrad([:white, :black]), colorbar = false, yflip = true,
+            aspect_ratio = :equal, xlims = (0.5, n_mesh + 0.5), ylims = (0.5, n_mesh + 0.5),
+            xlabel = "column", ylabel = "row", title, titlefontsize = 10)
+end
+png_figure(plot(pattern(1:n_mesh, "natural order"), pattern(reordering.ireordering, "METIS");
+                layout = (1, 2), size = (700, 380)))
+```
+
+In the natural order, the order in which fmesher created the vertices,
+the factor has 164856 non-zeros, 24 times as many as the lower triangle
+of $Q$; in METIS's, 29808, four times as many. Nested dissection splits
+the graph in two by a small set of nodes, a separator, which it numbers
+last, and orders each part in the same way, so that the factor fills in
+only within the parts and in the rows of the separators
+(@fig-fill-in).
+
+## Solving linear systems
+
+`qsolve` solves $Q x = b$ with the factor, by a forward solve of
+$L u = b$ and a backward solve of $L^\top x = u$. With
+$b = Q \mathbf{1}$, the solution is a vector of ones:
+
+```{julia}
+x = qsolve(Q, Q * ones(n_mesh))
+maximum(abs.(x .- 1))
+```
+
+## Marginal variances
+
+The marginal variances are the diagonal of $Q^{-1}$, which is dense.
+`qinv` computes only the entries of $Q^{-1}$ where $Q$ has non-zeros, the
+variances and the covariances of neighbours, by a recursion backwards
+over the columns of $L$ [@rue2007approximate]:
+
+```{julia}
+variances = Vector(diag(qinv(Q)))
+describe(DataFrame(variance = variances), :min, :q25, :median, :mean, :q75, :max)
+```
+
+```{julia}
+#| label: fig-sd
+#| fig-cap: "Marginal standard deviation of the Matérn field over the mesh, with the unit square of the data's locations (white)."
+evaluator = MeshEvaluator(mesh; dims = (150, 150))
+function field_map(values; kwargs...)
+    on_grid = permutedims(evaluate_field(evaluator, values))
+    heatmap(evaluator.lattice.x, evaluator.lattice.y, on_grid; color = :viridis,
+            aspect_ratio = :equal, xticks = -0.5:0.5:1.5, yticks = -0.5:0.5:1.5,
+            colorbar_tickfontcolor = :black, kwargs...)
+end
+p = field_map(sqrt.(variances); colorbar_title = "sd", xlabel = "x", ylabel = "y",
+              size = (560, 460), right_margin = 8Plots.mm)
+plot!(p, [0, 1, 1, 0, 0], [0, 0, 1, 1, 0]; color = :white, label = false)
+png_figure(p)
+```
+
+The marginal standard deviation is close to $\sigma = 1$ inside the unit
+square and grows towards the outer boundary of the mesh, to 1.7
+(@fig-sd): the boundary conditions of the SPDE inflate the variance near
+the boundary, which is why a mesh extends beyond the domain of the data
+[@lindgren2011explicit].
+
+## Sampling
+
+### Without constraints
+
+If $z$ is a vector of independent standard normal variables, the
+backward solve $x = \mu + L^{-\top} z$ is a sample of the GMRF
+[@rue2001fast]. `qsample` draws samples so, from the random number
+generator `rng`. The variances of 2000 samples agree with those of
+`qinv` to within their Monte Carlo error, about $\sqrt{2/2000} = 3\%$:
+
+```{julia}
+samples = qsample(2000, Q; rng = Xoshiro(20261214))
+ratio = vec(var(samples; dims = 2)) ./ variances
+describe(DataFrame(ratio = ratio), :min, :q25, :median, :mean, :q75, :max)
+```
+
+```{julia}
+#| label: fig-samples
+#| fig-cap: "Three samples of the Matérn field, over the mesh."
+fields = [evaluate_field(evaluator, samples[:, k]) for k in 1:3]
+limits = extrema(v for f in fields for v in f if !isnan(v))
+panels = [field_map(samples[:, k]; clims = limits, colorbar = false, title = "sample $k",
+                    titlefontsize = 10) for k in 1:3]
+scale = scatter([0, 0], [0, 1]; zcolor = collect(limits), clims = limits, color = :viridis,
+                markersize = 0, markerstrokewidth = 0, xlims = (1, 2), ylims = (2, 3),
+                framestyle = :none, label = "", colorbar = true)
+png_figure(plot(panels..., scale; layout = grid(1, 4; widths = [0.28, 0.28, 0.28, 0.16]),
+                size = (1000, 330)))
+```
+
+### With linear constraints
+
+A GMRF conditioned on linear constraints $A x = e$ is no longer Markov,
+as the constraints link all the nodes, but a sample of it is a sample of
+the unconstrained field corrected by **conditioning by kriging**,
+$x^* = x - Q^{-1} A^\top (A Q^{-1} A^\top)^{-1} (A x - e)$, at the cost
+of a few more solves [@rue2005gaussian, ch. 2]. An intrinsic GMRF needs
+this: the Besag model's $R$ plus a small multiple of the identity is
+proper, and the sum-to-zero constraint removes the direction of the
+constants, in which it is almost flat. The samples then sum to zero, to
+rounding:
+
+```{julia}
+constraint = (A = ones(1, n), e = [0.0])
+ridge(R) = sqrt(eps()) * maximum(diag(R)) * I
+constrained = qsample(3, R + ridge(R); constr = constraint, rng = Xoshiro(20261214))
+vec(sum(constrained; dims = 1))
+```
+
+### Log densities
+
+Given points instead of a number of samples, `qsample` returns their log
+densities. At the field $x_g(s) = \sin(2\pi s_1) \cos(2\pi s_2)$ on the
+mesh, it agrees with the formula of the overview, in which $|Q|$ is the
+product of the squares of the diagonal of $L$:
+
+```{julia}
+x_g = sin.(2π .* vertices[:, 1]) .* cos.(2π .* vertices[:, 2])
+log_density = qsample(Q; sample = x_g).logdens[1]
+(qsample = log_density,
+ formula = -n_mesh / 2 * log(2π) + logdet(cholesky(Symmetric(Q))) / 2 - dot(x_g, Q * x_g) / 2)
+```
+
+## Scaling an intrinsic model
+
+The marginal variances of an intrinsic model under its constraints
+depend on its graph, so that a prior on its precision $\tau$ means
+something different on each graph. `scale_model` multiplies $R$ by its
+**generalised variance**, the geometric mean of the marginal variances
+at $\tau = 1$, so that the scaled model's is one [@sorbye2014scaling].
+`qinv` with the constraint computes these variances:
+
+```{julia}
+generalised_variance(R) = exp(mean(log.(Vector(diag(qinv(R + ridge(R); constr = constraint))))))
+R_scaled = scale_model(R; constr = constraint)
+(unscaled = generalised_variance(R), scaled = generalised_variance(R_scaled),
+ factor = R_scaled[1, 1] / R[1, 1])
+```
+
+```{julia}
+#| label: fig-besag-variances
+#| fig-cap: "Marginal variances of the scaled Besag model under the sum-to-zero constraint, by the number of neighbours of the district."
+scaled_variances = Vector(diag(qinv(R_scaled + ridge(R_scaled); constr = constraint)))
+ticks = ([0.5, 1, 2, 4], ["0.5", "1", "2", "4"])
+png_figure(scatter(neighbours, scaled_variances; yscale = :log10, yticks = ticks,
+                   alpha = 0.3, color = :black, markerstrokewidth = 0, label = false,
+                   xlabel = "number of neighbours", ylabel = "marginal variance",
+                   size = (700, 350)))
+```
+
+The generalised variance of $R$ is 0.561, and that of the scaled matrix
+one, to within $2 \times 10^{-6}$: `scale_model` computes the variances
+exactly, while `qinv` here needs the ridge, which lowers them in the
+sixth digit. Scaling fixes the geometric mean of the variances, not each
+of them: they are largest in districts with one neighbour and smallest
+in those with many (@fig-besag-variances). How scaling makes a prior on
+$\tau$ mean the same on any graph is the subject of
+[vignette 07](../07_scaling_igmrf/07_scaling_igmrf.qmd).
+
+## Comparison with R-INLA
+
+The [R vignette](R/82_gmrf_toolbox.qmd) repeats these computations with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here they are also done with
+`INLACompat()`, which reproduces R-INLA's arithmetic with the companion
+package: the largest marginal variance of the Matérn field, the log density at $x_g$ and the
+scale factor of the Besag model.
+
+```{julia}
+using Printf
+include("../comparison.jl")
+compat = INLACompat()
+spde_compat = spde2_pcmatern(mesh; prior_range = (0.5, 0.5), prior_sigma = (1.0, 0.5),
+                             numerics = compat)
+Q_compat = spde_precision(spde_compat, [log(0.5), log(1.0)]; numerics = compat)
+function tools(Q; kwargs...)
+    R_scaled = scale_model(R; constr = constraint, kwargs...)
+    (max_variance = maximum(diag(qinv(Q; kwargs...))),
+     log_density = qsample(Q; sample = x_g, kwargs...).logdens[1],
+     scale_factor = R_scaled[1, 1] / R[1, 1])
+end
+ours, ours_compat = tools(Q), tools(Q_compat; numerics = compat)
+official, forked = rinla_results("official"), rinla_results("fixes")
+value(x) = @sprintf("%.13g", x)
+rinla(results, key) = results === nothing ? "—" : value(results["tools"][String(key)])
+labels = (max_variance = "largest marginal variance", log_density = "log density at x_g",
+          scale_factor = "scale factor of R")
+row(k) = (quantity = labels[k], julia = value(ours[k]), compat = value(ours_compat[k]),
+          official = rinla(official, k), forked = rinla(forked, k))
+ComparisonTable(DataFrame(row.(collect(keys(labels)))))
+```
+
+`INLACompat()` reproduces R-INLA's results bit for bit, and the official
+and forked builds agree bit for bit: none of the bugs fixed in the forked
+build is in these tools (see the R vignette's section "Official and
+forked R-INLA"). The default numerics agree with R-INLA to rounding, but
+for the scale factor, which R-INLA computes from variances with the
+ridge, and the default numerics from exact ones, $2 \times 10^{-6}$
+apart (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Built the precision matrices of a Matérn field on a mesh and of the
+   Besag model on a graph.
+2. Reordered the nodes with METIS, and saw how much the order changes the
+   fill-in of the Cholesky factor.
+3. Solved linear systems with the factor, and computed marginal variances
+   from it without inverting the matrix.
+4. Drew samples, with and without linear constraints, and evaluated log
+   densities.
+5. Scaled an intrinsic model to a generalised variance of one.
+6. Compared the results with those of R-INLA's official and forked
+   builds.
+
+## References
+
+::: {#refs}
+:::

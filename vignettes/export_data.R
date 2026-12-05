@@ -379,6 +379,19 @@ exports <- list(
         feature <- xy[, ncol(xy)]
         out(data.frame(id = feature, ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]), "79_spatial_econometrics",
             "columbus_map.csv")
+    },
+    ## The graph of R-INLA's Germany data, and a triangulation that fmesher
+    ## builds from the locations of R-INLA's SPDEtoy data: its vertices and
+    ## its triangles (rows of vertex numbers).
+    "82_gmrf_toolbox" = function() {
+        data(SPDEtoy, package = "INLA")
+        out(graph_edges(system.file("demodata/germany.graph", package = "INLA")), "82_gmrf_toolbox",
+            "germany_graph.csv")
+        mesh <- fmesher::fm_mesh_2d(loc = cbind(SPDEtoy$s1, SPDEtoy$s2), max.edge = c(0.08, 0.2),
+                                    offset = c(0.1, 0.3), cutoff = 0.02)
+        out(data.frame(x = mesh$loc[, 1], y = mesh$loc[, 2]), "82_gmrf_toolbox", "mesh_vertices.csv")
+        out(data.frame(v1 = mesh$graph$tv[, 1], v2 = mesh$graph$tv[, 2], v3 = mesh$graph$tv[, 3]),
+            "82_gmrf_toolbox", "mesh_triangles.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
