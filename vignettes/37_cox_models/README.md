@@ -1,0 +1,8 @@
+# 37_cox_models: data and provenance
+
+| File | Content | Source and licence |
+|---|---|---|
+| `actg320.csv` | 1151 patients of the AIDS Clinical Trials Group's study 320, a trial of indinavir added to two nucleoside analogues in HIV infection: the time in days to a diagnosis of AIDS or death or to the end of follow-up (`time`), the event indicator (`censor`), the arm (`tx`, 1 with indinavir), `sex` (1 male, 2 female), the CD4 count at entry (`cd4`), the months of earlier zidovudine (`priorzdv`) and `age`, with doubles to 17 significant digits | Hammer et al. (1997), *New England Journal of Medicine* 337, 725–733. Taken from brinla (Faraway, Yue and Wang), the R package of *Bayesian Regression Modeling with INLA* (Wang, Yue and Faraway, 2018), at commit `80c4ea33c4319f194d9212e8b9dfde34396be662` of <https://github.com/julianfaraway/brinla>. GPL-2 (`DESCRIPTION`) or GPL-3.0 (repository): not checked in, written by `R/37_cox_models.qmd` when rendered (see `.gitignore`). |
+| `tooth24.csv` | The emergence of tooth 24, the permanent upper left first premolar, of 4386 children of the Signal Tandmobiel study (Flanders, 1996–2001), in years since the age of 5: the bounds of the interval in which it emerged (`LEFT`, `RIGHT`; `RIGHT` = 999 if it had not emerged by the last examination), `SEX` (1 girl) and `DMF` (1 if the primary predecessor was decayed, missing or filled), with doubles to 17 significant digits | Bogaerts and Lesaffre (2004), *Journal of Computational and Graphical Statistics* 13, 330–340. brinla, as above: not checked in. |
+
+The analyses follow the cited books; no text or code is copied from them.
