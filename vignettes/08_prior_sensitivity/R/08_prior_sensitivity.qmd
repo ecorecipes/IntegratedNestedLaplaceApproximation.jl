@@ -1,0 +1,525 @@
+---
+title: "Prior sensitivity, updating and joint priors, with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+The prior of a hyperparameter, such as the precision of a random effect,
+can matter in a hierarchical model, as the data inform it only through
+the effects, which are themselves unobserved. A **sensitivity analysis**
+refits the model under other priors and compares the posteriors.
+@roos2011sensitivity measure the change by the **Hellinger distance**
+between two densities $f$ and $g$,
+
+$$
+H(f, g) = \left\{1 - \int \sqrt{f(x)\, g(x)}\, dx\right\}^{1/2},
+$$
+
+which lies between 0 (the same density) and 1 (densities without common
+support), and relate the distance between two posteriors to that between
+their priors, $S = H(\text{posteriors}) / H(\text{priors})$: a ratio
+near 1 means that the posterior moves as much as the prior, one near 0
+that the data dominate [@roos2015sensitivity]. The same machinery
+updates a fit with new data, the posterior of one fit's hyperparameters
+being the prior of the next, and lets a prior be given jointly for
+several hyperparameters.
+
+| Term | Meaning |
+|:--|:--|
+| $y_{ij}$ | the revertant colonies on plate $j$ at dose $i$ |
+| $\alpha$, $\beta$, $\gamma$ | the coefficients of the dose–response curve |
+| $\lambda_{ij}$, $\tau$ | the plates' random effects, and their precision |
+| $\theta = \log\tau$ | the precision on R-INLA's internal scale |
+| $H$, $S$ | the Hellinger distance, and the ratio of the posteriors' to the priors' |
+
+The vignette follows the sensitivity analyses of
+@gomezrubio2020bayesianinference [§5.5] and @roos2011sensitivity on the
+"Salm" example of the BUGS examples [@lunn2000winbugs;
+@goudie2020multibugs]: the dose–response of salmonella to quinoline,
+with extra-Poisson variation between plates [@breslow1984extra]. The
+models are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @vanniekerk2023new;
+@rue2026inla] and R [@rcoreteam2026r], with figures drawn by ggplot2
+[@wickham2016ggplot2]. The [Julia vignette](../08_prior_sensitivity.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+In an Ames assay of mutagenicity, the revertant colonies of TA98
+salmonella (`y`) were counted on three plates at each of six doses of
+quinoline (`dose`: 0, 10, 33, 100, 333 and 1000 µg per plate)
+[@breslow1984extra]. R-INLA distributes the data as `Salm`, with an
+index of the plates (`rand`); the vignettes' `export_data.R` exports
+them, with the covariate $\log(\text{dose} + 10)$ of the dose–response
+curve (`ldose`). As in the BUGS example, the linear term of the dose is
+in thousands of µg (`dose1000`):
+
+```{r}
+salm <- read.csv("../salm.csv")
+salm$dose1000 <- salm$dose / 1000
+salm$plate <- (salm$rand - 1) %% 3 + 1
+head(salm, 4)
+```
+
+```{r}
+#| label: fig-salm
+#| fig-cap: "Revertant colonies of salmonella on three plates at each dose of quinoline."
+#| fig-height: 3
+doses <- sort(unique(salm$dose))
+ggplot(salm, aes(ldose, y)) +
+    geom_point() +
+    scale_x_continuous(breaks = log(doses + 10), labels = doses) +
+    labs(x = "dose of quinoline (micrograms per plate, on a log(dose + 10) scale)", y = "revertant colonies") +
+    theme_minimal()
+```
+
+## The model
+
+The counts are Poisson, with a log mean that follows the dose–response
+curve that theory suggests, and an effect of each plate for the extra
+variation [@breslow1984extra]:
+
+$$
+y_{ij} \sim \text{Poisson}(\mu_{ij}), \qquad
+\log\mu_{ij} = \alpha + \beta \log(x_i + 10) + \gamma\, x_i/1000 + \lambda_{ij}, \qquad
+\lambda_{ij} \sim N(0, \tau^{-1}).
+$$
+
+The BUGS example gives the coefficients normal priors of precision
+$10^{-6}$, and $\tau$ a gamma prior of shape and rate 0.001, which on
+R-INLA's internal scale, $\theta = \log\tau$, is the `loggamma` prior:
+
+```{r}
+fixed <- list(prec.intercept = 1e-6, prec = 1e-6)
+bugs <- list(prec = list(prior = "loggamma", param = c(0.001, 0.001)))
+formula <- y ~ ldose + dose1000 + f(rand, model = "iid", hyper = bugs)
+```
+
+## Fitting the model
+
+```{r}
+fit <- inla(formula, family = "poisson", data = salm, control.fixed = fixed)
+```
+
+## Results
+
+### The dose–response curve
+
+```{r}
+fit$summary.fixed
+```
+
+The number of colonies rises with the dose at first, through
+$\beta \log(x + 10)$, and falls at the largest doses, through
+$\gamma < 0$, as quinoline becomes toxic.
+
+### The plates' variation
+
+```{r}
+fit$summary.hyperpar
+sd_marginal <- function(fit) inla.tmarginal(function(t) 1 / sqrt(t), fit$marginals.hyperpar[[1]])
+unlist(inla.zmarginal(sd_marginal(fit), silent = TRUE))
+```
+
+The standard deviation $\sigma = 1/\sqrt{\tau}$ of the plates' effects
+has a posterior mean of about 0.26: plates at the same dose differ by
+about a quarter in their expected counts.
+
+## Sensitivity to the prior
+
+The gamma prior of the BUGS example is one of many vague choices. Here
+the model is refitted with R-INLA's default gamma prior (shape 1, rate
+$5 \times 10^{-5}$), and with penalised complexity (PC) priors
+[@simpson2017penalising] that give $\sigma$ an upper limit $U$ of 0.1, 1
+or 10, exceeded with probability 0.01:
+
+```{r}
+priors <- list("gamma(0.001, 0.001)" = list(prior = "loggamma", param = c(0.001, 0.001)),
+               "gamma(1, 5e-05)" = list(prior = "loggamma", param = c(1, 5e-5)),
+               "PC(0.1, 0.01)" = list(prior = "pc.prec", param = c(0.1, 0.01)),
+               "PC(1, 0.01)" = list(prior = "pc.prec", param = c(1, 0.01)),
+               "PC(10, 0.01)" = list(prior = "pc.prec", param = c(10, 0.01)))
+fits <- lapply(priors, function(p) {
+    inla(y ~ ldose + dose1000 + f(rand, model = "iid", hyper = list(prec = p)), family = "poisson", data = salm,
+         control.fixed = fixed)
+})
+t(sapply(fits, function(fit) {
+    s <- inla.zmarginal(sd_marginal(fit), silent = TRUE)
+    c(sigma_mean = s$mean, sigma_lower = s$quant0.025, sigma_upper = s$quant0.975,
+      gamma_mean = fit$summary.fixed["dose1000", "mean"], gamma_sd = fit$summary.fixed["dose1000", "sd"])
+}))
+```
+
+The density of $\sigma = e^{-\theta/2}$ is that of $\theta$ at
+$-2\log\sigma$, times $|d\theta/d\sigma| = 2/\sigma$:
+
+```{r}
+#| label: fig-sigma
+#| fig-cap: "Posterior densities of the standard deviation of the plates' effects under five priors."
+#| fig-height: 3.2
+sigma_density <- function(fit, sigma) {
+    m <- fit$internal.marginals.hyperpar[[1]]
+    theta <- -2 * log(sigma)
+    limits <- inla.qmarginal(c(1e-6, 1 - 1e-6), m)
+    ifelse(theta >= limits[1] & theta <= limits[2], inla.dmarginal(theta, m) * 2 / sigma, 0)
+}
+sigma <- seq(0.002, 0.8, length.out = 400)
+densities <- do.call(rbind, lapply(names(fits), function(k) {
+    data.frame(sigma = sigma, density = sigma_density(fits[[k]], sigma), prior = k)
+}))
+densities$prior <- factor(densities$prior, levels = names(priors))
+ggplot(densities, aes(sigma, density, colour = prior)) +
+    geom_line() +
+    scale_colour_viridis_d(end = 0.9) +
+    labs(x = expression(sigma), y = "posterior density", colour = NULL) +
+    theme_minimal()
+```
+
+The gamma prior of the BUGS example and the PC priors with $U = 1$ and
+10 give posterior means of $\sigma$ between 0.25 and 0.28, and almost the
+same dose–response curve. R-INLA's default gamma prior, which favours
+large precisions, lowers the posterior mean of $\sigma$ to about 0.20.
+The PC prior with $U = 0.1$, which makes $\sigma$ very probably smaller
+than 0.1, conflicts with the data: it pulls the posterior mean of
+$\sigma$ down to about 0.09, and narrows the posterior of $\gamma$, whose
+standard deviation falls from 0.44 to 0.29, as the counts then look less
+overdispersed than they are.
+
+### Priors and posteriors on the internal scale
+
+R-INLA works with $\theta = \log\tau$, on which each prior has its own
+density. A gamma prior with shape $a$ and rate $b$ on $\tau$ has
+$\log\pi(\theta) = a\log b - \log\Gamma(a) + a\theta - b e^\theta$, and
+the PC prior $P(\sigma > U) = \alpha$, an exponential prior of rate
+$\lambda = -\log(\alpha)/U$ on $\sigma = e^{-\theta/2}$, has
+$\log\pi(\theta) = \log(\lambda/2) - \theta/2 - \lambda e^{-\theta/2}$.
+`inla.priors.used` lists the priors of a fit:
+
+```{r}
+inla.priors.used(fits[["PC(1, 0.01)"]])
+log_prior <- function(p, theta) {
+    if (p$prior == "loggamma") {
+        a <- p$param[1]
+        b <- p$param[2]
+        a * log(b) - lgamma(a) + a * theta - b * exp(theta)
+    } else {
+        lambda <- -log(p$param[2]) / p$param[1]
+        log(lambda / 2) - theta / 2 - lambda * exp(-theta / 2)
+    }
+}
+```
+
+```{r}
+#| label: fig-internal
+#| fig-cap: 'Prior (dashed) and posterior (solid) densities of $\theta = \log\tau$ under each prior.'
+#| fig-height: 4.5
+theta <- seq(-2, 14, by = 0.02)
+curves <- do.call(rbind, lapply(names(fits), function(k) {
+    m <- inla.smarginal(fits[[k]]$internal.marginals.hyperpar[[1]])
+    rbind(data.frame(theta = theta, density = exp(log_prior(priors[[k]], theta)), prior = k, kind = "prior"),
+          data.frame(theta = m$x, density = m$y, prior = k, kind = "posterior"))
+}))
+curves$prior <- factor(curves$prior, levels = names(priors))
+ggplot(curves, aes(theta, density, linetype = kind)) +
+    geom_line() +
+    facet_wrap(~ prior, ncol = 3) +
+    scale_linetype_manual(values = c(prior = "dashed", posterior = "solid")) +
+    labs(x = expression(theta == log(tau)), y = "density", linetype = NULL) +
+    theme_minimal()
+```
+
+On the internal scale the gamma prior of the BUGS example is almost flat
+where the data put the posterior, and the PC priors with $U = 1$ and 10
+are wide there, so that the posterior follows the data. R-INLA's default
+gamma prior puts its mass on precisions near $e^{10}$, far above those
+the data support, and the PC prior with $U = 0.1$ on precisions above
+$e^{4.6}$: both pull the posterior up, and give it a long upper tail.
+
+### Hellinger distances
+
+The Hellinger distances to the fit under the BUGS prior, between the
+priors of $\theta$, between its posteriors and between the posteriors of
+$\gamma$, and the ratio $S$ for $\theta$ [@roos2011sensitivity]. The
+integrals are sums over fine grids; the posterior densities, interpolated
+between the points at which they are tabulated, are first normalised on
+the grid, so that rounding does not swamp the smallest distances:
+
+```{r}
+hellinger <- function(f, g, step) sqrt(max(0, 1 - sum(sqrt(f * g)) * step))
+grid_density <- function(m, x) {
+    limits <- inla.qmarginal(c(1e-6, 1 - 1e-6), m)
+    d <- ifelse(x >= limits[1] & x <= limits[2], inla.dmarginal(x, m), 0)
+    d / (sum(d) * (x[2] - x[1]))
+}
+hellinger_marginals <- function(m1, m2) {
+    limits <- range(inla.qmarginal(c(1e-6, 1 - 1e-6), m1), inla.qmarginal(c(1e-6, 1 - 1e-6), m2))
+    x <- seq(limits[1], limits[2], length.out = 4001)
+    hellinger(grid_density(m1, x), grid_density(m2, x), x[2] - x[1])
+}
+prior_grid <- seq(-15, 25, by = 0.005)
+base <- names(priors)[1]
+distances <- t(sapply(names(priors)[-1], function(k) {
+    h_prior <- hellinger(exp(log_prior(priors[[base]], prior_grid)), exp(log_prior(priors[[k]], prior_grid)), 0.005)
+    h_theta <- hellinger_marginals(fits[[base]]$internal.marginals.hyperpar[[1]],
+                                   fits[[k]]$internal.marginals.hyperpar[[1]])
+    h_gamma <- hellinger_marginals(fits[[base]]$marginals.fixed$dose1000, fits[[k]]$marginals.fixed$dose1000)
+    c(H_prior = h_prior, H_theta = h_theta, S = h_theta / h_prior, H_gamma = h_gamma)
+}))
+round(distances, 3)
+```
+
+Every prior is far from the BUGS prior, at Hellinger distances above
+0.94. Yet the posteriors of $\theta$ under the PC priors with $U = 1$ and
+10 are close to the BUGS prior's ($S$ of about 0.03 and 0.1), and those
+of $\gamma$ almost the same: for these priors the data dominate. R-INLA's
+default moves the posterior of $\theta$ about a quarter as far as its
+prior ($S \approx 0.27$), and the PC prior with $U = 0.1$ nearly as far
+($S \approx 0.78$), which moves the posterior of $\gamma$ too
+($H \approx 0.19$).
+
+## Updating with new data
+
+`control.update = list(result = fit)` gives a new fit the posterior of
+an earlier fit's hyperparameters as their joint prior, in place of
+their own priors. Only the hyperparameters carry over: the other
+parameters start again from their own priors. It therefore updates
+exactly a model whose other parameters are specific to each data set.
+Suppose that the plates were processed in two experiments, the first
+plate at each dose in one and the other two in another, each with its
+own dose–response curve but the same variation between plates. The
+first experiment's posterior of $\theta$ is the second's prior:
+
+```{r}
+salm$second <- as.numeric(salm$plate > 1)
+fit_first <- inla(formula, family = "poisson", data = salm[salm$second == 0, ], control.fixed = fixed)
+fit_second <- inla(y ~ ldose + dose1000 + f(rand, model = "iid"), family = "poisson", data = salm[salm$second == 1, ],
+                   control.fixed = fixed, control.update = list(result = fit_first))
+```
+
+Fitting both experiments at once, with a curve for each, gives nearly
+the same posterior of the precision:
+
+```{r}
+fit_both <- inla(y ~ second * (ldose + dose1000) + f(rand, model = "iid", hyper = bugs), family = "poisson",
+                 data = salm, control.fixed = fixed)
+rbind("first experiment" = fit_first$summary.hyperpar, "second, updated" = fit_second$summary.hyperpar,
+      "both at once" = fit_both$summary.hyperpar)[, c("mean", "sd", "0.025quant", "0.5quant", "0.975quant")]
+```
+
+With six counts the first experiment says little about the precision:
+its posterior is very wide. The updated posterior is close to that of
+the joint fit, with posterior medians within about a tenth of each
+other; the differences come from the skewed Gaussian approximation of
+the first experiment's posterior that the update passes on. With a curve
+for each experiment, part of the variation between plates becomes
+variation between the experiments, so that the precision is larger than
+in the first model.
+
+## A joint prior
+
+A prior can also be given for several hyperparameters jointly, by its log
+density on the internal scale: `control.expert = list(jp = ...)` takes
+it from `inla.jp.define`, in place of all their own priors. Add to the
+model an effect $u_i \sim N(0, \tau_u^{-1})$ of each dose, for lack of
+fit of the dose–response curve, beside the plates' effects. A natural
+joint prior is on the total standard deviation
+$s = (\sigma_\lambda^2 + \sigma_u^2)^{1/2}$ and the share of the
+variance between doses, $p = \sigma_u^2/s^2$, in the spirit of
+@fuglstad2020intuitive: here a PC prior on $s$ with
+$P(s > 1) = 0.01$, an exponential density of rate $\kappa = -\log 0.01$,
+and a uniform prior on $p$. With $\theta_1 = \log\tau_\lambda$ and
+$\theta_2 = \log\tau_u$, the change of variables gives
+
+$$
+\log\pi(\theta_1, \theta_2) = \log\kappa - \kappa s - \theta_1 - \theta_2 - \log 2 - 3\log s,
+\qquad s = \left(e^{-\theta_1} + e^{-\theta_2}\right)^{1/2}.
+$$
+
+The hyperparameters are in the order of the model's, the plates' first:
+
+```{r}
+salm$dose_id <- match(salm$dose, doses)
+joint_prior <- inla.jp.define(function(theta, theta.desc = NULL) {
+    kappa <- -log(0.01)
+    s <- sqrt(exp(-theta[1]) + exp(-theta[2]))
+    log(kappa) - kappa * s - theta[1] - theta[2] - log(2) - 3 * log(s)
+})
+fit_joint <- inla(y ~ ldose + dose1000 + f(rand, model = "iid") + f(dose_id, model = "iid"), family = "poisson",
+                  data = salm, control.fixed = fixed, control.expert = list(jp = joint_prior))
+fit_joint$summary.hyperpar
+sapply(fit_joint$marginals.hyperpar, function(m) inla.emarginal(function(t) 1 / sqrt(t), m))
+```
+
+The plates' standard deviation, about 0.23, is a little smaller than
+without the doses' effects, which take up some of the variation, with a
+standard deviation of about 0.18. With six doses the data say little
+about the latter: its precision's posterior is wide.
+
+As a check of the construction, the same steps for the plates' effects
+alone, a PC prior on $\sigma_\lambda = e^{-\theta/2}$, give a joint prior
+of one hyperparameter that reproduces R-INLA's own `pc.prec`:
+
+```{r}
+pc_by_hand <- inla.jp.define(function(theta, theta.desc = NULL) {
+    lambda <- -log(0.01)
+    log(lambda / 2) - theta[1] / 2 - lambda * exp(-theta[1] / 2)
+})
+fit_by_hand <- inla(y ~ ldose + dose1000 + f(rand, model = "iid"), family = "poisson", data = salm,
+                    control.fixed = fixed, control.expert = list(jp = pc_by_hand))
+compare <- function(fit) c(unlist(fit$summary.hyperpar[1, c("mean", "sd")]), mlik = unname(fit$mlik[1, 1]))
+rbind("joint prior" = compare(fit_by_hand), "pc.prec" = compare(fits[["PC(1, 0.01)"]]))
+```
+
+The two fits agree to about five significant digits.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- c(list(bugs = fit), setNames(fits[-1], c("default", "pc_0.1", "pc_1", "pc_10")),
+                   list(first = fit_first, second = fit_second, both = fit_both, joint = fit_joint,
+                        by_hand = fit_by_hand))
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(salm, priors) {
+    fixed <- list(prec.intercept = 1e-6, prec = 1e-6)
+    bugs <- list(prec = list(prior = "loggamma", param = c(0.001, 0.001)))
+    formula <- y ~ ldose + dose1000 + f(rand, model = "iid", hyper = bugs)
+    fit_prior <- function(p) {
+        inla(y ~ ldose + dose1000 + f(rand, model = "iid", hyper = list(prec = p)), family = "poisson", data = salm,
+             control.fixed = fixed)
+    }
+    fits <- list(bugs = inla(formula, family = "poisson", data = salm, control.fixed = fixed))
+    for (k in 2:5) fits[[c("default", "pc_0.1", "pc_1", "pc_10")[k - 1]]] <- fit_prior(priors[[k]])
+    fits$first <- inla(formula, family = "poisson", data = salm[salm$second == 0, ], control.fixed = fixed)
+    fits$second <- inla(y ~ ldose + dose1000 + f(rand, model = "iid"), family = "poisson",
+                        data = salm[salm$second == 1, ], control.fixed = fixed,
+                        control.update = list(result = fits$first))
+    fits$both <- inla(y ~ second * (ldose + dose1000) + f(rand, model = "iid", hyper = bugs), family = "poisson",
+                      data = salm, control.fixed = fixed)
+    joint_prior <- inla.jp.define(function(theta, theta.desc = NULL) {
+        kappa <- -log(0.01)
+        s <- sqrt(exp(-theta[1]) + exp(-theta[2]))
+        log(kappa) - kappa * s - theta[1] - theta[2] - log(2) - 3 * log(s)
+    })
+    fits$joint <- inla(y ~ ldose + dose1000 + f(rand, model = "iid") + f(dose_id, model = "iid"), family = "poisson",
+                       data = salm, control.fixed = fixed, control.expert = list(jp = joint_prior))
+    pc_by_hand <- inla.jp.define(function(theta, theta.desc = NULL) {
+        lambda <- -log(0.01)
+        log(lambda / 2) - theta[1] / 2 - lambda * exp(-theta[1] / 2)
+    })
+    fits$by_hand <- inla(y ~ ldose + dose1000 + f(rand, model = "iid"), family = "poisson", data = salm,
+                         control.fixed = fixed, control.expert = list(jp = pc_by_hand))
+    list(fits = fits, build = rinla_build())
+}, salm = salm, priors = priors)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- t(sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+}))
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The differences are tiny but for the marginal likelihood of the updated
+fit, 0.0069 above the forked build's. R-INLA normalises the prior that
+`control.update` makes from the first fit wrongly, so that it integrates
+to $(\sigma^+ + \sigma^-)\sqrt{\sigma^+\sigma^-}/2$ rather than 1, where
+$\sigma^+$ and $\sigma^-$ are the first fit's corrections of its standard
+deviation for skewness; the logarithm of that factor, 0.0069, is the
+difference
+([R-INLA bug 096](https://github.com/ecorecipes/r-inla/tree/fix/096-control-update-normalisation)).
+As refits with the official program plus one fix show, the other
+differences come from the fixes of the skewness correction of the
+hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+and, in the last digits of the fixed effects, of the units of the
+variational Bayes correction of the means [@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted the Poisson model of the salmonella assay, with an effect of
+   each plate, under the priors of the BUGS example.
+2. Refitted it under four other priors of the plates' precision, and
+   compared the posteriors of its standard deviation.
+3. Plotted the priors and posteriors on R-INLA's internal scale, and
+   measured the sensitivity by Hellinger distances.
+4. Updated a fit with new data through `control.update`, and compared the
+   result with a joint fit.
+5. Gave two hyperparameters a joint prior with `inla.jp.define`, and
+   checked the construction against a built-in prior.
+6. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

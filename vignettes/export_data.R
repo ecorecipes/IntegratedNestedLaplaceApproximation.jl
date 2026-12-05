@@ -100,6 +100,13 @@ exports <- list(
         out(graph_edges(system.file("demodata/munich.graph", package = "INLA")), "07_scaling_igmrf",
             "munich_graph.csv")
     },
+    ## R-INLA's Salm, with the covariate log(dose + 10) of the BUGS example
+    ## computed here, so that both languages read the same values.
+    "08_prior_sensitivity" = function() {
+        data(Salm, package = "INLA")
+        Salm$ldose <- log(Salm$dose + 10)
+        out(Salm, "08_prior_sensitivity", "salm.csv")
+    },
     "09_model_criteria" = function() {
         out(epil(), "09_model_criteria", "epil.csv")
         out(nc_sids(), "09_model_criteria", "sids.csv")
