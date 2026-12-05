@@ -112,7 +112,7 @@ function period_maps(values, title; clims = extrema(values))
     scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0,
                     markerstrokewidth = 0, xlims = (1, 2), framestyle = :none, label = "", colorbar = true,
                     colorbar_title = title)
-    return png_figure(plot(panels..., scale; layout = grid(1, 3; widths = [0.44, 0.44, 0.12]), size = (1000, 260)))
+    return png_figure(plot(panels..., scale; layout = grid(1, 3; widths = [0.42, 0.42, 0.16]), size = (1000, 260)))
 end
 period_maps(d.SIR, "SIR")
 ```

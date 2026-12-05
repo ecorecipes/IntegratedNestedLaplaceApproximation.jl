@@ -137,7 +137,7 @@ function county_maps(values, title; clims = extrema(values[in.(d.year, Ref(years
     # a panel with the colour scale alone
     scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0, xlims = (1, 2),
                     framestyle = :none, label = "", colorbar = true, colorbar_title = title)
-    return png_figure(plot(panels..., scale; layout = grid(1, 5; widths = [0.22, 0.22, 0.22, 0.22, 0.12]),
+    return png_figure(plot(panels..., scale; layout = grid(1, 5; widths = [0.21, 0.21, 0.21, 0.21, 0.16]),
                            size = (1000, 300)))
 end
 nothing
