@@ -142,10 +142,9 @@ exports <- list(
         out(data.frame(polygon = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
             "41_spatial_survival", "nwengland.csv", quote = FALSE)
     },
-    ## The old vignette still to be rewritten (wave 2: 38).
-    "04_survival" = function() {
+    "38_frailty_recurrent" = function() {
         data(Kidney, package = "INLA")
-        out(Kidney, "04_survival", "kidney.csv")
+        out(Kidney, "38_frailty_recurrent", "kidney.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
