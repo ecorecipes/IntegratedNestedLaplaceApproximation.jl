@@ -168,3 +168,17 @@ end
     @test r4.summary_fixed == r5.summary_fixed && r4.summary_fixed.name == ["(Intercept)", "x"]
     @test r4.summary_random["id"].ID isa Vector{Int}
 end
+
+# R-INLA's predictor matrix leaves out the zero weights of an f() term
+# (GMRFLib_preopt_init), and a term's weights may be missing outside its rows
+# (the blocks of a joint model).
+@testset "f() weights: zeros left out, missing outside the term" begin
+    df = (y = [1.0, 2.0, 3.0, 4.0], g = [1, 2, missing, 2], w = [0.0, 1.5, missing, 2.0])
+    c = IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 1), df;
+                                                    random = [RandomTerm(:g, IID(); weights = :w)])
+    A = c.model.A[:, c.model.ranges[1]]
+    @test SparseArrays.nnz(A) == 2 && A[2, 2] == 1.5 && A[4, 2] == 2.0
+    bad = (y = [1.0, 2.0], g = [1, 2], w = [1.0, missing])
+    @test_throws ArgumentError IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 1), bad;
+                                                                           random = [RandomTerm(:g, IID(); weights = :w)])
+end
