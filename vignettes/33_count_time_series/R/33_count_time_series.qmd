@@ -363,13 +363,15 @@ Samples from the joint posterior of the linear predictor and the
 hyperparameters (`inla.posterior.sample`, which needs `config = TRUE` in
 the fit), each with a count drawn from the likelihood, give predictive
 intervals for the counts; the last line counts the week's rentals inside
-them:
+them. The sampler chooses the integration points with R's random numbers
+and draws the latent field with the INLA program's, so `set.seed()` and
+the argument `seed` together make the samples reproducible:
 
 ```{r}
 predictive_interval <- function(fit, family) {
+    set.seed(33)
     draws <- inla.posterior.sample(4000, fit, selection = list(Predictor = test), seed = 33L)
     mu <- sapply(draws, function(draw) exp(draw$latent[, 1]))
-    set.seed(33)
     counts <- if (family == "poisson") {
         rpois(length(mu), mu)
     } else {
