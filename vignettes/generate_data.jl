@@ -111,6 +111,115 @@ const generators = Dict{String, Function}(
         y = [k == 0 ? 0.0 : rand(rng, Gamma(k * shape, s)) for (k, s) in zip(events, scale)]
         out(DataFrame(x = x, y = round.(y; digits = 1)), "22_continuous_families", "rain.csv")
     end,
+    # Repeated measurements of non-Gaussian markers, after the simulations of
+    # Rustand, van Niekerk, Krainski and Rue (2026, ch. 3): 200 subjects
+    # measured at times 0, 1, ..., 5, half of them treated, every marker with
+    # the book's fixed effects 2 - t - 2 trt + trt t, but for the ordinal
+    # marker and the semicontinuous marker's binary part.
+    # A Gaussian (residual sd 1), a Poisson and a Bernoulli marker with
+    # correlated random intercepts (sds 1, 0.5 and 0.5; correlations 0.8,
+    # -0.5 and -0.3); a zero-inflated count, 0 with probability 0.4 and
+    # otherwise zero-truncated Poisson; a semicontinuous marker, positive with
+    # log odds -1 - t + 0.5 trt + trt t and then log-normal (residual sd 1),
+    # the two parts' random intercepts correlated (sds 1 and 0.5, correlation
+    # 0.8); a log-normal marker (residual sd 1) left-censored at its 10%
+    # quantile, a limit of detection; and an ordinal marker in five classes,
+    # of proportional odds with linear predictor 0.1 t + trt and cut-points
+    # 0.25, 0.75, 1.25 and 1.75. The random intercepts of the zero-inflated
+    # and the censored markers have sd 0.5, the ordinal marker's 1.
+    "42_longitudinal_markers" => function ()
+        rng = Xoshiro(20261242)
+        n, times = 200, 0:5
+        id = repeat(1:n; inner = length(times))
+        t = repeat(float.(collect(times)), n)
+        trt = rand(rng, 0:1, n)[id]
+        η = 2 .- t .- 2 .* trt .+ trt .* t
+        logistic(x) = 1 / (1 + exp(-x))
+        correlated(Σ) = (randn(rng, n, size(Σ, 1)) * cholesky(Symmetric(Σ)).U)[id, :]
+        intercepts(sd) = (sd .* randn(rng, n))[id]
+        b = correlated([1 0.4 -0.25; 0.4 0.25 -0.075; -0.25 -0.075 0.25])
+        y_gauss = round.(η .+ b[:, 1] .+ randn(rng, length(id)); digits = 4)
+        y_count = [rand(rng, Poisson(exp(e))) for e in η .+ b[:, 2]]
+        y_binary = [Int(rand(rng) < logistic(e)) for e in η .+ b[:, 3]]
+        function positive_poisson(λ)
+            while true
+                y = rand(rng, Poisson(λ))
+                y > 0 && return y
+            end
+        end
+        y_zip = [rand(rng) < 0.4 ? 0 : positive_poisson(exp(e)) for e in η .+ intercepts(0.5)]
+        a = correlated([1 0.4; 0.4 0.25])
+        positive = [Int(rand(rng) < logistic(e)) for e in -1 .- t .+ 0.5 .* trt .+ trt .* t .+ a[:, 1]]
+        level = [p == 1 ? round(exp(e + randn(rng)); digits = 4) : missing for (p, e) in zip(positive, η .+ a[:, 2])]
+        y = exp.(η .+ intercepts(0.5) .+ randn(rng, length(id)))
+        limit = round(sort(y)[length(y) ÷ 10]; digits = 4)
+        censored = Int.(y .< limit)
+        y_cens = ifelse.(censored .== 1, limit, round.(y; digits = 4))
+        α = [0.25, 0.75, 1.25, 1.75]
+        y_ord = [1 + count(rand(rng) .> logistic.(α .- e)) for e in 0.1 .* t .+ trt .+ intercepts(1.0)]
+        out(DataFrame(; id, time = t, trt, y_gauss, y_count, y_binary, y_zip, positive, level, y_cens, censored, y_ord),
+            "42_longitudinal_markers", "markers.csv")
+    end,
+    # Competing risks and an illness-death model, after the simulations of
+    # Rustand, van Niekerk, Krainski and Rue (2026, secs 2.8 and 2.9), with
+    # constant hazards. Competing risks: 300 subjects, half of them treated,
+    # two causes of hazards 0.5 exp(0.5 trt) and 0.3 exp(-0.5 trt), followed
+    # for 4 years. Illness-death: 500 subjects, half of them treated, falling
+    # ill at rate 0.5 exp(1.2 trt) and dying healthy at rate 0.3 exp(-0.2 trt)
+    # within 4 years, and the ill dying at rate 0.1 exp(-1.5 trt), followed for
+    # 4 years after falling ill. Times in years, to 4 decimals.
+    "40_competing_risks_multistate" => function ()
+        dir = "40_competing_risks_multistate"
+        rng = Xoshiro(20261240)
+        times(rate) = round.(randexp(rng, length(rate)) ./ rate; digits = 4)
+        half(n) = shuffle(rng, [ones(Int, n ÷ 2); zeros(Int, n - n ÷ 2)])
+        n = 300
+        trt = half(n)
+        t1, t2 = times(0.5 .* exp.(0.5 .* trt)), times(0.3 .* exp.(-0.5 .* trt))
+        time = min.(t1, t2, 4.0)
+        out(DataFrame(id = 1:n, trt = trt, time = time, event1 = Int.(t1 .== time .< 4),
+                      event2 = Int.(t2 .== time .< 4)), dir, "competing.csv")
+        n = 500
+        trt = half(n)
+        t12, t13 = times(0.5 .* exp.(1.2 .* trt)), times(0.3 .* exp.(-0.2 .* trt))
+        time1 = min.(t12, t13, 4.0)
+        ill = Int.(t12 .== time1 .< 4)
+        t23 = time1 .+ times(0.1 .* exp.(-1.5 .* trt))
+        time2 = [i == 1 ? round(min(t, s + 4); digits = 4) : missing for (i, t, s) in zip(ill, t23, time1)]
+        dead2 = [i == 1 ? Int(t < s + 4) : missing for (i, t, s) in zip(ill, t23, time1)]
+        out(DataFrame(id = 1:n, trt = trt, time1 = time1, ill = ill, dead1 = Int.(t13 .== time1 .< 4),
+                      time2 = time2, dead2 = dead2), dir, "illness_death.csv")
+    end,
+    # A marker and an event linked by the marker's current value, after the
+    # simulations of Rustand, van Niekerk, Krainski and Rue (2026, sec. 4.3):
+    # 300 subjects, half of them treated, measured yearly from 0 to 5 years;
+    # the marker's linear predictor 1 + b0 + (0.5 + b1) t - 0.5 trt t, with
+    # random intercepts and slopes of sds 1 and 0.7 and correlation 0.6, and
+    # Gaussian errors of sd 0.5; the hazard 0.05 exp(0.5 eta(t)) of the
+    # current value eta(t), the event times found by inverting the cumulative
+    # hazard on a grid of step 0.001, censored at 5 years; the measurements at
+    # or after the event dropped.
+    "43_joint_models" => function ()
+        rng = Xoshiro(20261243)
+        n, times = 300, 0:5
+        trt = shuffle(rng, [ones(Int, n ÷ 2); zeros(Int, n - n ÷ 2)])
+        b = randn(rng, n, 2) * cholesky(Symmetric([1 0.42; 0.42 0.49])).U
+        η(i, t) = 1 + b[i, 1] + (0.5 + b[i, 2]) * t - 0.5 * trt[i] * t
+        grid = 0:0.001:5
+        event_time = map(1:n) do i
+            H = cumsum(0.05 .* exp.(0.5 .* η.(i, grid))) .* 0.001
+            k = findfirst(>=(randexp(rng)), H)
+            k === nothing ? Inf : grid[k]
+        end
+        surv = DataFrame(id = 1:n, time = round.(min.(event_time, 5.0); digits = 4), event = Int.(event_time .< 5),
+                         trt = trt)
+        long = DataFrame(id = repeat(1:n; inner = length(times)), time = repeat(float.(collect(times)), n))
+        long.trt = trt[long.id]
+        long.y = round.([η(i, t) for (i, t) in zip(long.id, long.time)] .+ 0.5 .* randn(rng, nrow(long)); digits = 4)
+        long = long[long.time .< surv.time[long.id], :]
+        out(long, "43_joint_models", "long.csv")
+        out(surv, "43_joint_models", "surv.csv")
+    end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
     # observed with noise of sd 0.2.

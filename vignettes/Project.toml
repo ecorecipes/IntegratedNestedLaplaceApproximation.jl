@@ -1,6 +1,7 @@
 [deps]
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 INLACompatGPL = "975ef66f-575c-4a15-9f75-b4dedba243b7"
 INLACompatGPL_jll = "dacdcc64-5fb9-5890-bdff-23c6c1767f50"
 IntegratedNestedLaplaceApproximation = "85fe83b3-6bc7-4461-b4cd-47c95b0b0695"
@@ -12,6 +13,7 @@ Proj = "c94c279d-25a6-4763-9509-64d165bea63e"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+StatsModels = "3eaba693-59b7-5ba5-a881-562e759f1c8d"
 
 [sources]
 IntegratedNestedLaplaceApproximation = {path = ".."}

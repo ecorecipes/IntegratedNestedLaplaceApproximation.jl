@@ -294,6 +294,28 @@ exports <- list(
         data(Kidney, package = "INLA")
         out(Kidney, "38_frailty_recurrent", "kidney.csv")
     },
+    ## spData's North Carolina SIDS data (CC0) for the proper CAR model of
+    ## Gomez-Rubio (2020, ch. 11): births and SIDS deaths by county, 1974-78,
+    ## and the expected deaths (births times the overall rate); the counties'
+    ## neighbours (queen contiguity) as edges i < j, with the weight 1 / lambda
+    ## of the adjacency matrix scaled by its largest eigenvalue lambda, written
+    ## to 17 significant digits so that both languages read the same double.
+    "78_bma_inla_mcmc" = function() {
+        suppressPackageStartupMessages({library(sf); library(spdep)})
+        nc <- st_read(system.file("shapes/sids.gpkg", package = "spData"), quiet = TRUE)
+        sids <- data.frame(county = nc$NAME, births = nc$BIR74, deaths = nc$SID74)
+        sids$expected <- sids$births * sum(sids$deaths) / sum(sids$births)
+        out(sids, "78_bma_inla_mcmc", "sids.csv")
+        nb <- poly2nb(nc)
+        lambda <- max(eigen(nb2mat(nb, style = "B"), symmetric = TRUE, only.values = TRUE)$values)
+        edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
+            j <- nb[[i]]
+            j <- j[j > i]
+            if (length(j)) data.frame(i = i, j = j)
+        }))
+        edges$weight <- sprintf("%.17g", 1 / lambda)
+        out(edges, "78_bma_inla_mcmc", "sids_graph.csv", quote = FALSE)
+    },
     "28_additive_models" = function() {
         data(Munich, package = "INLA")
         names(Munich) <- gsub(".", "_", names(Munich), fixed = TRUE)
