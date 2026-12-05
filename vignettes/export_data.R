@@ -281,6 +281,40 @@ exports <- list(
         column <- match(wheat$lon, sort(unique(wheat$lon)))
         out(data.frame(row = row, column = column, node = INLA::inla.lattice2node(row, column, 20, 25),
                        yield = wheat$yield), "45_areal_models", "wheat.csv")
+    },
+    ## spData's Columbus, Ohio, data (CC0; Anselin, 1988): residential
+    ## burglaries and vehicle thefts per thousand households (CRIME),
+    ## household income and housing value (INC, HOVAL, in $1,000) in 49
+    ## neighbourhoods in 1980, and the neighbourhoods' centroids (X, Y); the
+    ## neighbours' averages of INC and HOVAL under the row-standardised weights
+    ## of the original contiguities (col.gal.nb), written once here so that
+    ## both languages read the same values; the contiguities, as edges i < j;
+    ## and the boundaries, one row per vertex.
+    "79_spatial_econometrics" = function() {
+        suppressPackageStartupMessages({
+            library(sf)
+            library(spdep)
+        })
+        e <- new.env()
+        data(columbus, package = "spData", envir = e)
+        d <- e$columbus
+        nb <- e$col.gal.nb
+        W <- nb2mat(nb, style = "W")
+        out(data.frame(id = seq_len(nrow(d)), CRIME = d$CRIME, INC = d$INC, HOVAL = d$HOVAL, X = d$X, Y = d$Y,
+                       lag_INC = drop(W %*% d$INC), lag_HOVAL = drop(W %*% d$HOVAL)),
+            "79_spatial_econometrics", "columbus.csv")
+        edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
+            j <- nb[[i]]
+            j <- j[j > i]
+            if (length(j)) cbind(i = i, j = j)
+        }))
+        out(as.data.frame(edges), "79_spatial_econometrics", "columbus_graph.csv")
+        g <- st_read(system.file("shapes/columbus.gpkg", package = "spData"), quiet = TRUE)
+        stopifnot(isTRUE(all.equal(g$CRIME, d$CRIME)))
+        xy <- st_coordinates(st_geometry(g))
+        feature <- xy[, ncol(xy)]
+        out(data.frame(id = feature, ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]), "79_spatial_econometrics",
+            "columbus_map.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

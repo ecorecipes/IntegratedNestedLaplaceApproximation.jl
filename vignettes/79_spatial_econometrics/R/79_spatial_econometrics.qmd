@@ -1,0 +1,463 @@
+---
+title: "Spatial econometric models with R-INLA's slm latent model"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+In spatial econometrics, a region's outcome may depend on its
+neighbours' outcomes, on its neighbours' covariates, or on spatially
+correlated errors [@anselin1988spatial; @lesage2009introduction]. With
+$n$ regions, a covariate matrix $X$ and an $n \times n$ matrix of
+spatial weights $W$, three models are common:
+
+| Model | Equation | Effect of the neighbours |
+|:--|:--|:--|
+| spatial lag (SLM) | $y = \rho W y + X\beta + \varepsilon$ | their outcomes |
+| spatial error (SEM) | $y = X\beta + u$, $u = \rho W u + \varepsilon$ | their errors |
+| spatial Durbin (SDM) | $y = \rho W y + X\beta + W X \gamma + \varepsilon$ | their outcomes and covariates |
+
+with $\varepsilon \sim N(0, \tau^{-1} I)$ and a spatial autocorrelation
+parameter $\rho$. Solving for $y$, each is a case of R-INLA's `slm`
+latent model [@bivand2014approximate; @gomezrubio2021estimating],
+
+$$
+\mathbf{x} = (I - \rho W)^{-1} (X \beta + \varepsilon),
+$$
+
+with the SLM's covariates as $X$, those and their spatial lags $WX$ for
+the SDM, and no covariates for the SEM's error $u$, whose covariates
+enter the linear predictor as fixed effects. The latent vector holds
+$\mathbf{x}$ and then $\beta$, and $\rho$ and $\tau$ are its
+hyperparameters.
+
+The vignette follows @gomezrubio2021estimating and
+@bivand2014approximate [see also @bivand2015spatial], with the crime
+data of 49 neighbourhoods of Columbus, Ohio, a classic of the field
+[@anselin1988spatial], from spData [@bivand2026spdata]. The models are
+fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2026inla; @rue2017bayesian;
+@vanniekerk2023new], in R [@rcoreteam2026r], with figures drawn by
+ggplot2 [@wickham2016ggplot2] and sf [@pebesma2018simple]. The
+[Julia vignette](../79_spatial_econometrics.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(Matrix)
+library(ggplot2)
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The vignettes' `export_data.R` writes spData's Columbus data: for each
+of the 49 neighbourhoods in 1980, `CRIME`, the residential burglaries
+and vehicle thefts per thousand households, `INC`, the household income,
+and `HOVAL`, the housing value, both in thousands of dollars
+[@anselin1988spatial]. `lag_INC` and `lag_HOVAL` are the neighbours'
+averages of the two covariates, their spatial lags $WX$, written there
+so that both vignettes read the same values.
+
+```{r}
+columbus <- read.csv("../columbus.csv")
+n <- nrow(columbus)
+columbus$idx <- 1:n
+head(columbus, 3)
+```
+
+The neighbours are those of Anselin's original contiguities, given as
+pairs $i < j$. The weights $W$ are row-standardised: $W_{ij} = 1/n_i$ if
+$j$ is one of the $n_i$ neighbours of $i$, so that $Wy$ is the average
+of the neighbours' values.
+
+```{r}
+edges <- read.csv("../columbus_graph.csv")
+C <- sparseMatrix(i = c(edges$i, edges$j), j = c(edges$j, edges$i), x = 1, dims = c(n, n))
+neighbours <- rowSums(C)
+W <- C / neighbours
+summary(neighbours)
+```
+
+Crime is highest in the centre of the city and lowest in the outer
+neighbourhoods (@fig-crime).
+
+```{r}
+#| label: fig-crime
+#| fig-cap: "Residential burglaries and vehicle thefts per thousand households in the neighbourhoods of Columbus, Ohio, in 1980."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
+boundaries <- read.csv("../columbus_map.csv")
+areas <- st_sfc(lapply(split(boundaries, boundaries$id), function(b) {
+    st_polygon(lapply(split(b, b$ring), function(r) cbind(r$x, r$y)))
+}))
+ggplot(st_sf(crime = columbus$CRIME, geometry = areas)) +
+    geom_sf(aes(fill = crime), colour = "white", linewidth = 0.2) +
+    scale_fill_viridis_c(name = "crime") +
+    theme_void()
+```
+
+## The model
+
+The `slm` model takes $\rho$ in an interval $(\rho_{\min}, \rho_{\max})$,
+through $\rho^* = (\rho - \rho_{\min})/(\rho_{\max} - \rho_{\min})$ in
+$(0, 1)$, whose logit is the hyperparameter. For $I - \rho W$ to be
+invertible, $\rho$ must lie between $1/\lambda_{\min}$ and
+$1/\lambda_{\max}$, the reciprocals of the extreme eigenvalues of $W$.
+Those of a row-standardised $W$ are real, as $W$ is similar to the
+symmetric $D^{-1/2} C D^{-1/2}$, with $C$ the matrix of contiguities and
+$D$ the diagonal matrix of the numbers of neighbours, and the largest is
+1:
+
+```{r}
+scaling <- Diagonal(x = 1 / sqrt(neighbours))
+lambda <- eigen(as.matrix(scaling %*% C %*% scaling), symmetric = TRUE, only.values = TRUE)$values
+1 / range(lambda)
+```
+
+We take $\rho$ in $(-1, 1)$, as is common, which holds all the values
+that matter here, with a uniform prior on it, that is a Beta(1, 1) prior
+on $\rho^*$ (`logitbeta`), as R-INLA's documentation of the model does.
+R-INLA's default prior, $N(0, 1/10)$ on the logit of $\rho^*$, would
+keep $\rho$ near 0. The coefficients have $N(0, 10^4)$ priors (`Q.beta`
+is their precision matrix), and $\tau$ R-INLA's default Gamma(1,
+$5 \times 10^{-5}$) prior.
+
+```{r}
+rho_min <- -1
+rho_max <- 1
+rho_prior <- list(rho = list(prior = "logitbeta", param = c(1, 1)))
+```
+
+The `slm` model already holds the errors $\varepsilon$, so the
+observations are the latent $\mathbf{x}$ plus noise of a fixed and
+negligible variance: a Gaussian likelihood with precision $e^{10}$, a
+standard deviation of 0.007 against the crime rates' 16.6.
+@bivand2014approximate fix the precision at $e^{25}$ for data on the
+log scale, but for crime rates of tens such a precision makes the
+search for the latent field's mode, and the marginal likelihood, fail:
+the error grows with the precision.
+
+```{r}
+negligible_noise <- list(hyper = list(prec = list(initial = 10, fixed = TRUE)))
+```
+
+## Fitting the model
+
+The spatial lag model has the intercept and the two covariates in its
+design matrix. The covariate matrix is named `covariates` here, not
+`X`: `f()` looks for the names of its arguments in the data first, and
+`columbus` has a column `X`.
+
+```{r}
+covariates <- cbind(1, columbus$INC, columbus$HOVAL)
+fit_slm <- inla(CRIME ~ -1 + f(idx, model = "slm", hyper = rho_prior,
+                               args.slm = list(rho.min = rho_min, rho.max = rho_max, W = W, X = covariates,
+                                               Q.beta = Diagonal(3, 1e-4))),
+                data = columbus, control.family = negligible_noise, control.compute = list(config = TRUE))
+summary(fit_slm)
+```
+
+## Results
+
+### Coefficients
+
+The coefficients $\beta$ are the last three elements of the latent
+vector:
+
+```{r}
+fit_slm$summary.random$idx[n + 1:3, 2:6]
+```
+
+Each thousand dollars of household income goes with 1.09 fewer crimes
+per thousand households, and of housing value with 0.27 fewer, holding
+the neighbours' crime rates fixed: the spatial lag model's coefficients
+are not the covariates' whole effects, which the section on impacts
+takes up.
+
+### The spatial autocorrelation
+
+The hyperparameter `Rho for idx` is $\rho^*$; its posterior, rescaled to
+$\rho$:
+
+```{r}
+rho_marginal <- function(fit) {
+    inla.tmarginal(function(r) rho_min + r * (rho_max - rho_min), fit$marginals.hyperpar[["Rho for idx"]])
+}
+unlist(inla.zmarginal(rho_marginal(fit_slm), silent = TRUE))
+```
+
+The spatial autocorrelation $\rho$ has a posterior mean of 0.39, with a
+95% credible interval from 0.13 to 0.61: a neighbourhood's crime rate
+rises with its neighbours'.
+
+## The spatial error and Durbin models
+
+In the spatial error model the covariates are fixed effects, with the
+same $N(0, 10^4)$ priors, and the `slm` term has a single column of
+zeros as its design matrix, so that it is the error $u$. The spatial
+Durbin model adds the spatial lags of the covariates to the design
+matrix. A linear regression without spatial effects completes the set.
+
+```{r}
+vague <- list(prec.intercept = 1e-4, prec = 1e-4)
+fit_sem <- inla(CRIME ~ INC + HOVAL + f(idx, model = "slm", hyper = rho_prior,
+                                        args.slm = list(rho.min = rho_min, rho.max = rho_max, W = W,
+                                                        X = matrix(0, n, 1), Q.beta = matrix(1))),
+                data = columbus, control.family = negligible_noise, control.fixed = vague)
+durbin <- cbind(covariates, columbus$lag_INC, columbus$lag_HOVAL)
+fit_sdm <- inla(CRIME ~ -1 + f(idx, model = "slm", hyper = rho_prior,
+                               args.slm = list(rho.min = rho_min, rho.max = rho_max, W = W, X = durbin,
+                                               Q.beta = Diagonal(5, 1e-4))),
+                data = columbus, control.family = negligible_noise, control.compute = list(config = TRUE))
+fit_lm <- inla(CRIME ~ INC + HOVAL, data = columbus, control.fixed = vague)
+```
+
+The posterior means (and standard deviations) of the coefficients of
+income and housing value, and of their spatial lags in the Durbin model:
+
+```{r}
+estimate <- function(s) sprintf("%.2f (%.2f)", s$mean, s$sd)
+data.frame(term = c("INC", "HOVAL", "lag INC", "lag HOVAL"),
+           regression = c(estimate(fit_lm$summary.fixed[2:3, ]), "", ""),
+           SEM = c(estimate(fit_sem$summary.fixed[2:3, ]), "", ""),
+           SLM = c(estimate(fit_slm$summary.random$idx[n + 2:3, ]), "", ""),
+           SDM = estimate(fit_sdm$summary.random$idx[n + 2:5, ]))
+```
+
+The spatial models shrink the coefficient of income from the
+regression's $-1.59$ to about $-1.0$: part of income's association with
+crime in the regression belonged to the neighbourhoods around. In the
+Durbin model, the neighbours' income has a coefficient of $-0.67$ and
+housing value $0.27$, both uncertain.
+
+```{r}
+#| label: fig-rho
+#| fig-cap: 'Posterior densities of the spatial autocorrelation $\rho$ in the spatial error, lag and Durbin models.'
+#| fig-width: 7
+#| fig-height: 3.5
+rho_densities <- do.call(rbind, lapply(list(SEM = fit_sem, SLM = fit_slm, SDM = fit_sdm), function(fit) {
+    m <- inla.smarginal(rho_marginal(fit))
+    data.frame(rho = m$x, density = m$y)
+}))
+rho_densities$model <- sub("[.].*", "", rownames(rho_densities))
+ggplot(rho_densities, aes(rho, density, colour = model, linetype = model)) +
+    geom_line() +
+    labs(x = expression(rho), y = "density", colour = NULL, linetype = NULL) +
+    theme_minimal()
+```
+
+```{r}
+sapply(list(SEM = fit_sem, SLM = fit_slm, SDM = fit_sdm), function(fit) {
+    z <- inla.zmarginal(rho_marginal(fit), silent = TRUE)
+    sprintf("%.2f (%.2f, %.2f)", z$mean, z$quant0.025, z$quant0.975)
+})
+```
+
+The error model's $\rho$ is the largest, with a posterior mean of 0.53;
+the lag and Durbin models', 0.39 and 0.36, describe a different process,
+the spillover of crime itself (@fig-rho).
+
+The log marginal likelihoods compare the four models:
+
+```{r}
+sapply(list(regression = fit_lm, SEM = fit_sem, SLM = fit_slm, SDM = fit_sdm), function(fit) fit$mlik[1, 1])
+```
+
+The error and lag models have the largest marginal likelihoods, about
+1.5 above the regression's. The Durbin model's is about 10 lower: the
+data add little to the two coefficients of the spatial lags, whose vague
+$N(0, 10^4)$ priors the marginal likelihood penalises.
+
+## Impacts
+
+In the lag and Durbin models a change in a covariate in one
+neighbourhood changes the outcome there and, through the spatial
+multiplier $(I - \rho W)^{-1}$, in the others. For covariate $k$, the
+matrix of the effects of its changes is
+$S_k = (I - \rho W)^{-1} (\beta_k I + \gamma_k W)$, with $\gamma_k = 0$
+in the lag model. Its average diagonal element is the **direct
+impact**, its average row sum the **total impact**, and their
+difference the **indirect impact**, the spillover to the neighbours
+[@lesage2009introduction, sec. 2.7]. For a row-standardised $W$, the
+total impact is $(\beta_k + \gamma_k)/(1 - \rho)$, and the direct
+impact, from the eigenvalues $\lambda_i$ of $W$,
+
+$$
+\frac{1}{n} \operatorname{tr} S_k = \frac{1}{n} \sum_{i=1}^n \frac{\beta_k + \gamma_k \lambda_i}{1 - \rho \lambda_i}.
+$$
+
+In the error model the direct impacts are the coefficients and the
+indirect ones zero. The impacts are non-linear functions of $\rho$ and
+the coefficients, so their posteriors come from joint posterior samples
+[@gomezrubio2021estimating]. The sampler chooses the integration points
+with R's random numbers and draws the latent field with the INLA
+program's, so `set.seed()` and the argument `seed` together make the
+samples reproducible.
+
+```{r}
+impacts <- function(fit, m) {
+    set.seed(79)
+    draws <- inla.posterior.sample(4000, fit, seed = 79L)
+    beta <- t(sapply(draws, function(d) d$latent[paste0("idx:", n + 1:m), 1]))
+    rho <- rho_min + (rho_max - rho_min) * sapply(draws, function(d) d$hyperpar[["Rho for idx"]])
+    trace_inverse <- sapply(rho, function(r) mean(1 / (1 - r * lambda)))
+    trace_lagged <- sapply(rho, function(r) mean(lambda / (1 - r * lambda)))
+    do.call(rbind, lapply(1:2, function(k) {
+        gamma <- if (m == 5) beta[, k + 3] else 0
+        direct <- beta[, k + 1] * trace_inverse + gamma * trace_lagged
+        total <- (beta[, k + 1] + gamma) / (1 - rho)
+        samples <- list(direct = direct, indirect = total - direct, total = total)
+        data.frame(covariate = c("INC", "HOVAL")[k], impact = names(samples),
+                   mean = sapply(samples, mean), q025 = sapply(samples, quantile, 0.025),
+                   q975 = sapply(samples, quantile, 0.975), row.names = NULL)
+    }))
+}
+impacts(fit_slm, 3)
+```
+
+In the lag model, the direct impact of income, $-1.13$, is a little
+larger in size than its coefficient, as a neighbourhood's crime feeds
+back to it through its neighbours; the indirect impact adds $-0.68$, so
+that a thousand dollars more income in every neighbourhood goes with 1.81
+fewer crimes per thousand households, $\beta/(1 - \rho)$ on average.
+Housing value's total impact is $-0.47$.
+
+```{r}
+impacts(fit_sdm, 5)
+```
+
+The Durbin model gives income a larger indirect impact, $-1.48$,
+through the neighbours' income as well as their crime, but with a 95%
+interval that nearly reaches 0. Housing value's indirect impact, 0.23, is
+of uncertain sign, and its total impact is near 0.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that
+carries those fixes. This section refits the models with the forked
+build, in a separate R process, and names the fix behind each
+difference. The helper `rinla_builds.R` finds the forked build through
+the environment variable `INLA_FORK_LIB` (see the vignettes' README),
+and writes the summaries of both builds' fits for the Julia vignette's
+comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(regression = fit_lm, sem = fit_sem, slm = fit_slm, sdm = fit_sdm)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build of R-INLA is not available (set `INLA_FORK_LIB`; see the",
+        "vignettes' README), so this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(columbus, W, covariates, durbin, rho_prior, negligible_noise, vague) {
+    library(Matrix)
+    n <- nrow(columbus)
+    slm <- function(design, Q) list(rho.min = -1, rho.max = 1, W = W, X = design, Q.beta = Q)
+    fits <- list(regression = inla(CRIME ~ INC + HOVAL, data = columbus, control.fixed = vague),
+                 sem = inla(CRIME ~ INC + HOVAL + f(idx, model = "slm", hyper = rho_prior,
+                                                    args.slm = slm(matrix(0, n, 1), matrix(1))),
+                            data = columbus, control.family = negligible_noise, control.fixed = vague),
+                 slm = inla(CRIME ~ -1 + f(idx, model = "slm", hyper = rho_prior,
+                                           args.slm = slm(covariates, Diagonal(3, 1e-4))),
+                            data = columbus, control.family = negligible_noise, control.compute = list(config = TRUE)),
+                 sdm = inla(CRIME ~ -1 + f(idx, model = "slm", hyper = rho_prior,
+                                           args.slm = slm(durbin, Diagonal(5, 1e-4))),
+                            data = columbus, control.family = negligible_noise, control.compute = list(config = TRUE)))
+    list(fits = fits, build = rinla_build())
+}, columbus = columbus, W = W, covariates = covariates, durbin = durbin, rho_prior = rho_prior,
+   negligible_noise = negligible_noise, vague = vague)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects, the coefficients $\beta$ and the
+hyperparameters, in units of the forked build's posterior standard
+deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(a) || nrow(a) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    beta <- function(fit) if (k %in% c("slm", "sdm")) fit$summary.random$idx[-(1:n), ] else NULL
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "coefficients (sd)" = largest(beta(a), beta(b)),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences)))),
+             align = "r")
+```
+
+The two builds agree to within $6 \times 10^{-4}$ posterior standard
+deviations, and within $9 \times 10^{-4}$ in the log marginal
+likelihood. A build of the official program with the fix of a single
+bug gives the forked build's fits exactly: R-INLA corrects the standard
+deviations of the hyperparameters' posterior for its skewness by
+evaluating it on either side of the mode, but starts the second
+evaluation from the latent field of the first
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+## Summary
+
+In this vignette we:
+
+1. Wrote the spatial lag, error and Durbin models as R-INLA's `slm`
+   latent model with different design matrices, observed with a
+   negligible noise.
+2. Chose the range of $\rho$ from the eigenvalues of the weights, and a
+   uniform prior on it.
+3. Fitted the three models and a linear regression to the crime rates
+   of Columbus, and compared their coefficients, their posteriors of
+   $\rho$ and their marginal likelihoods.
+4. Computed the direct, indirect and total impacts of income and
+   housing value from joint posterior samples.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
