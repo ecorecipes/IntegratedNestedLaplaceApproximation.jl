@@ -70,6 +70,20 @@ exports <- list(
         data(Surg, package = "INLA")
         out(Surg, "01_inla_basics", "surg.csv")
     },
+    ## spData's North Carolina SIDS data (CC0) for both periods, 1974-78 and
+    ## 1979-84, one row per county and period, with the proportion of
+    ## non-white births and the expected deaths (births times the rate of
+    ## both periods together).
+    "03_glm" = function() {
+        data(nc.sids, package = "spData")
+        sids <- data.frame(county = rep(rownames(nc.sids), 2), id = rep(nc.sids$CNTY.ID, 2),
+                           period = rep(c("1974-78", "1979-84"), each = nrow(nc.sids)),
+                           births = c(nc.sids$BIR74, nc.sids$BIR79), deaths = c(nc.sids$SID74, nc.sids$SID79),
+                           nonwhite = c(nc.sids$NWBIR74, nc.sids$NWBIR79))
+        sids$nonwhite_prop <- sids$nonwhite / sids$births
+        sids$expected <- sids$births * sum(sids$deaths) / sum(sids$births)
+        out(sids, "03_glm", "sids.csv")
+    },
     "04_posterior_marginals" = function() {
         out(epil(), "04_posterior_marginals", "epil.csv")
     },
