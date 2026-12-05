@@ -24,7 +24,7 @@ const SPHERE_LINES = load_golden("fm_int_sphere_lines")
             for method in (:stable, :direct)
                 ips = integration_points(mesh; samplers, method, numerics = INLACompat())
                 reference = frame(o[Symbol(name)][method])
-                @test ips == reference
+                @test platform_equal(ips, reference)
                 exact = integration_points(mesh; samplers, method)
                 for b in unique(reference.block)
                     @test sum(exact.weight[exact.block .== b]) ≈ sum(reference.weight[reference.block .== b]) rtol = 1e-12

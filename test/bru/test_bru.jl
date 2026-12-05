@@ -378,10 +378,10 @@ end
     # R-INLA's inla program crashes for fewer than 10), fgn (5 nodes per
     # time) and fgn2 (4). Under ExactNumerics the fit is that of R-INLA's
     # formula with the same model and intercept prior, which has no stack.
-    for (name, model, input, family) in (("bru_bym", BYM(W), :area, Poisson()),
-                                         ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))),
-                                          :idx, Poisson()),
-                                         ("bru_fgn", FGN(), :t, Normal()), ("bru_fgn2", FGN2(), :t, Normal()))
+    @testset "$name" for (name, model, input, family) in
+            (("bru_bym", BYM(W), :area, Poisson()),
+             ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))), :idx, Poisson()),
+             ("bru_fgn", FGN(), :t, Normal()), ("bru_fgn2", FGN2(), :t, Normal()))
         g, fit = hidden_fit(name, model, input; family = family)
         @test fit.iterations.model.mappers[2] isa HiddenNodesMapper
         @test isempty(bru_mismatches(fit, g.output; correction = compat_correction(fit), tol = bru_tol(0.5, 0.1)))
@@ -1306,12 +1306,14 @@ bru_agrees(ours, r; tol) = length(ours) == length(r) &&
     both = integration_points([(:x, :y) => mesh, :time => mesh1]; method = :direct, nsub = 2, numerics = c)
     @test same(both, o.both, ("x" => "x", "y" => "y", "time" => "time", "weight" => "weight"))
 
-    # fmesher's block helpers: R's exp and log under INLACompat.
+    # fmesher's block helpers: R's exp and log under INLACompat (the C
+    # library's, bit for bit on the reference platform only, golden.jl).
     g = load_golden("bru_api_block")
     i, o = g.inputs, g.output
     block, v, w, lw, nb = Int.(gvec(i.block)), gvec(i.values), gvec(i.weights), gvec(i.log_weights), Int(only(gvec(i.n_block)))
     for numerics in (INLACompat(), ExactNumerics())
-        test(ours, r) = numerics isa INLACompat ? isequal(ours, gvec(r)) : isapprox(ours, gvec(r); rtol = 1e-14)
+        test(ours, r) = numerics isa INLACompat ? platform_equal(ours, gvec(r); exact = isequal) :
+                        isapprox(ours, gvec(r); rtol = 1e-14)
         @test test(block_sum(v, block; weights = w, n_block = nb, numerics), o.eval)
         @test test(block_sum(v, block; weights = w, rescale = true, n_block = nb, numerics), o.eval_rescale)
         @test test(block_sum(v, block; log_weights = lw, rescale = true, n_block = nb, numerics), o.eval_log)

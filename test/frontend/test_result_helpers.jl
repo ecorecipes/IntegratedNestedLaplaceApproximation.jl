@@ -137,7 +137,8 @@ end
     o = RESULT_HELPERS.output.agaussian
     y, s = gmatrix(o.y), gmatrix(o.s)
     a = agaussian(y, s)
-    @test a.v == gvec(o.v) && a.ldet == gvec(o.ldet) && a.m == gvec(o.m) && a.n == gvec(o.n) && a.y == gvec(o.ybar)
+    @test platform_equal(a.v, gvec(o.v)) && platform_equal(a.ldet, gvec(o.ldet)) && platform_equal(a.m, gvec(o.m)) &&
+          a.n == gvec(o.n) && platform_equal(a.y, gvec(o.ybar))
     first_row = agaussian(y[1, :])
     @test [first_row.v, first_row.ldet, first_row.m, first_row.n, first_row.y] == gvec(o.plain)
     @test agaussian([y[i, :] for i in axes(y, 1)], [s[i, :] for i in axes(s, 1)]) == a

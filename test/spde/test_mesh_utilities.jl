@@ -24,7 +24,8 @@ const MESH_UTILS = load_golden("fm_mesh_utils")
         @test mesh_contains([square], mesh; type = :vertex, numerics) == [ints(v) for v in o.contains_vertex]
         @test mesh_contains(Polygon(gmatrix(inp.ring); crs = CRS("EPSG:4326")), globe; numerics) == [ints(v) for v in o.contains_s2]
         for (sizes, r) in ((mesh_sizes(mesh; numerics), o.sizes), (mesh_sizes(mesh; method = :cpp, numerics), o.sizes_cpp))
-            @test sizes.face == gvec(r.face) && sizes.face_edge == gmatrix(r.face_edge) && sizes.vertex == gvec(r.vertex)
+            @test platform_equal(sizes.face, gvec(r.face)) && platform_equal(sizes.face_edge, gmatrix(r.face_edge)) &&
+                  platform_equal(sizes.vertex, gvec(r.vertex))
         end
         hex = Polygon(gmatrix(inp.hex))
         @test hexagon_lattice(hex; edge_len = 0.3) == gmatrix(o.hexagon)
@@ -48,12 +49,13 @@ const MESH_UTILS = load_golden("fm_mesh_utils")
     @test hexagon_lattice(hex; edge_len = 0.2, align = :centroid) == gmatrix(o.hexagon_centroid)
     # The sphere: fmesher's C library atan2 and pow under INLACompat.
     s2 = subdivide_mesh(globe, 1; numerics = INLACompat())
-    @test s2.mesh.vertices == gmatrix(o.subdivide_s2.loc) && s2.mesh.triangles == Int.(gmatrix(o.subdivide_s2.tv))
+    @test platform_equal(s2.mesh.vertices, gmatrix(o.subdivide_s2.loc)) &&
+          s2.mesh.triangles == Int.(gmatrix(o.subdivide_s2.tv))
     @test subdivide_mesh(globe, 1).mesh.vertices ≈ gmatrix(o.subdivide_s2.loc) rtol = 1e-15
     @test centroids(globe; numerics = INLACompat()) == gmatrix(o.centroids_s2)
     for numerics in (INLACompat(), ExactNumerics())
         sizes, r = mesh_sizes(globe; numerics), o.sizes_s2
-        rtol = numerics isa INLACompat ? 0.0 : 1e-15
+        rtol = numerics isa INLACompat ? platform_tol(1e-13) : 1e-15
         @test isapprox(sizes.face, gvec(r.face); rtol) && isapprox(sizes.face_edge, gmatrix(r.face_edge); rtol) &&
               isapprox(sizes.vertex, gvec(r.vertex); rtol)
     end

@@ -7,8 +7,8 @@ using IntegratedNestedLaplaceApproximation: basis_derivatives
 
 const FEM_EXTRAS = load_golden("fm_fem_extras")
 
-# Our matrices and vectors equal the golden's (by `==`, a ≈ comparison with
-# `rtol`).
+# Our matrices and vectors equal the golden's (by `==` on the reference
+# platform, golden.jl; a ≈ comparison with `rtol`).
 function same_fem(ours, golden; rtol = 0.0)
     all(pairs(golden)) do (name, value)
         name === :ok && return true
@@ -16,7 +16,7 @@ function same_fem(ours, golden; rtol = 0.0)
         r = hasproperty(value, :i) ? gsparse(value; symmetric = false) : gvec(value)
         x = x isa Diagonal ? (r isa AbstractVector ? diag(x) : sparse(x)) : x
         x isa AbstractMatrix && r isa AbstractVector && (x = diag(x))
-        rtol == 0 ? x == r : isapprox(x, r; rtol)
+        rtol == 0 ? platform_equal(x, r) : isapprox(x, r; rtol)
     end
 end
 
