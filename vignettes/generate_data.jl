@@ -105,6 +105,16 @@ const generators = Dict{String, Function}(
         out(DataFrame(site = site, year = year, y1 = y[:, 1], y2 = y[:, 2], y3 = y[:, 3], x1 = x1[site],
                       x2 = x2[site], x3 = x3[year], x4 = x4, N = N), "26_nmixture_occupancy", "simulated.csv")
     end,
+    # A curve whose wiggliness varies, after the smoothing examples of Wang,
+    # Yue and Faraway (2018, ch. 7): f(x) = sin(2π x³)³ at 100 equally spaced
+    # points of [0, 1], observed with noise of sd 0.2.
+    "27_random_walk_smoothing" => function ()
+        rng = Xoshiro(20261207)
+        x = round.(range(0, 1; length = 100); digits = 6)
+        f = sin.(2π .* x .^ 3) .^ 3
+        y = round.(f .+ 0.2 .* randn(rng, length(x)); digits = 4)
+        out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "27_random_walk_smoothing", "simulated.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
