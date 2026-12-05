@@ -67,6 +67,7 @@ run to run, apart from a tuning step at start-up that R-INLA always
 times.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 

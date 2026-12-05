@@ -83,6 +83,15 @@ Modern Mono lacks) for every vignette.
      `INLACompat()` fit and the forked build differed by up to 8.5e-5
      posterior sd. Leave R-INLA's other defaults alone (`cmin`, `strategy`,
      `int.strategy`, ...) unless the source tutorial changes them.
+
+     The chunk that calls `inla.setOption(...)` must never be cached: give
+     it `#| cache: false`. The sTiles solver bundled with R-INLA's program
+     is past its evaluation period, so R-INLA's default `smtp` stops with
+     "sTiles evaluation period has ended"; knitr's cache skips a cached
+     setup chunk when the vignette is rendered again, and the fits then
+     fail. The final sweep checks every R vignette for this. The Setup
+     sentence may add that TAUCS also avoids sTiles' expired evaluation
+     licence.
    * Seed R-INLA's samplers, so that the R vignette's numbers do not change
      from render to render:
      * `inla.posterior.sample` needs both `set.seed()` and `seed =` (any

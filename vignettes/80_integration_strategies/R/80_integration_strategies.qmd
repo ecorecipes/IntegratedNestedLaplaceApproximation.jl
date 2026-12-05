@@ -70,6 +70,7 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
