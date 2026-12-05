@@ -107,6 +107,9 @@ exports <- list(
         Salm$ldose <- log(Salm$dose + 10)
         out(Salm, "08_prior_sensitivity", "salm.csv")
     },
+    "80_integration_strategies" = function() {
+        out(epil(), "80_integration_strategies", "epil.csv")
+    },
     "09_model_criteria" = function() {
         out(epil(), "09_model_criteria", "epil.csv")
         out(nc_sids(), "09_model_criteria", "sids.csv")

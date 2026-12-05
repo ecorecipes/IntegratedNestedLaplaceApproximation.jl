@@ -260,6 +260,25 @@ const generators = Dict{String, Function}(
         y = [rand(rng, GeneralizedPareto(0.0, σi, ξ)) for σi in σ]
         out(DataFrame(x = x, y = round.(y; sigdigits = 7)), "74_extremes", "exceedances.csv")
     end,
+    # As in Rue's R-INLA vignette "User defined integration points": an AR(1)
+    # series with correlation 0.9 at 100 times, standardised, observed with
+    # noise of sd 0.1; and 50 observations of 1 + x + noise of sd 0.2.
+    "80_integration_strategies" => function ()
+        rng = Xoshiro(20261213)
+        n, ρ = 100, 0.9
+        x = zeros(n)
+        x[1] = randn(rng) / sqrt(1 - ρ^2)
+        for t in 2:n
+            x[t] = ρ * x[t - 1] + randn(rng)
+        end
+        x = (x .- sum(x) / n) ./ sqrt(sum(abs2, x .- sum(x) / n) / (n - 1))
+        y = x .+ 0.1 .* randn(rng, n)
+        out(DataFrame(time = 1:n, x = round.(x; digits = 6), y = round.(y; digits = 6)), "80_integration_strategies",
+            "ar1.csv")
+        x = round.(randn(rng, 50); digits = 4)
+        out(DataFrame(x = x, y = round.(1 .+ x .+ 0.2 .* randn(rng, 50); digits = 4)), "80_integration_strategies",
+            "regression.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
