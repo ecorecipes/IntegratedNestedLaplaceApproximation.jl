@@ -5,8 +5,8 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson
-using CSV, DataFrames, Random
+using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson, matern_cov
+using CSV, DataFrames, LinearAlgebra, Random
 
 function out(df, dir, file)
     mkpath(dir)
@@ -85,6 +85,31 @@ const generators = Dict{String, Function}(
         choice = [findfirst(>=(rand(rng)), cumsum(P[i, :])) for i in 1:n]
         out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
                       choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
+    end,
+    # Three Gaussian responses from a linear model of coregionalisation,
+    # after Krainski et al. (2019, section 3.1): 99, 100 and 101 locations
+    # uniform on [0, 10] x [0, 5], three independent Matern fields (nu = 1) of
+    # ranges 4, 3 and 2 and variances 0.5, 0.4 and 0.3 at all the locations,
+    # and y1 = -5 + z1 + e1, y2 = 3 + 0.7 z1 + z2 + e2,
+    # y3 = 10 + 0.5 z1 - 0.5 z2 + z3 + e3, with noise of sd 0.3, 0.2 and 0.15.
+    # The fields' values are kept, to compare with their estimates.
+    "50_coregionalisation" => function ()
+        rng = Xoshiro(20261204)
+        counts = (99, 100, 101)
+        n = sum(counts)
+        sx = round.(10 .* rand(rng, n); digits = 4)
+        sy = round.(5 .* rand(rng, n); digits = 4)
+        distance = [hypot(sx[i] - sx[j], sy[i] - sy[j]) for i in 1:n, j in 1:n]
+        correlation(range) = reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), n, n)
+        field(range, variance) = cholesky(Symmetric(variance .* correlation(range))).L * randn(rng, n)
+        z1, z2, z3 = field(4, 0.5), field(3, 0.4), field(2, 0.3)
+        outcome = reduce(vcat, [fill(k, c) for (k, c) in enumerate(counts)])
+        mean = [k == 1 ? -5 + z1[i] : k == 2 ? 3 + 0.7z1[i] + z2[i] : 10 + 0.5z1[i] - 0.5z2[i] + z3[i]
+                for (i, k) in enumerate(outcome)]
+        sd = (0.3, 0.2, 0.15)
+        value = mean .+ [sd[k] for k in outcome] .* randn(rng, n)
+        out(DataFrame(outcome = outcome, sx = sx, sy = sy, value = round.(value; digits = 4), z1 = round.(z1; digits = 4),
+                      z2 = round.(z2; digits = 4), z3 = round.(z3; digits = 4)), "50_coregionalisation", "coregional.csv")
     end,
     # Two simulated series for dynamic regression. An AR(1) process with two
     # covariates in its state equation, as R-INLA's ar1c defines it, observed
