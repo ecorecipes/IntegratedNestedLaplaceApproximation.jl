@@ -1,0 +1,439 @@
+---
+title: "Multivariate CAR and shared component models"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+When several diseases, or one disease in several periods, are mapped on
+the same areas, their spatial patterns are often alike, and a joint model
+borrows strength between them. A **multivariate conditional
+autoregression** (MCAR) gives the $k$ spatial effects
+$\phi = (\phi_1^\top, \dots, \phi_k^\top)^\top$ on $n$ areas the precision
+matrix
+
+$$
+Q = \Lambda^{-1} \otimes (D - \alpha W),
+$$
+
+where $W$ is the adjacency matrix of the areas, $D$ the diagonal matrix
+of their numbers of neighbours, $\alpha$ a spatial autocorrelation, and
+$\Lambda$ the $k \times k$ covariance matrix between the effects, with
+precisions $\tau_j$ and correlations $\rho_{jl}$ [@gelfand2003proper;
+@jin2005generalized]. Four models are fitted here; the last, the M-model
+of @botellarocamora2015unifying, is introduced below:
+
+| Model | $\alpha$ | $\Lambda$ |
+|:--|:--|:--|
+| independent intrinsic MCAR (IIMCAR) | 1 | diagonal |
+| intrinsic MCAR (IMCAR) | 1 | any, with a Wishart prior on $\Lambda^{-1}$ |
+| proper MCAR (PMCAR) | in $(0, 1)$ | any, with a Wishart prior on $\Lambda^{-1}$ |
+| M-model | one per outcome, in $(0, 1)$ | $M^\top M$, with a Wishart prior on its inverse |
+
+A **shared component** model [@knorrheld2001shared] instead splits each
+effect into a component common to the outcomes, scaled differently in
+each, and a specific one: for two outcomes,
+
+$$
+\log \theta_{1i} = \alpha_1 + \psi_i + \phi_{1i}, \qquad
+\log \theta_{2i} = \alpha_2 + \beta\, \psi_i + \phi_{2i}.
+$$
+
+The vignette follows @palmiperales2021bayesian, whose INLAMSM package
+[@palmiperales2021inlamsm] implements the MCAR models and the M-model as
+user-defined latent models, and @knorrheld2001shared. The data are the sudden infant deaths in the counties of North
+Carolina in 1974–78 and 1979–84 [@symons1983clustering;
+@cressie1989spatial], from spData [@bivand2026spdata], with the two
+periods treated as two outcomes, as in INLAMSM's example. The models are
+fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2026inla], with figures drawn by
+Plots.jl [@christ2023plots]. The [R vignette](R/49_multivariate_areal.qmd)
+fits the same models with R-INLA.
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps use it, as their many polygons would make large SVG
+files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: wishart_logdensity
+using CSV, DataFrames, Plots, Random, SparseArrays, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+For each of the 100 counties, the data have the numbers of births
+(`BIR74`, `BIR79`) and of sudden infant deaths (`SID74`, `SID79`) in the
+two periods. Two counties are neighbours if they share a boundary point.
+The expected counts apply each period's state-wide rate to the county's
+births, and the two periods are stacked, one row per county and period:
+
+```{julia}
+sids = CSV.read("sids.csv", DataFrame)
+edges = CSV.read("sids_graph.csv", DataFrame)
+n = nrow(sids)
+W = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
+d = DataFrame(OBS = [sids.SID74; sids.SID79], PERIOD = repeat(["74", "79"]; inner = n),
+              EXP = [sids.BIR74 .* (sum(sids.SID74) / sum(sids.BIR74)); sids.BIR79 .* (sum(sids.SID79) / sum(sids.BIR79))],
+              idx = 1:(2n))
+d.SIR = d.OBS ./ d.EXP
+(counties = n, neighbours = sum(W) / n, deaths74 = sum(sids.SID74), deaths79 = sum(sids.SID79))
+```
+
+```{julia}
+#| label: fig-sir
+#| fig-cap: "Standardised incidence ratios of sudden infant death in the counties of North Carolina in the two periods."
+boundaries = CSV.read("nc_map.csv", DataFrame)
+rings = collect(groupby(boundaries, [:county, :part, :ring]))
+shapes = [Shape(r.x, r.y) for r in rings]
+owner = [first(r.county) for r in rings]
+function period_maps(values, title; clims = extrema(values))
+    panels = map(enumerate(("1974-78", "1979-84"))) do (k, period)
+        v = values[(k - 1) * n .+ (1:n)]
+        plot(shapes; fill_z = permutedims(v[owner]), color = :viridis, clims, linecolor = :white, linewidth = 0.1,
+             aspect_ratio = 1 / cosd(35.5), axis = false, ticks = false, legend = false, colorbar = false,
+             title = period, titlefontsize = 9)
+    end
+    scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0,
+                    markerstrokewidth = 0, xlims = (1, 2), framestyle = :none, label = "", colorbar = true,
+                    colorbar_title = title)
+    return png_figure(plot(panels..., scale; layout = grid(1, 3; widths = [0.44, 0.44, 0.12]), size = (1000, 260)))
+end
+period_maps(d.SIR, "SIR")
+```
+
+## The model
+
+### Multivariate CAR models as user-defined latent models
+
+R-INLA has no MCAR model of its own: INLAMSM writes them as `rgeneric`
+models, R functions that return the precision matrix and the prior of
+the hyperparameters. `UserLatent` is the same in Julia: the number of
+nodes, a function from the hyperparameters $\theta$ to the precision
+matrix, their initial values, the graph of the precision matrix and the
+log prior density [@palmiperales2021bayesian].
+
+The internal hyperparameters are $\operatorname{logit}\alpha$ (PMCAR),
+then $\log \tau_j$, then $\operatorname{logit}((\rho_{jl} + 1)/2)$ for
+the lower triangle of $\Lambda$ by columns, all starting at 0. As in
+INLAMSM, the IIMCAR model has uniform priors on the standard deviations
+$\tau_j^{-1/2}$, and the others a Wishart prior on $\Lambda^{-1}$, with
+$2k + 1$ (IMCAR) or $k$ (PMCAR) degrees of freedom and scale $I_k$,
+times the Jacobian of the map from $\theta$; $\alpha$ has a uniform
+prior. The graph has every entry that $Q$ can make nonzero, also those
+between the outcomes, which are zero at the initial values:
+
+```{julia}
+identity_matrix(k) = [Float64(i == j) for i in 1:k, j in 1:k]
+function mcar(W, type; k = 2)
+    n = size(W, 1)
+    proper = type == :PMCAR
+    nρ = type == :IIMCAR ? 0 : k * (k - 1) ÷ 2
+    D = spdiagm(vec(sum(W; dims = 2)))
+    function parameters(θ)
+        α = proper ? 1 / (1 + exp(-θ[1])) : 1.0
+        logτ = θ[proper .+ (1:k)]
+        z = θ[(proper + k) .+ (1:nρ)]
+        R = Matrix{eltype(θ)}(identity_matrix(k))
+        if nρ > 0
+            c = 0
+            for j in 1:k, i in (j + 1):k
+                c += 1
+                R[i, j] = R[j, i] = 2 / (1 + exp(-z[c])) - 1
+            end
+        end
+        s = exp.(-logτ ./ 2)
+        return (α = α, logτ = logτ, z = z, precision = inv(R .* (s * s')))
+    end
+    Q(θ) = (p = parameters(θ); kron(p.precision, D - p.α * W))
+    function log_prior(θ)
+        p = parameters(θ)
+        type == :IIMCAR && return sum(-p.logτ ./ 2 .- log(2))
+        ν = proper ? k : 2k + 1
+        value = wishart_logdensity(p.precision, ν, identity_matrix(k)) + sum(p.logτ) +
+                sum(log(2) .- p.z .- 2 .* log1p.(exp.(-p.z)))
+        return proper ? value - θ[1] - 2 * log1p(exp(-θ[1])) : value
+    end
+    graph = kron(type == :IIMCAR ? identity_matrix(k) : ones(k, k), W + spdiagm(ones(n)))
+    return UserLatent(k * n, Q, zeros(proper + k + nρ); graph, log_prior)
+end
+nothing
+```
+
+The intrinsic models need a sum-to-zero constraint for each outcome, as
+`extraconstr`, since each period has its own intercept.
+
+### The M-model
+
+The M-model [@botellarocamora2015unifying] builds the effects from $k$
+independent spatial processes, the columns of an $n \times k$ matrix
+$\Theta$, here proper CARs $\theta_j$ with precision matrices
+$D - \alpha_j W$ and their own autocorrelations $\alpha_j$, mixed by a
+$k \times k$ matrix $M$: $\Phi = \Theta M$. The effects then have
+precision matrix
+
+$$
+Q = (M^{-1} \otimes I_n)\, \operatorname{diag}(D - \alpha_1 W, \dots, D - \alpha_k W)\, (M^{-\top} \otimes I_n),
+$$
+
+and $\Sigma = M^\top M$ is the covariance matrix between the outcomes.
+The hyperparameters are $\operatorname{logit}\alpha_j$, starting at 0,
+and the entries of $M$ by columns, starting at $I_k$. As in INLAMSM, the
+$\alpha_j$ have uniform priors. INLAMSM gives $\Sigma$ a Wishart prior
+with $k$ degrees of freedom, whose density grows without bound as $M$
+approaches a singular matrix, where the outcomes' effects are perfectly
+correlated. The posterior is then improper, and R-INLA's fit to these
+data ends near such a matrix. Here $\Sigma^{-1}$ has the IMCAR's prior
+instead, a Wishart prior with $2k + 1$ degrees of freedom and scale
+$I_k$, whose density vanishes there. $M$ itself is not
+identified:
+changing the sign of a row of $M$, or swapping two rows together with
+their $\alpha_j$, gives the same model, so its posterior has several
+modes. INLA approximates the one it reaches from $M = I_k$, and only
+$\Sigma$ and the $\alpha_j$ are interpreted:
+
+```{julia}
+function mmodel(W; k = 2)
+    n = size(W, 1)
+    D = spdiagm(vec(sum(W; dims = 2)))
+    In = spdiagm(ones(n))
+    parameters(θ) = (α = 1 ./ (1 .+ exp.(-θ[1:k])), M = reshape(θ[(k + 1):end], k, k))
+    function Q(θ)
+        p = parameters(θ)
+        Minv = kron(inv(p.M), In)
+        return Minv * blockdiag((D - α * W for α in p.α)...) * Minv'
+    end
+    function log_prior(θ)
+        p = parameters(θ)
+        z = θ[1:k]
+        return sum(-z .- 2 .* log1p.(exp.(-z))) + wishart_logdensity(inv(p.M' * p.M), 2k + 1, identity_matrix(k))
+    end
+    graph = kron(ones(k, k), W + In)
+    return UserLatent(k * n, Q, [zeros(k); vec(identity_matrix(k))]; graph, log_prior)
+end
+nothing
+```
+
+Its effects have no constraints: proper CARs are not intrinsic.
+
+## Fitting the model
+
+```{julia}
+types = (:IIMCAR, :IMCAR, :PMCAR)
+constraints = (A = kron(identity_matrix(2), ones(1, n)), e = zeros(2))
+function fit_mcar(type; numerics = ExactNumerics())
+    model = mcar(W, type)
+    formula = type == :PMCAR ? @inlaformula(OBS ~ 0 + PERIOD + f(idx, model)) :
+              @inlaformula(OBS ~ 0 + PERIOD + f(idx, model; extraconstr = constraints))
+    return inla(formula, d; family = Poisson(), E = :EXP, dic = true, waic = true, numerics)
+end
+fits = NamedTuple{types}(map(fit_mcar, types))
+fits.IMCAR
+```
+
+The M-model is fitted in the same way:
+
+```{julia}
+fit_M = inla(@inlaformula(OBS ~ 0 + PERIOD + f(idx, mmodel(W))), d; family = Poisson(), E = :EXP, dic = true,
+             waic = true)
+fit_M.summary_hyperpar
+```
+
+## Results
+
+### Hyperparameters
+
+The hyperparameters are reported on their internal scale. Transforming
+their marginals gives the precisions, the correlation between the
+periods and the spatial autocorrelation $\alpha$:
+
+```{julia}
+function natural(f, type)
+    transforms = [type == :PMCAR ? ["alpha" => x -> 1 / (1 + exp(-x))] : [];
+                  ["tau74" => exp, "tau79" => exp];
+                  type == :IIMCAR ? [] : ["rho" => x -> 2 / (1 + exp(-x)) - 1]]
+    rows = map(enumerate(transforms)) do (j, (name, g))
+        s = summarise(transform_marginal(g, f.marginals_hyperpar["Theta$j for idx"]))
+        (parameter = name, mean = s.mean, sd = s.sd, lower = s.quant0_025, upper = s.quant0_975)
+    end
+    return DataFrame(rows)
+end
+natural(fits.IMCAR, :IMCAR)
+```
+
+```{julia}
+natural(fits.PMCAR, :PMCAR)
+```
+
+In both correlated models the spatial effects of the two periods are
+positively correlated, $\rho$ about 0.45 (IMCAR) and 0.41 (PMCAR), though
+the 95% intervals are wide, from about 0.05 to 0.74. The effects vary
+more in 1974–78 than in 1979–84, whose precision is higher. The PMCAR's
+spatial autocorrelation $\alpha$, 0.82 (0.54 to 0.97), is high but
+below the intrinsic models' 1.
+
+The M-model's autocorrelations are transformed in the same way. Its
+correlation between the periods is a function of the four entries of
+$M$, so it needs their joint posterior, as other functions of several
+parameters do [@gomezrubio2019multivariate]. It is computed from draws
+from INLA's approximation to the joint posterior of the hyperparameters:
+
+```{julia}
+alphas = map(1:2) do j
+    s = summarise(transform_marginal(x -> 1 / (1 + exp(-x)), fit_M.marginals_hyperpar["Theta$j for idx"]))
+    (parameter = "alpha$j", mean = s.mean, sd = s.sd, lower = s.quant0_025, upper = s.quant0_975)
+end
+θ = hyperparameter_sample(Xoshiro(49), fit_M, 4000; internal = true)
+ρ = map(eachrow(Matrix(θ[:, 3:6]))) do m
+    Σ = reshape(m, 2, 2)' * reshape(m, 2, 2)
+    Σ[1, 2] / sqrt(Σ[1, 1] * Σ[2, 2])
+end
+vcat(DataFrame(alphas),
+     DataFrame(parameter = "rho", mean = mean(ρ), sd = std(ρ), lower = quantile(ρ, 0.025), upper = quantile(ρ, 0.975)))
+```
+
+The data say little about the autocorrelation of the second process,
+$\alpha_2$, 0.43 (0.05 to 0.89). The correlation between the periods,
+0.43 (0.02 to 0.74), agrees with the MCAR models'. This package's
+default numerics, whose optimiser differs from R-INLA's, reach the
+mirror image of the mode that R-INLA reaches, with the second row of $M$
+negated (the signs of `Theta4` and `Theta6`): the same $\Sigma$. Their
+marginals of the autocorrelations also differ from R-INLA's, which for
+$\alpha_1$ is much wider (see the R vignette): the posterior of this
+model is far from Gaussian, and the two approximate it differently.
+
+### Model comparison
+
+```{julia}
+all_fits = (fits..., M = fit_M)
+DataFrame(model = [String.(types)..., "M-model"], DIC = [f.dic.dic for f in all_fits],
+          WAIC = [f.waic.waic for f in all_fits])
+```
+
+Both criteria prefer each correlated model to the independent one, by 1
+to 9 points, but not the same one: the DIC prefers the IMCAR, the WAIC
+the M-model and then the PMCAR. The differences between the correlated
+models are a few points.
+
+### Relative risks
+
+The relative risks of the IMCAR model:
+
+```{julia}
+#| label: fig-risk
+#| fig-cap: "Posterior mean of the relative risk of sudden infant death in the two periods, from the IMCAR model."
+period_maps(fits.IMCAR.summary_fitted_values.mean, "risk")
+```
+
+The SIRs range from 0, in the 13 and 9 counties without deaths, to 4.7
+in Anson county in 1974–78 and 3.1 in Scotland county in 1979–84. The
+relative risks are much smoother, as the model shrinks each county's SIR
+towards those of its neighbours and of the other period. In 1974–78 the
+risk is highest in the north-east and along the southern border, around
+Anson county; in 1979–84 it is lower and more even, and highest along
+the southern border.
+
+## A shared component model
+
+In the shared component model, a scaled intrinsic CAR $\psi$
+[@besag1991bayesian] enters the first period's predictor, and a copy of
+it, scaled by $\beta$, the second's (`Copy(:shared1; fixed = false)`).
+Each county and period also has an i.i.d. specific effect. The standard
+deviations have penalised complexity (PC) priors, $P(\sigma > 1) = 0.01$
+[@simpson2017penalising]:
+
+```{julia}
+d.shared1 = [1:n; fill(missing, n)]
+d.shared2 = [fill(missing, n); 1:n]
+pc = PCPrecision(1, 0.01)
+formula_shared = @inlaformula(OBS ~ 0 + PERIOD + f(shared1, Besag(W; scale_model = true, precision = pc)) +
+                              f(shared2, Copy(:shared1; fixed = false)) + f(idx, IID(; precision = pc)))
+fit_shared = inla(formula_shared, d; family = Poisson(), E = :EXP, dic = true, waic = true)
+fit_shared.summary_hyperpar
+```
+
+```{julia}
+(DIC = fit_shared.dic.dic, WAIC = fit_shared.waic.waic)
+```
+
+The shared component's precision, 5.7 (2.4 to 11.7), is much lower than
+that of the specific effects, 35 (11 to 89): most of the spatial
+variation is common to the two periods. Its scale in 1979–84, $\beta$ =
+0.64 (0.31 to 0.97), is below 1, so the common pattern is weaker in the
+later period, as the MCAR models' higher precision for 1979–84 also
+showed. The model's DIC, 904.6, is close to the IMCAR's, and its WAIC,
+904.3, between the IMCAR's and the PMCAR's.
+
+## Comparison with R-INLA
+
+The [R vignette](R/49_multivariate_areal.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the IMCAR and the shared
+component models are also fitted with `INLACompat()`, which reproduces
+R-INLA's approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_imcar_compat = fit_mcar(:IMCAR; numerics = INLACompat())
+comparison_table(fits.IMCAR, fit_imcar_compat, "IMCAR")
+```
+
+```{julia}
+fit_shared_compat = inla(formula_shared, d; family = Poisson(), E = :EXP, dic = true, waic = true,
+                         numerics = INLACompat())
+comparison_table(fit_shared, fit_shared_compat, "shared")
+```
+
+`INLACompat()` reproduces the forked build's fits of the shared
+component model and of the independent MCAR bit for bit. The other
+user-defined models' precision matrices and priors involve the inverses
+and determinants of small matrices, computed in Julia's arithmetic here
+and in R's there, which differ in the last bits: the fits of the IMCAR
+and the PMCAR differ from the forked build's by up to
+$3.3 \times 10^{-5}$ posterior standard deviations, and the M-model's,
+whose posterior is far from Gaussian, by up to $3 \times 10^{-2}$, in
+the tail of a hyperparameter's marginal. The official build differs from
+the forked one by at most $2.2 \times 10^{-5}$ posterior standard
+deviations, through the fix that the R vignette's section "Official and
+forked R-INLA" names. The default numerics differ from R-INLA by up to
+$8 \times 10^{-3}$ posterior standard deviations in the two models
+above, and their log marginal likelihoods are 1.3 above R-INLA's, whose
+estimates include an offset that depends on the integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Stacked two outcomes, sudden infant deaths in two periods, on the
+   counties of North Carolina.
+2. Wrote three multivariate CAR models and the M-model as user-defined
+   latent models, with their precision matrices and priors.
+3. Fitted them, and estimated the correlation between the periods'
+   spatial patterns, for the M-model from draws of its hyperparameters.
+4. Compared them by DIC and WAIC, and mapped the relative risks.
+5. Fitted a shared component model with a scaled copy of a common
+   spatial effect.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

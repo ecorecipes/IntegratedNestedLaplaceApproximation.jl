@@ -166,6 +166,25 @@ exports <- list(
                        y = sprintf("%.4f", y), observed = observed), "57_spacetime_spde", "spacetime.csv",
             quote = FALSE)
     },
+    "49_multivariate_areal" = function() {
+        suppressPackageStartupMessages({library(sf); library(spdep)})
+        nc <- st_read(system.file("shapes/sids.gpkg", package = "spData"), quiet = TRUE)
+        columns <- c("NAME", "FIPS", "BIR74", "SID74", "NWBIR74", "BIR79", "SID79", "NWBIR79")
+        out(st_drop_geometry(nc)[, columns], "49_multivariate_areal", "sids.csv")
+        ## Counties are neighbours if their polygons share a boundary point
+        ## (spdep's queen contiguity); the graph is stored as its edges i < j.
+        nb <- poly2nb(nc)
+        edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
+            j <- nb[[i]]
+            j <- j[j > i]
+            if (length(j)) cbind(i = i, j = j)
+        }))
+        out(as.data.frame(edges), "49_multivariate_areal", "sids_graph.csv")
+        ## The counties' boundaries, one row per vertex.
+        xy <- st_coordinates(st_cast(st_geometry(nc), "MULTIPOLYGON"))
+        out(data.frame(county = xy[, "L3"], part = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
+            "49_multivariate_areal", "nc_map.csv")
+    },
     ## The old vignette still to be rewritten (wave 2: 37).
     "04_survival" = function() {
         data(Kidney, package = "INLA")
