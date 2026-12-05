@@ -9,6 +9,8 @@ INLA.rmath_pt(::GPLBackend, x::Float64, ν::Float64) = rinla(() -> Rmath.pt(x, �
 INLA.rmath_dt(::GPLBackend, x::Float64, ν::Float64) = rinla(() -> Rmath.dt(x, ν, false), () -> RSession.dt(x, ν, false))
 INLA.rmath_pnorm(::GPLBackend, x::Float64) =
     rinla(() -> Rmath.pnorm(x, 0.0, 1.0, true, false), () -> RSession.pnorm(x, 0.0, 1.0, true, false))
+INLA.rmath_pnorm(::GPLBackend, x::Float64, lower::Bool, log::Bool) =
+    rinla(() -> Rmath.pnorm(x, 0.0, 1.0, lower, log), () -> RSession.pnorm(x, 0.0, 1.0, lower, log))
 INLA.rmath_dnorm(::GPLBackend, x::Float64) =
     rinla(() -> Rmath.dnorm(x, 0.0, 1.0, false), () -> RSession.dnorm(x, 0.0, 1.0, false))
 INLA.rmath_pbeta(::GPLBackend, x::Float64, a::Float64, b::Float64, lower::Bool, log::Bool) =
@@ -19,6 +21,8 @@ INLA.rmath_bessel_i_scaled(::GPLBackend, x::Float64, ν::Float64) =
     rinla(() -> Rmath.bessel_i(x, ν, 2.0), () -> RSession.bessel_i(x, ν, 2.0))
 INLA.rmath_pnchisq(::GPLBackend, x::Float64, ν::Float64, ncp::Float64) =
     rinla(() -> Rmath.pnchisq(x, ν, ncp, true, false), () -> RSession.pnchisq(x, ν, ncp, true, false))
+INLA.rmath_pnchisq(::GPLBackend, x::Float64, ν::Float64, ncp::Float64, lower::Bool, log::Bool) =
+    rinla(() -> Rmath.pnchisq(x, ν, ncp, lower, log), () -> RSession.pnchisq(x, ν, ncp, lower, log))
 INLA.rmath_gammafn(::GPLBackend, x::Float64) = rinla(() -> Rmath.gammafn(x), () -> RSession.gammafn(x))
 INLA.rmath_bessel_k(::GPLBackend, x::Float64, ν::Float64) =
     rinla(() -> Rmath.bessel_k(x, ν, 1.0), () -> RSession.bessel_k(x, ν, 1.0))

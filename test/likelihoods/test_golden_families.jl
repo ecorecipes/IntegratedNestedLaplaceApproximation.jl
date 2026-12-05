@@ -19,8 +19,8 @@ config_theta(k) = haskey(k, :theta) ? gvec(k.theta) : Float64[]
 # Families whose log-likelihoods INLACompat computes in R-INLA's arithmetic.
 const COMPAT_ARITHMETIC_FAMILIES = ("nbinomial", "nbinomial_variant2", "beta", "t", "zeroinflatedpoisson0",
                                     "zeroinflatedpoisson1", "zeroinflatedbinomial0", "zeroinflatedbinomial1",
-                                    "zeroinflatednbinomial0", "zeroinflatednbinomial1", "lognormal", "loglogistic",
-                                    "loglogistic_variant1", "loglogisticsurv", "betabinomial")
+                                    "zeroinflatednbinomial0", "zeroinflatednbinomial1", "lognormal", "lognormalsurv",
+                                    "loglogistic", "loglogistic_variant1", "loglogisticsurv", "betabinomial")
 
 # R-INLA's log π(θ | y) at a stored configuration from its own mode and
 # precision: log π(θ) + log π(y | x̂, θ) + log π(x̂ | θ) - log π_G(x̂ | θ, y),
@@ -58,27 +58,23 @@ end
     @test theta_names(model) == expected
     errors = reconstruction_errors(name, g, model)
     @test !isempty(errors)
-    # R-INLA's censored log-normal uses an approximate normal CDF (error up to
-    # 2e-3, inla_cdf_normal_fast).
-    @test maximum(errors) < (name == "lognormalsurv" ? 2e-4 : 1e-10)
+    @test maximum(errors) < 1e-10
 end
 
 # Under INLACompat the zero-inflated negative binomials take R-INLA's Poisson
-# limit, and the censored log-normal R-INLA's approximate normal CDF
-# (inla_cdf_normal_fast), so that every configuration agrees; the censored
-# log-normal's derivatives, in R-INLA's arithmetic, are R-INLA's bit for bit.
+# limit, so that every configuration agrees. (The censored log-normal's
+# approximate normal CDF, inla_cdf_normal_fast, is fixed under both numerics,
+# as R-INLA's fix/127-lognormalsurv-approximate-normal-cdf fixes it.)
 @testset "family golden: R-INLA's approximations under INLACompat ($name)" for name in
-        ("zeroinflatednbinomial0", "zeroinflatednbinomial1", "lognormalsurv")
+        ("zeroinflatednbinomial0", "zeroinflatednbinomial1")
     g, formula, df, kwargs = family_spec(name)
     model = compile(formula, df; kwargs...).model
     errors = reconstruction_errors(name, g, model; numerics = INLACompat())
     @test length(errors) == length(g.output.configs.config)
     @test maximum(errors) < 1e-10
-    name == "lognormalsurv" && test_exact_derivatives(m17_derivative_errors(g, model, INLACompat()))
 end
 
-@testset "family golden: derivatives at R-INLA's modes ($name)" for name in
-        filter(!=("lognormalsurv"), [FAMILY_GOLDENS; "multiple_likelihoods"])
+@testset "family golden: derivatives at R-INLA's modes ($name)" for name in [FAMILY_GOLDENS; "multiple_likelihoods"]
     g, formula, df, kwargs = family_spec(name)
     model = compile(formula, df; kwargs...).model
     worst_gradient = worst_hessian = 0.0

@@ -239,6 +239,21 @@ function rinla_model(formula::INLAFormula, data; offset = nothing, control_predi
     return (formula = StatsModels.Term(response) ~ foldl(+, fixed), data = data, random = random, offset = offset)
 end
 
+# R-INLA's formula (coxph_expansion's docstring, coxph.jl): its response and
+# fixed effects through the StatsModels method, its f() terms before the
+# baseline hazard's.
+function coxph_expansion(formula::INLAFormula, data, family::CoxPH = CoxPH())
+    formula.lhs === nothing && throw(ArgumentError("a Cox model's formula needs a response, `$formula` is one-sided"))
+    has_labelled_effects(formula) &&
+        throw(ArgumentError("a Cox model (`CoxPH`) needs R-INLA's formula: f() terms, no labelled effects"))
+    parts = rinla_model(formula, data)
+    parts.offset === nothing ||
+        throw(ArgumentError("the expansion takes no `offset(...)` terms: expand an offset per subject with the " *
+                            "result's `subject`, or give it to `inla(...; family = CoxPH(), offset)`"))
+    m = coxph_expansion(parts.formula, parts.data, family)
+    return merge(m, (random = [parts.random; m.random],))
+end
+
 # The f() terms whose input is an expression of the data, such as
 # bin_covariate(x), which is evaluated as a column named by it.
 function derived_inputs(formula::INLAFormula)

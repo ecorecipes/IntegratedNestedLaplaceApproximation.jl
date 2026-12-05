@@ -42,7 +42,12 @@ In the tables:
 
 R-INLA's bugs are fixed under both numerics, as in that reference program,
 so that the tests compare the package with it as it is; the table notes
-them where they concern a family.
+them where they concern a family. The survival families' censored and
+truncated observations take their terms from each family's log survival
+function (R-INLA's
+[`fix/126-survival-truncation-precision-loss`](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)),
+which keeps its digits where S is small; R-INLA subtracts CDFs clamped to
+`[ε, 1 - ε]`.
 
 ## Likelihoods
 
@@ -88,17 +93,17 @@ them where they concern a family.
 | sn | R | R (R-INLA's table) | R | `sn` | exact |
 | exppower | R | R (Rmath's pgamma) | R | `exppower`, `exppower_quantile`, `_quantile_low` | exact |
 | logperiodogram | R | none | R | `logperiodogram` | exact |
-| gamma, gammasurv | R | R (GSL) | R | `gamma`, `gammasurv`, `gamma_quantile`, `gamma_inverse` | exact |
+| gamma, gammasurv | R (gammasurv's log S from Rmath's `pgamma`) | R (GSL) | R | `gamma`, `gammasurv`, `gamma_quantile`, `gamma_inverse`, `compat_survival_tails_gamma` | exact |
 | mgamma, gammasv, gammajw and their survival versions | R | R (gammasv's: R-INLA's scale bug fixed) | R | the five | exact |
 | beta | R | R (Rmath's pbeta) | R | `beta`, `beta_censor`, PIT | exact |
 | obeta | R | R (Rmath's pbeta) | R | `obeta` | exact |
 | simplex | R | none | R | `simplex` | exact |
 | qkumar | R | R | R | `qkumar` | exact |
 | qloglogistic, qloglogisticsurv | R | R | R | both | exact |
-| lognormal, lognormalsurv | R | R (fast Φ) | R | both | exact |
+| lognormal, lognormalsurv | R (lognormalsurv's log S from Rmath's Φ, R-INLA's approximation fixed) | R (fast Φ) | R | both, `compat_survival_tails_lognormal` | exact |
 | exponential, exponentialsurv | R | R | R | both, `exponentialsurv_cure`, `exponentialsurv_neglog`, criteria | exact |
-| weibull, weibullsurv (variants 0, 1) | R | R | R | `weibull`, `weibull_variant1`, `weibullsurv`, `weibull_quantile`, `weibullsurv_cure`, criteria | exact (with pc.alphaw's constant fixed) |
-| loglogistic, loglogisticsurv (variants 0, 1) | R | R | R | `loglogistic`, `loglogistic_variant1`, `loglogisticsurv` | exact |
+| weibull, weibullsurv (variants 0, 1) | R | R | R | `weibull`, `weibull_variant1`, `weibullsurv`, `weibull_quantile`, `weibullsurv_cure`, criteria, `compat_survival_late_entry_days`, `_years` | exact (with pc.alphaw's constant fixed) |
+| loglogistic, loglogisticsurv (variants 0, 1) | R | R | R | `loglogistic`, `loglogistic_variant1`, `loglogisticsurv`, `compat_survival_tails_loglogistic` | exact |
 | gompertz, gompertzsurv, dgompertzsurv | R | R | R | the three | exact |
 | tweedie | R (R-INLA's series bug fixed) | R (`ptweedie2`, with GSL's and Rmath's gamma) | R | `tweedie`, `criteria_tweedie` | exact |
 | gp, dgp | R (dgp's overlap bug fixed) | R | R | `gp`, `dgp` | exact |

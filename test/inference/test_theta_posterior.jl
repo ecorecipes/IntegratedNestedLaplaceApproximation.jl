@@ -1,6 +1,6 @@
 using IntegratedNestedLaplaceApproximation: theta_posterior, tabulated_summary, exact_summary, inla_marginal_grid,
     spline_density, GaussianINLADensity, ThetaConfiguration, log_marginal_likelihood, ThetaMode, LogTransform,
-    theta_from_z
+    theta_from_z, std_logpdf
 # Uses golden_model (golden_models.jl), injected_mode (test_designs.jl) and posterior_distance (test_theta_mode.jl).
 
 # R-INLA's summary columns in order: mean, sd, quantiles, mode.
@@ -70,6 +70,21 @@ end
     @test exact_summary(GaussianINLADensity(0.0, 1.0, μ, σ), LogTransform()).mean ≈ exp(μ + σ^2 / 2) rtol = 1e-10
     # R-INLA's tabulation of the same density is close but not exact.
     @test tabulated_summary(d, LogTransform()).mean ≈ exp(μ + σ^2 / 2) rtol = 1e-3
+end
+
+# The log densities of a grid's far configurations underflow and are floored
+# at log ε, as R-INLA floors them. The spline then rises at its last knot, and
+# R-INLA's linear extrapolation of it makes the density rise again beyond.
+# With this grid (a Cox model's RW1 precision under its default gamma prior)
+# the exact mean of the precision was 1.4e13; R-INLA's, from its tabulation
+# within the knots, is 9811. Exact numerics bound the extrapolation so that
+# the density decreases outwards.
+@testset "Exact summaries beyond a grid's floored configurations" begin
+    z = [-2.9267, -2.0905, -1.4633, -0.8362, -0.4181, 0.0, 0.7235, 1.4470, 2.5323, 3.6176, 5.0646]
+    ℓ = [-11.56009, -4.87509, -2.09528, -0.58291, -0.12015, 0.0, -0.13094, -0.70466, -9.58591, log(eps()), log(eps())]
+    d = spline_density(z, ℓ, 7.86, 1.8, ExactNumerics())
+    @test issorted(std_logpdf(d, z[end] .+ (0:0.25:20)); rev = true)
+    @test exact_summary(d, LogTransform()).mean ≈ tabulated_summary(d, LogTransform()).mean rtol = 0.02
 end
 
 @testset "Exact marginal likelihood is exact for split-Gaussian posteriors" begin

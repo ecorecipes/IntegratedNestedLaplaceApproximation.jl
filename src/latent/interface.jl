@@ -84,6 +84,16 @@ length `2n`). Models sized by the data return `nothing`.
 nvalues(::AbstractLatentModel) = nothing
 
 """
+    bound_locations(m)
+
+The locations of a model bound to positions of its own, such as
+`RW1(positions)`: a term indexes them by its data's values, as it would its
+`values`. Models whose locations come from the data, or from
+[`nvalues`](@ref), return `nothing`.
+"""
+bound_locations(::AbstractLatentModel) = nothing
+
+"""
     node_ids(m, locations)
 
 The IDs R-INLA reports for the nodes of a model bound to `locations`: the

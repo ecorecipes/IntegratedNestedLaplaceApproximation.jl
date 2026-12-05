@@ -27,7 +27,8 @@ end
     RW1(positions = Float64[]; cyclic = false, scale_model = false, precision = nothing, numerics = ExactNumerics())
 
 First-order random walk at `positions`. Positions must increase strictly; an
-empty vector gives an unbound model whose positions come from the data.
+empty vector gives an unbound model whose positions come from the data. A
+term's values index the positions, as with `f(x, RW1(); values = positions)`.
 """
 RW1(positions::AbstractVector = Float64[]; kwargs...) = RandomWalk(1, positions; kwargs...)
 
@@ -55,6 +56,7 @@ end
 bind(m::RandomWalk, positions::AbstractVector; numerics::Numerics = ExactNumerics()) =
     RandomWalk(m.order, positions; cyclic = m.cyclic, scale_model = m.scale_model,
                precision = m.precision, numerics = numerics)
+bound_locations(m::RandomWalk) = isempty(m.positions) ? nothing : m.positions
 
 nlatent(m::RandomWalk) = length(m.positions)
 hyperparameters(m::RandomWalk) = [m.precision]

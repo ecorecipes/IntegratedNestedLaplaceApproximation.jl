@@ -149,9 +149,6 @@ end
 # shift by one row, whose rows sum to two. INLACompat computes it as R-INLA
 # computes its A.local, with the term's columns in the predictor, not as
 # control.predictor's A, which would also multiply the intercept (by two).
-# From the same starting points its Laplace approximations are R-INLA's to
-# the bit; its first evaluation of log π̃ still differs from R-INLA's by
-# 6e-9 relative, which moves θ* by 1.5e-5 (3e-4 of the hyperparameters' sd).
 @testset "A term's own matrix whose rows do not sum to one, INLACompat" begin
     g = load_golden("compat_a_local")
     o = g.output
@@ -160,12 +157,25 @@ end
     lagged = I + spdiagm(-1 => ones(n - 1))
     df = DataFrame(y = gvec(d.y), i = Int.(gvec(d.i)))
     compat = inla(@inlaformula(y ~ 1 + f(i, IID(); A = lagged)), df; numerics = INLACompat(), cmin = 0)
-    @test summary_agrees(compat.summary_fixed, o.summary_fixed; tol = 1e-3)
-    @test summary_agrees(compat.summary_random["i"], o.summary_random[:i]; tol = 1e-3)
-    @test summary_agrees(compat.summary_hyperpar, o.summary_hyperpar; tol = 1e-3)
-    @test maximum(abs.(collect(values(compat.mlik)) .- gvec(o.mlik))) < 1e-3
+    test_bit_for_bit(compat, o; name = "compat_a_local")
     exact = inla(@inlaformula(y ~ 1 + f(i, IID(); A = lagged)), df; cmin = 0)
     @test abs(exact.summary_fixed.mean[1] - compat.summary_fixed.mean[1]) < 0.01 * compat.summary_fixed.sd[1]
+end
+
+# A non-stationary spde2.matern with six θ (compat_spde2_nonstationary.R).
+# R-INLA computes the field's parameters at the nodes by ArmPL's dgemv('T')
+# of seven rows, which INLACompat reproduces (armpl_gemv_t_kind) for any
+# number of θ.
+@testset "A non-stationary spde2.matern with six θ, INLACompat" begin
+    g = load_golden("compat_spde2_nonstationary")
+    i, d, o = g.inputs, g.inputs.data, g.output
+    mesh = IntervalMesh(gvec(i.knots))
+    spde = spde2_matern(mesh; B_tau = gmatrix(i.B_tau), B_kappa = gmatrix(i.B_kappa), theta_prior_mean = zeros(6),
+                        theta_prior_prec = 1, numerics = INLACompat())
+    data = (y = gvec(d.y), field = collect(1:nbasis(mesh)))
+    r = inla(@inlaformula(y ~ -1 + f(field, spde)), data; control_predictor = (A = gsparse(i.A; symmetric = false),),
+             numerics = INLACompat(), cmin = 0)
+    test_bit_for_bit(r, o; name = "compat_spde2_nonstationary")
 end
 
 # R-INLA's inla.spde2.result (test/reference/R/spde_result.R): the model as R

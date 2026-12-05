@@ -331,17 +331,41 @@ end
 # subtracting each row's dot product: by size, m n in 50:81 or from 226.
 armpl_gemv_fused(m::Integer, n::Integer) = (50 <= m * n <= 81) || m * n >= 226
 
-# One entry aᵀx of ArmPL's dgemv('T', alpha = 1, beta = 0) of an m × n matrix
-# for m ≤ 3, `a` a column: the products in order, fused into the first
-# (rounded) one, or, when `armpl_gemv_fused(m, n)`, the odd and the even rows
-# in two such lanes, added.
-function armpl_dgemv_t_entry(a::AbstractVector{Float64}, x::AbstractVector{Float64}, fused::Bool)
+# How ArmPL's dgemv('T', alpha = 1, beta = 0) of an m × n matrix takes each
+# entry aᵀx (checked against ArmPL 26.07 for m ≤ 24, 2 ≤ n ≤ 80): `:lanes`
+# at `armpl_gemv_fused`'s sizes; `:plain` for at most ARMPL_GEMV_T_PLAIN[m]
+# columns (any number for m ≤ 3); otherwise `:blocks`.
+const ARMPL_GEMV_T_PLAIN = (typemax(Int), typemax(Int), typemax(Int), 9, 7, 6, 4, 4, 4, 2, 2, 2, 2, 2)
+
+function armpl_gemv_t_kind(m::Integer, n::Integer)
+    armpl_gemv_fused(m, n) && return :lanes
+    m >= 4 && n == 1 && error("ArmPL's dgemv('T') of one column is not reproduced yet")
+    return n <= (m <= length(ARMPL_GEMV_T_PLAIN) ? ARMPL_GEMV_T_PLAIN[m] : 1) ? :plain : :blocks
+end
+
+# One entry aᵀx of ArmPL's dgemv('T', alpha = 1, beta = 0), `a` a column, by
+# `kind` (armpl_gemv_t_kind): `:plain`, the products in order fused into the
+# first (rounded) one; `:lanes`, the odd and the even rows in two such lanes,
+# added; `:blocks`, the rows in blocks of four, each product rounded and
+# added in order from zero, then the last m mod 4 rows fused.
+function armpl_dgemv_t_entry(a::AbstractVector{Float64}, x::AbstractVector{Float64}, kind::Symbol)
     m = length(x)
-    m <= 3 || error("ArmPL's dgemv('T') of $m rows is not reproduced yet")
-    if m >= 2 && fused
+    if kind === :lanes && m >= 2
         lane1, lane2 = a[1] * x[1], a[2] * x[2]
-        m == 3 && (lane1 = fma(a[3], x[3], lane1))
+        for k in 3:m
+            isodd(k) ? (lane1 = fma(a[k], x[k], lane1)) : (lane2 = fma(a[k], x[k], lane2))
+        end
         return lane1 + lane2
+    elseif kind === :blocks
+        q = m - m % 4
+        t = 0.0
+        for k in 1:q
+            t += a[k] * x[k]
+        end
+        for k in (q + 1):m
+            t = fma(a[k], x[k], t)
+        end
+        return t
     end
     t = a[1] * x[1]
     for k in 2:m

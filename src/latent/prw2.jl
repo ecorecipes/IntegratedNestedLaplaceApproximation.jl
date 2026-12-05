@@ -185,6 +185,7 @@ function bind_values(m::PRW2, values; numerics = ExactNumerics())
     range = m.range.prior isa PCPRW2Range || m.range.prior isa NoPrior ? override(m.range, prior) : m.range
     return PRW2(s, p, m.precision, range)
 end
+bound_locations(m::PRW2) = isempty(m.positions) ? nothing : m.positions
 
 nlatent(m::PRW2) = length(m.positions)
 hyperparameters(m::PRW2) = [m.precision, m.range]

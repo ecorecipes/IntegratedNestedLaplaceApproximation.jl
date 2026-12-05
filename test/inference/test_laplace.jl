@@ -99,6 +99,27 @@ end
     @test warnings(twice) == 2
 end
 
+# From a start far from the data (residuals of about 50, where every
+# Student-t observation is in its convex tail) Newton's method meets a
+# singular or indefinite precision. ExactNumerics then takes damped steps
+# centred on the current point, only uphill, until Newton's method converges:
+# to the mode it reaches from near the data. (It took R-INLA's trust region
+# before, whose damping pulls towards zero, and stopped near zero.)
+@testset "ExactNumerics recovers Newton's method from a start far from the data" begin
+    rng = Xoshiro(11)
+    n = 30
+    x = randn(rng, n)
+    y = 50 .+ 2 .* x .+ 3 .* randn(rng, n) ./ sqrt.(sum(abs2, randn(rng, n, 4); dims = 2) ./ 4)
+    model = LatentGaussianModel(LatentTerm[], FixedEffects(["(Intercept)", "x"]), hcat(ones(n), x),
+                                [ObservationBlock(Likelihood(TDist), 1:n, vec(y))])
+    for θ in ([0.0, 0.0], [0.0, 1.0], initial_theta(model)), cmin in (0.0, -Inf)
+        far = laplace(model, θ; cmin)
+        near = laplace(model, θ; cmin, x0 = [50.0, 2.0])
+        @test far.mode ≈ near.mode rtol = 1e-6
+        @test far.log_posterior ≈ near.log_posterior atol = 1e-6
+    end
+end
+
 @testset "INLACompat evaluates as R-INLA's build does" begin
     INLA = IntegratedNestedLaplaceApproximation
     # libamath's exp, log and expm1 (Arm Optimized Routines), with which
