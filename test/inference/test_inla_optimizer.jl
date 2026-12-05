@@ -206,6 +206,23 @@ end
     test_theta_mode(result.mode; θ = gvec(o.mode.theta), Σ = gmatrix(o.misc.cov_intern))
 end
 
+# The same model with the seasonal effect scaled (compat_seasonal_scaled.R).
+# R-INLA computes the scaling constant by factorising the structure plus a
+# ridge under the constraints, and keeps the rounding of the ridge's large
+# variances that the constraints remove: 6e-7 relative to the exact constant
+# here. With R-INLA's computation the fit is R-INLA's to the last bit.
+@testset "A scaled seasonal effect: R-INLA's scaling constant (drivers)" begin
+    g = load_golden("compat_seasonal_scaled")
+    d = g.inputs.data
+    df = DataFrame(y = [isnan(v) ? missing : v for v in gvec(d.y)], belt = gvec(d.belt), trend = Int.(gvec(d.trend)),
+                   seasonal = Int.(gvec(d.seasonal)))
+    pc = PCPrecision(1, 0.01)
+    fit = inla(@inlaformula(y ~ belt + f(trend, RW2(; scale_model = true, precision = pc)) +
+                            f(seasonal, Seasonal(; period = 12, scale_model = true, precision = pc))), df;
+               family = Poisson(), numerics = INLACompat(), cmin = 0, control_predictor = (link = 1,))
+    test_bit_for_bit(fit, g.output; name = "compat_seasonal_scaled")
+end
+
 # With R-INLA's ordering of the latent graph (the TAUCS engine), its whole θ
 # stage is reproduced bit for bit (deterministic R runs): every improvement of
 # the optimiser's path, the mode, the Hessian's eigenvectors and covariance,

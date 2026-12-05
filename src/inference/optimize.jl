@@ -183,8 +183,15 @@ function optimize_theta!(lp::LogPosterior; θ0::AbstractVector = initial_theta(l
     g!(G, θ, _) = (G .= .-IntegratedNestedLaplaceApproximation.gradient(gradient, lp, θ); G)
     problem = OptimizationProblem(OptimizationFunction(f; grad = g!), Vector{Float64}(θ0))
     solve(problem, optimizer; g_tol = g_tol, maxiters = maxiters)
+    isempty(lp.best_θ) && throw(no_theta_evaluated(θ0))
     return (lp.best_θ, lp.best_value)
 end
+
+# The optimiser found no θ at which log π̃(θ | y) could be evaluated (each
+# failure is -Inf to it).
+no_theta_evaluated(θ0) =
+    ErrorException("log π̃(θ | y) could not be evaluated at any θ the optimiser tried from θ0 = $θ0: " *
+                   "the Newton iterations for the latent mode failed at each of them")
 
 """
     negative_hessian(lp, θ; step = √0.005, diagonal = false)

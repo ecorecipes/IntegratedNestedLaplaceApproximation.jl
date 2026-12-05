@@ -14,9 +14,9 @@ An `f()` term: the latent `model` indexed by the data `column`, as in R-INLA's
 if given, else `1, …, n` for models of fixed size (graph and matrix models such
 as [`Besag`](@ref)), else the sorted distinct values of the column. An
 observation whose value is missing gets no contribution. `weights` (a column
-or vector) scales the term in each observation; as in R-INLA's predictor
-matrix, a zero weight leaves the observation out of the term, and a weight
-may be missing where the column is. `constr`, `extraconstr`
+or vector) scales the term in each observation; missing weights count as
+zero, as R-INLA's `NA`, and, as in R-INLA's predictor matrix, a zero weight
+leaves the observation out of the term. `constr`, `extraconstr`
 (a [`LinearConstraints`](@ref) or `(A = …, e = …)` on the model's nodes),
 `diagonal`, `rankdef` and `vb_correct` (R-INLA's `vb.correct`: `true`,
 `false` or the nodes `1, …, n` to correct) are as in [`LatentTerm`](@ref).
@@ -117,7 +117,12 @@ function data_column(data, x, n::Integer)
     return fill(x, n)
 end
 
-term_weights(r::RandomTerm, data, n::Integer) = r.weights === nothing ? ones(n) : Float64.(data_column(data, r.weights, n))
+# A term's weights in the rows of `data`. Missing and NaN weights count as zero,
+# as R-INLA's NA weights do.
+function term_weights(r::RandomTerm, data, n::Integer)
+    r.weights === nothing && return ones(n)
+    return [isabsent(w) ? 0.0 : Float64(w) for w in data_column(data, r.weights, n)]
+end
 
 """
     term_design(term, model, data, n; numerics = ExactNumerics())
@@ -411,6 +416,10 @@ end
 # term's nodes, observed through `control.predictor = list(A = A)`. R-INLA's
 # likelihood then sees the projector times the formula's rows, whose
 # intercept column holds the projector's row sums as R-INLA rounds them.
+# That is the same model only when every row of the projector sums to one
+# (fmesher's barycentric weights do); other matrices, such as a lag's
+# `I + L` or a row outside the mesh, would scale the intercept, and keep the
+# term's own columns (R-INLA's `A.local` with a missing index).
 # Returns the projector and the formula's rows, or nothing.
 function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
     (numerics isa INLACompat && length(random_terms) == 1) || return nothing
@@ -419,6 +428,7 @@ function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
     (r.group === nothing && r.replicate === nothing && r.weights === nothing) || return nothing
     names in (String[], ["(Intercept)"]) || return nothing
     P = only(blocks)
+    isempty(names) || all(s -> isapprox(s, 1; atol = sqrt(eps())), sum(P; dims = 2)) || return nothing
     N = size(P, 2)
     return P, [sparse(1.0I, N, N) sparse(ones(N, length(names)))]
 end
@@ -558,16 +568,10 @@ function index_block(r::RandomTerm, column, locations, N, ng, nr, table, n)
     group = term_index(table, r.group, column, n, ng, "group")
     replicate = term_index(table, r.replicate, column, n, nr, "replicate")
     index = Dict(v => j for (j, v) in enumerate(locations))
-    w = r.weights === nothing ? ones(n) : data_column(table, r.weights, n)
+    w = term_weights(r, table, n)
     # R-INLA's predictor matrix leaves out zero weights (GMRFLib_preopt_init),
-    # and only the rows of the term need weights (missing elsewhere, as in a
-    # joint model's blocks).
-    rows = Int[]
-    for i in 1:n
-        ismissing(column[i]) && continue
-        ismissing(w[i]) && throw(ArgumentError("f($(r.column)): the weight of row $i is missing"))
-        iszero(w[i]) || push!(rows, i)
-    end
+    # the missing ones (R-INLA's NA, set to 0) included.
+    rows = [i for i in 1:n if !ismissing(column[i]) && !iszero(w[i])]
     cols = map(rows) do i
         haskey(index, column[i]) || throw(ArgumentError("f($(r.column)): $(column[i]) is not one of the term's values"))
         index[column[i]] + (group[i] - 1) * N + (replicate[i] - 1) * N * ng
@@ -782,21 +786,24 @@ struct INLAResult
 end
 
 Base.show(io::IO, r::INLAResult) =
-    print(io, "INLAResult($(nameof(typeof(r.theta.numerics))), $(length(r.theta.mode)) hyperparameters)")
+    print(io, "INLAResult($(nameof(typeof(r.theta.numerics))), $(counted(length(r.theta.mode), "hyperparameter")))")
+
+# "1 node", "2 nodes".
+counted(n::Integer, noun::AbstractString) = "$n $noun$(n == 1 ? "" : "s")"
 
 function Base.show(io::IO, ::MIME"text/plain", r::INLAResult)
     println(io, "INLAResult ($(nameof(typeof(r.theta.numerics)))$(libraries_note(r.libraries)), ",
-            "$(length(r.theta.mode)) hyperparameters)")
+            "$(counted(length(r.theta.mode), "hyperparameter")))")
     history = r.iterations
     if history !== nothing
         runs = length(history.track) + 1
-        println(io, "$runs INLA run$(runs == 1 ? "" : "s")", is_linear(history.model) ? " (linear model)" :
-                                                              history.converged ? ", converged" : ", not converged")
+        println(io, counted(runs, "INLA run"), is_linear(history.model) ? " (linear model)" :
+                                               history.converged ? ", converged" : ", not converged")
     end
     println(io, "\nFixed effects:")
     show(io, r.summary_fixed; summary = false, eltypes = false)
     for (name, df) in r.summary_random
-        print(io, "\n\nRandom effect $name: $(nrow(df)) nodes")
+        print(io, "\n\nRandom effect $name: $(counted(nrow(df), "node"))")
     end
     if nrow(r.summary_hyperpar) > 0
         println(io, "\n\nHyperparameters:")

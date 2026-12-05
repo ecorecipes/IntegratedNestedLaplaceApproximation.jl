@@ -246,6 +246,30 @@ function gmrflib_step_rms(xnew::AbstractVector{Float64}, x::AbstractVector{Float
 end
 
 """
+    NegativePrecisionAbort(θ, value)
+
+INLACompat stops where R-INLA's program aborts: GMRFLib tabulates the
+precision of each Newton iteration and asserts that its first diagonal
+element is not negative (`Assert(arg->Q->a[0] >= 0.0)` in
+`gmrflib/tabulate-Qfunc.c`). It can be, away from the mode, where the
+curvature of a likelihood that is not log-concave (Student-t's) is negative
+and `cmin = -Inf` does not floor it. R-INLA's Linux program, and its macOS
+program with the fixes, then abort; its official macOS program reads
+`cmin = -Inf` as `Inf` and does not. `cmin = 0`, or ExactNumerics, fits such
+models.
+"""
+struct NegativePrecisionAbort <: Exception
+    θ::Vector{Float64}
+    value::Float64
+end
+
+Base.showerror(io::IO, e::NegativePrecisionAbort) =
+    print(io, "NegativePrecisionAbort: at θ = ", e.θ, " the precision's first diagonal element is ", e.value,
+          ", where R-INLA's program aborts (its assertion in gmrflib/tabulate-Qfunc.c), which INLACompat ",
+          "follows. The likelihood's curvature is negative there and cmin = -Inf does not floor it: fit with ",
+          "cmin = 0, or with ExactNumerics.")
+
+"""
     compat_newton_mode(setting, pre, x0, step_factor, max_iterations, damping)
 
 [`newton_mode`](@ref) as `GMRFLib_init_GMRF_approximation_store` computes it,
@@ -286,6 +310,7 @@ function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::Abstr
                 Q[i, i] += adds[i]
             end
         end
+        Q[1, 1] >= 0 || throw(NegativePrecisionAbort(copy(setting.θ), Q[1, 1]))
         problem = try
             gmrflib_problem(pre.symbolic, Q, compat_linear_term(pre, b, setting.bp), pre.constraint;
                             diagonal = setting.δ)

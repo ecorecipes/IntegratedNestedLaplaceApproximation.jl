@@ -58,6 +58,32 @@ end
     @test rc.log_posterior ≈ r.log_posterior rtol = 1e-7
 end
 
+# Student-t errors are not log-concave: far from the data (the starting
+# point 0, residuals of about 25) most curvatures are negative, and with
+# cmin = -Inf the intercept's precision is too. The Newton steps then floor
+# the curvature at zero and are halved until they go uphill (where the
+# likelihood is convex, the floored step overshoots far), and the
+# approximation is taken at the mode with the curvature. R-INLA's program aborts there instead (its
+# tabulation asserts a non-negative first diagonal element), and so does
+# INLACompat.
+@testset "Newton reaches the mode of a Student-t regression with cmin = -Inf" begin
+    rng = Xoshiro(12)
+    n = 30
+    x = randn(rng, n)
+    y = 25 .+ 8 .* x .+ 3 .* randn(rng, n) ./ sqrt.(sum(abs2, randn(rng, n, 4); dims = 2) ./ 4)
+    A = hcat(ones(n), x)
+    model = LatentGaussianModel(LatentTerm[], FixedEffects(["(Intercept)", "x"]), A,
+                                [ObservationBlock(Likelihood(TDist), 1:n, vec(y))])
+    θ = initial_theta(model)
+    r = laplace(model, θ; cmin = -Inf)
+    @test r.mode[1] ≈ 25 atol = 3
+    floored = laplace(model, θ; cmin = 0)
+    @test r.mode ≈ floored.mode rtol = 1e-5                   # the same mode, ...
+    @test r.log_posterior - floored.log_posterior > 1e-3      # ... one observation's curvature negative there
+    @test_throws IntegratedNestedLaplaceApproximation.NegativePrecisionAbort laplace(model, θ; numerics = INLACompat(),
+                                                                                      cmin = -Inf)
+end
+
 @testset "INLACompat evaluates as R-INLA's build does" begin
     INLA = IntegratedNestedLaplaceApproximation
     # libamath's exp, log and expm1 (Arm Optimized Routines), with which
