@@ -152,6 +152,17 @@ end
     @test IntegratedNestedLaplaceApproximation.family_name(only(censored.family).family) == "lognormalsurv"
 end
 
+# A subject's random effects in predictions: Newton's method converges by
+# the gradient, and where the log density is not finite, the error names the
+# subject (before, NaN effects came back silently).
+@testset "joint models: a subject's random effects, converged or an error" begin
+    INLA = IntegratedNestedLaplaceApproximation
+    row(y) = (ℓ = Likelihood(Poisson), y = [y], offset = [0.0], A = ones(1, 1), θ = Float64[], aux = (E = [1.0],))
+    b, Λ = INLA.subject_posterior([row(3.0)], fill(1.0, 1, 1); subject = 7)
+    @test abs(3 - exp(b[1]) - b[1]) < 1e-9 && Λ[1, 1] ≈ exp(b[1]) + 1
+    @test_throws r"subject 7" INLA.subject_posterior([row(NaN)], fill(1.0, 1, 1); subject = 7)
+end
+
 # ExactNumerics' Newton iterations stop at the rounding floor of the joint
 # model's ill-conditioned precision (rounding_floor): along the current
 # slope's scale, 1.5 from R-INLA's mode, they otherwise end in the damped
