@@ -1,0 +1,423 @@
+---
+title: "Crossed random effects: salamander mating"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Random effects are **crossed** when each level of one factor meets
+several levels of another, and the other way round, so that neither is
+nested in the other. In three experiments on salamanders, each female
+was paired with six males and each male with six females, and each
+pairing either mated or did not [@mccullagh1989generalized, §14.5].
+Some animals mate more readily than others, so each female and each
+male has a random effect, and the binary outcome of a pairing depends
+on both. The model is a **binary generalised linear mixed model** with
+crossed effects:
+
+$$
+Y_{ijk} \sim \text{Bernoulli}(\pi_{ijk}), \qquad
+\operatorname{logit}(\pi_{ijk}) = \beta_0 + \beta_1 \text{fW}_i + \beta_2 \text{mW}_j
+  + \beta_3 \text{fW}_i \text{mW}_j + \beta_4 \text{fall}_k + b^F_{ik} + b^M_{jk},
+$$
+
+for female $i$ and male $j$ in experiment $k$. The same animals took
+part in the first two experiments, so an animal's effects in those two
+are correlated, while the third experiment had animals of its own:
+
+$$
+\begin{pmatrix} b^F_{i1} \\ b^F_{i2} \end{pmatrix} \sim N_2(\mathbf{0}, \mathbf{W}_F^{-1}), \qquad
+b^F_{i3} \sim N(0, \kappa_F^{-1}),
+$$
+
+and the same for the males, with $\mathbf{W}_M$ and $\kappa_M$.
+
+| Term | Meaning |
+|:--|:--|
+| $Y_{ijk}$ | 1 if female $i$ and male $j$ mated in experiment $k$ |
+| $\text{fW}_i$, $\text{mW}_j$ | 1 for a whiteside female or male, 0 for a roughbutt |
+| $\text{fall}_k$ | 1 for the two experiments in the fall |
+| $b^F_{ik}$, $b^M_{jk}$ | the random effects of the female and the male |
+| $\mathbf{W}_F$, $\mathbf{W}_M$ | the precision matrices of the effects in experiments 1 and 2 |
+| $\kappa_F$, $\kappa_M$ | the precisions of the effects in experiment 3 |
+
+The vignette follows the R-INLA example of @jamil2025salamander, after
+the analyses of @karim1992generalized, who fitted crossed random
+effects to these data by Gibbs sampling, @breslow1993approximate, who
+fitted them by penalised quasi-likelihood, and @fong2010bayesian, who
+revisited all of Breslow and Clayton's examples with INLA. The data come
+from R's glmm package [@knudson2024glmm]. The model is fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+and checked against Markov chain Monte Carlo (MCMC) with JAGS
+[@plummer2003jags], run by the R vignette, with figures drawn by
+Plots.jl [@christ2023plots]. The [R vignette](R/16_crossed_effects.qmd)
+fits the same model with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: Distributions
+using CSV, DataFrames, JSON, Plots, Statistics
+```
+
+Distributions.jl, which the package uses, gives the Student $t$
+distribution below.
+
+## Data
+
+In each experiment, two groups of 20 salamanders, each of five female
+and five male roughbutts and as many whitesides, two populations that
+live apart, were paired within the group: each female with three males
+of each population [@mccullagh1989generalized, §14.5]. That makes 60
+pairings per group and 120 per experiment. The first experiment took
+place in the summer and the other two in the fall; the first two used
+the same animals, and the third new ones.
+
+The data are the `salamander` dataset of R's glmm package
+[@knudson2024glmm], distributed under the GNU General Public License, so
+they are not part of this repository: the
+[R vignette](R/16_crossed_effects.qmd) writes them to the CSV file read
+here (render it first). Each row is a pairing: whether it mated
+(`mate`), the populations of the female and the male (`cross`, `R` for
+roughbutt and `W` for whiteside), the experiment, and the numbers of the
+female and the male, 1 to 20 within the experiment, the roughbutts 1 to
+10 and the whitesides 11 to 20. As in @jamil2025salamander, the $i$th
+female of the first experiment is the $i$th female of the second, and
+likewise for the males.
+
+```{julia}
+salamander = CSV.read("salamander.csv", DataFrame)
+first(salamander, 6)
+```
+
+Every experiment paired the same females and males:
+@fig-design shows the pairings and their outcomes. Each female (row)
+meets six males and each male (column) six females, in two groups that
+never meet: the effects are crossed within each group.
+
+```{julia}
+#| label: fig-design
+#| fig-cap: "The pairings of each experiment, black where they mated and grey where they did not. Females and males 1 to 10 are roughbutts and 11 to 20 whitesides."
+panels = map(1:3) do k
+    e = salamander[salamander.experiment .== k, :]
+    scatter(e.male, e.female; group = ifelse.(e.mate .== 1, "yes", "no"), markershape = :rect,
+            markersize = 5, markerstrokewidth = 0, seriescolor = [:grey80 :black], title = "experiment: $k",
+            titlefontsize = 10, xlabel = "male", ylabel = k == 1 ? "female" : "", aspect_ratio = 1,
+            xlims = (0, 21), ylims = (0, 21), xticks = 0:5:20, yticks = 0:5:20, legend = false)
+end
+plot(panels...; layout = (1, 3), size = (800, 300))
+```
+
+The covariates are indicators of a whiteside female (`fW`) and male
+(`mW`), their product (`WW`) and the fall (`fall`):
+
+```{julia}
+salamander.fW = Int.(first.(salamander.cross) .== 'W')
+salamander.mW = Int.(last.(salamander.cross) .== 'W')
+salamander.WW = salamander.fW .* salamander.mW
+salamander.fall = Int.(salamander.experiment .> 1)
+rates = combine(groupby(salamander, [:cross, :experiment]), :mate => (m -> round(mean(m); digits = 2)) => :rate)
+unstack(rates, :cross, :experiment, :rate)
+```
+
+Pairs from the same population mated about two times in three,
+roughbutt females with whiteside males about one time in two, and
+whiteside females with roughbutt males only about one time in five.
+Fewer pairs mated in the fall than in the summer.
+
+## The model
+
+The model of the Overview has five fixed effects, with the package's
+default priors, R-INLA's: a flat prior for the intercept and
+$N(0, 1000)$ for the others. The random effects have the priors of
+@jamil2025salamander, which come from @fong2010bayesian [§4.2]:
+
+$$
+\kappa_F, \kappa_M \sim \text{Gamma}(1, 0.622), \qquad
+\mathbf{W}_F, \mathbf{W}_M \sim \text{Wishart}_2(3, \mathbf{R}^{-1}), \qquad
+\mathbf{R} = \begin{pmatrix} 1.244 & 0 \\ 0 & 1.244 \end{pmatrix},
+$$
+
+where $\text{Wishart}_2(r, \mathbf{R}^{-1})$ has density proportional to
+$|\mathbf{W}|^{(r - 3)/2} \exp\{-\operatorname{tr}(\mathbf{R}\mathbf{W})/2\}$
+and mean $r\mathbf{R}^{-1}$. That makes eight hyperparameters: the
+precisions of the two components of each bivariate effect and their
+correlation, and the two precisions of the third experiment.
+
+@fong2010bayesian [§4.2] choose such priors by the range of the effects
+they imply. If $b \mid \kappa \sim N(0, \kappa^{-1})$ and
+$\kappa \sim \text{Gamma}(a_1, a_2)$, then $b$ has a Student $t$
+distribution with $2a_1$ degrees of freedom and scale $\sqrt{a_2/a_1}$.
+On the logit scale, $e^b$ is an animal's **residual odds ratio**, and
+with $a_1 = 1$ (two degrees of freedom) and $a_2 = 0.622$, it lies
+between 0.1 and 10 with probability 0.9:
+
+```{julia}
+exp.(quantile.(Distributions.TDist(2), [0.05, 0.95]) .* sqrt(0.622))
+```
+
+The Wishart prior gives each component of a bivariate effect the same
+$t$ distribution, with $r - 1 = 2$ degrees of freedom and squared scale
+$R_{kk}/2 = 0.622$, and no correlation a priori [@fong2010bayesian,
+§4.2]: the effects of all three experiments have the same prior.
+
+## Fitting the model
+
+`IID2D`, R-INLA's `iid2d`, holds the bivariate effects of the 20 females
+as one vector of 40: the effects in the first experiment are its first
+20 elements and those in the second its last 20. Its index is the
+female's number in the first experiment and the number plus 20 in the
+second, and `missing` in the third, where the term is absent. The `IID`
+terms of the third experiment are indexed the other way round:
+
+```{julia}
+first_two = salamander.experiment .< 3
+salamander.f12 = ifelse.(first_two, salamander.female .+ 20 .* (salamander.experiment .- 1), missing)
+salamander.m12 = ifelse.(first_two, salamander.male .+ 20 .* (salamander.experiment .- 1), missing)
+salamander.f3 = ifelse.(first_two, missing, salamander.female)
+salamander.m3 = ifelse.(first_two, missing, salamander.male)
+salamander[[1, 121, 241], [:experiment, :female, :male, :f12, :m12, :f3, :m3]]
+```
+
+The first pairing of each experiment, female 1 with male 1, takes
+elements 1 and 21 of the bivariate effects in the first two experiments,
+and element 1 of the `IID` effects in the third.
+
+`WishartPrior(r, R)` is the Wishart prior of `IID2D`, and `LogGamma`
+the gamma prior of a precision. A crossed design needs nothing more than
+one `f()` term per factor. Four linear combinations
+(`LinearCombinations`, R-INLA's `inla.make.lincombs`) give the linear
+predictor of each pairing of populations in the summer, for animals with
+zero effects:
+
+```{julia}
+wishart = WishartPrior(3, [1.244 0.0; 0.0 1.244])
+gamma_prior = LogGamma(1, 0.622)
+formula = @inlaformula(mate ~ 1 + fW + mW + WW + fall + f(f12, IID2D(40; prior = wishart)) +
+                       f(m12, IID2D(40; prior = wishart)) + f(f3, IID(; precision = gamma_prior)) +
+                       f(m3, IID(; precision = gamma_prior)))
+crosses = LinearCombinations("(Intercept)" => ones(4), "fW" => [0, 0, 1, 1], "mW" => [0, 1, 0, 1],
+                             "WW" => [0, 0, 0, 1])
+fit = inla(formula, salamander; family = Binomial(), lincombs = crosses)
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit.summary_fixed
+```
+
+On the odds scale, with the posterior medians and 95% credible
+intervals:
+
+```{julia}
+DataFrame(name = fit.summary_fixed.name, median = exp.(fit.summary_fixed[!, "0.5quant"]),
+          lower = exp.(fit.summary_fixed[!, "0.025quant"]), upper = exp.(fit.summary_fixed[!, "0.975quant"]))
+```
+
+A whiteside female paired with a roughbutt male has about 0.05 times
+the odds of mating of a roughbutt pair (`fW`), and a roughbutt female
+with a whiteside male about half (`mW`), though that interval includes
+1. The interaction (`WW`) brings whiteside pairs back to the odds of
+roughbutt pairs. The fall lowers the odds by about 40%, with an interval
+that includes no change.
+
+### Mating probabilities
+
+The linear combinations, mapped through the inverse logit, are the
+probabilities that the pairs of each kind mate in the summer, for
+animals of average readiness:
+
+```{julia}
+inverse_logit(x) = 1 / (1 + exp(-x))
+probabilities = map(enumerate(["R/R", "R/W", "W/R", "W/W"])) do (k, cross)
+    p = transform_marginal(inverse_logit, fit.marginals_lincomb_derived[k])
+    (cross = cross, mean = mean(p), lower = quantile(p, 0.025), upper = quantile(p, 0.975))
+end
+DataFrame(probabilities)
+```
+
+Pairs from the same population mate with probability of about 0.79, a
+roughbutt female and a whiteside male with about 0.66, and a whiteside
+female and a roughbutt male with only about 0.19: the populations are
+partly isolated, mostly through the whiteside females.
+
+### Variance components and correlations
+
+The posteriors of the standard deviations of the effects are those of
+$\kappa^{-1/2}$ for each precision $\kappa$; the correlations are
+hyperparameters themselves:
+
+```{julia}
+function sd_summary(fit)
+    precisions = filter(startswith("Precision"), fit.summary_hyperpar.name)
+    rows = map(precisions) do name
+        s = transform_marginal(t -> exp(-t / 2),
+                               fit.internal_marginals_hyperpar[replace(name, "Precision" => "Log precision")])
+        (name = replace(name, "Precision" => "SD"), mean = mean(s), sd = std(s), lower = quantile(s, 0.025),
+         median = quantile(s, 0.5), upper = quantile(s, 0.975))
+    end
+    return DataFrame(rows)
+end
+sd_summary(fit)
+```
+
+```{julia}
+filter(:name => startswith("Rho"), fit.summary_hyperpar)
+```
+
+The standard deviations of the animals' effects have posterior means
+of about 0.75 to 1.3 on the logit scale, all with wide intervals. The
+males' effects in the summer and the fall are strongly correlated, with
+a posterior mean of 0.70, while the females' correlation is near zero
+and very uncertain.
+
+### Animals across experiments
+
+@fig-animals sets each animal's effect in the fall experiment against
+its effect in the summer one. A male that mated readily in the summer
+mostly did so in the fall too; the females show no such pattern.
+
+```{julia}
+#| label: fig-animals
+#| fig-cap: "Posterior means of the effects of the animals in the first two experiments; the dashed line is equality."
+panels = map([("females", "f12"), ("males", "m12")]) do (sex, term)
+    effects = fit.summary_random[term].mean
+    p = plot([-1.6, 1.6], [-1.6, 1.6]; color = :grey50, linestyle = :dash, label = "")
+    scatter!(p, effects[1:20], effects[21:40]; color = :black, markerstrokewidth = 0, label = "", title = sex,
+             titlefontsize = 10, xlabel = "effect in experiment 1 (summer)",
+             ylabel = sex == "females" ? "effect in experiment 2 (fall)" : "", aspect_ratio = 1,
+             xlims = (-1.6, 1.6), ylims = (-1.6, 1.6))
+end
+plot(panels...; layout = (1, 2), size = (700, 360))
+```
+
+## Comparison with MCMC
+
+INLA approximates the posterior of the latent effects given the
+hyperparameters by a Gaussian, and that of the hyperparameters by a
+Laplace approximation, both least accurate for binary data with few
+observations per effect [@fong2010bayesian], as here: six pairings per
+animal and experiment. MCMC samples the same
+posterior without that approximation. The
+[R vignette](R/16_crossed_effects.qmd) samples the model with JAGS
+[@plummer2003jags], with the same priors but for the intercept's, a
+normal prior with variance $10^6$ in place of the flat one: four chains
+of 12,000 iterations, the first 2,000 discarded and every second kept,
+20,000 draws in all. It writes their summaries, and the densities of
+the hyperparameters, to `R/results_mcmc.json`. INLA's posterior means,
+standard deviations and 95% intervals, beside MCMC's:
+
+```{julia}
+mcmc = JSON.parsefile("R/results_mcmc.json")
+mcmc_summary = DataFrame(name = String.(mcmc["summary"]["name"]), mean = Float64.(mcmc["summary"]["mean"]),
+                         sd = Float64.(mcmc["summary"]["sd"]), lower = Float64.(mcmc["summary"]["q025"]),
+                         upper = Float64.(mcmc["summary"]["q975"]))
+inla_summary = vcat(select(fit.summary_fixed, :name, :mean, :sd, "0.025quant" => :lower, "0.975quant" => :upper),
+                    select(sd_summary(fit), :name, :mean, :sd, :lower, :upper),
+                    select(filter(:name => startswith("Rho"), fit.summary_hyperpar), :name, :mean, :sd,
+                           "0.025quant" => :lower, "0.975quant" => :upper))
+comparison = innerjoin(inla_summary, mcmc_summary; on = :name, renamecols = " INLA" => " MCMC", order = :right)
+mapcols(x -> eltype(x) <: Real ? round.(x; digits = 3) : x, comparison)
+```
+
+The fixed effects agree: INLA's posterior means are within 0.04
+posterior standard deviations of MCMC's, though its standard deviations
+are 3 to 7% smaller. So do most of the hyperparameters (@fig-mcmc), with
+two exceptions. MCMC puts much more weight on small values of the
+standard deviation of the males' effects in the third experiment
+(`SD for m3`), with a 2.5% quantile of 0.418 against INLA's 0.684, and
+gives the correlation of the males' effects (`Rho1:2 for m12`) a longer
+lower tail, with a 2.5% quantile of -0.069 against INLA's 0.158.
+
+```{julia}
+#| label: fig-mcmc
+#| fig-cap: "Posterior densities of the standard deviations and correlations of the random effects, from INLA (solid) and MCMC (dashed)."
+function inla_density(fit, name)
+    if startswith(name, "Rho")
+        x = range(-0.999, 0.999; length = 300)
+        return x, pdf.(Ref(fit.marginals_hyperpar[name]), x)
+    end
+    x = range(0.01, 3; length = 300)
+    internal = fit.internal_marginals_hyperpar[replace(name, "SD" => "Log precision")]
+    return x, pdf.(Ref(internal), -2 .* log.(x)) .* 2 ./ x
+end
+hyper_names = mcmc_summary.name[6:end]
+panels = map(enumerate(hyper_names)) do (k, name)
+    x, y = inla_density(fit, name)
+    p = plot(x, y; color = :black, label = k == 1 ? "INLA" : "", title = name, titlefontsize = 8,
+             ylabel = k in (1, 5) ? "posterior density" : "")
+    d = mcmc["density"][name]
+    plot!(p, Float64.(d["x"]), Float64.(d["y"]); color = :black, linestyle = :dash, label = k == 1 ? "MCMC" : "")
+end
+plot(panels...; layout = (2, 4), size = (800, 440), legendfontsize = 7)
+```
+
+With six binary outcomes per animal and experiment, the data say
+little about each animal's effect, and the Laplace approximation behind
+INLA's posterior of the hyperparameters is at its weakest. The
+conclusions about the populations, from the fixed effects, are the
+same.
+
+## Comparison with R-INLA
+
+The [R vignette](R/16_crossed_effects.qmd) fits the model with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here it is also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_compat = inla(formula, salamander; family = Binomial(), lincombs = crosses, numerics = INLACompat())
+comparison_table(fit, fit_compat, "salamander")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit. The
+official build differs from the forked one by at most 2e-6 posterior
+standard deviations, through a fix that the R vignette's section
+"Official and forked R-INLA" names. The default numerics differ from
+R-INLA by less than 0.03 posterior standard deviations. Their log
+marginal likelihood is 5.9 above R-INLA's, as R-INLA's estimate
+includes an offset that depends on its integration design, here a
+central composite design in eight dimensions (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the salamander matings, written by the R vignette from R's glmm
+   package, and drew their crossed design.
+2. Fitted a binary model with crossed random effects of the females and
+   the males: correlated effects (`IID2D`) for the animals of the first
+   two experiments and independent ones (`IID`) for the third, with the
+   Wishart and gamma priors of Fong, Rue and Wakefield.
+3. Summarised the fixed effects as odds ratios and, through linear
+   combinations, as mating probabilities, and the random effects by
+   their standard deviations and correlations.
+4. Compared the fit with MCMC: the fixed effects agree, and one standard
+   deviation and one correlation do not.
+5. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
