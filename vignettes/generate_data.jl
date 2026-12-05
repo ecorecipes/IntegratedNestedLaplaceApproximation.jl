@@ -5,7 +5,7 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial
+using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist
 using CSV, DataFrames, Random
 
 function out(df, dir, file)
@@ -147,6 +147,24 @@ const generators = Dict{String, Function}(
         end
         out(DataFrame(time = times, y = round.(5 .+ u .+ 0.3 .* randn(rng, length(times)); digits = 4),
                       x = round.(u; digits = 4)), "31_dynamic_linear_models", "irregular.csv")
+    end,
+    # Returns from a stochastic volatility model with the design of Ravishanker,
+    # Raman and Soyer (2022, sec. 10.2): log variance h an AR(1) with mean -2,
+    # coefficient 0.9 and innovation variance 0.25, started from its
+    # stationary distribution; the returns exp(h/2) times standard normal
+    # errors or Student-t errors with 5 degrees of freedom scaled to variance 1.
+    "34_stochastic_volatility" => function ()
+        rng = Xoshiro(20261209)
+        n, ϕ, μ, σ² = 1000, 0.9, -2.0, 0.25
+        h = zeros(n)
+        h[1] = μ + sqrt(σ² / (1 - ϕ^2)) * randn(rng)
+        for t in 2:n
+            h[t] = μ + ϕ * (h[t - 1] - μ) + sqrt(σ²) * randn(rng)
+        end
+        normal = exp.(h ./ 2) .* randn(rng, n)
+        student = exp.(h ./ 2) .* sqrt(3 / 5) .* rand(rng, TDist(5), n)
+        out(DataFrame(t = 1:n, h = round.(h; digits = 6), normal = round.(normal; digits = 6),
+                      student = round.(student; digits = 6)), "34_stochastic_volatility", "simulated.csv")
     end,
 )
 
