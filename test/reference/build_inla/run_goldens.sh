@@ -5,9 +5,11 @@
 ##   test/reference/build_inla/run_goldens.sh <binary> <outdir> [script ...]
 ##
 ## <binary> is INLA_REFERENCE_BINARY: official, rmathjl, fixes or the path of an
-## inla.run. Scripts are named without directory or .R; by default every
-## script except golden_io.R. Each script's log is <outdir>/logs/<script>.log,
-## and <outdir>/status.txt gets "<script> <exit status> <seconds>".
+## inla.run; with fixes, INLA_FIXES_CALL can name another build of the fixes
+## (its inla.run), run with their R package. Scripts are named without
+## directory or .R; by default every script except golden_io.R. Each script's
+## log is <outdir>/logs/<script>.log, and <outdir>/status.txt gets
+## "<script> <exit status> <seconds>".
 ##
 ## Environment: INLA_REFERENCE_SETUP [$INLA_REFERENCE_DIR/setup.R], PARALLEL [2]
 ## (scripts run at once). R's temporary files (R-INLA's model directories)

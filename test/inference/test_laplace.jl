@@ -63,9 +63,10 @@ end
 # cmin = -Inf the intercept's precision is too. The Newton steps then floor
 # the curvature at zero and are halved until they go uphill (where the
 # likelihood is convex, the floored step overshoots far), and the
-# approximation is taken at the mode with the curvature. R-INLA's program aborts there instead (its
-# tabulation asserts a non-negative first diagonal element), and so does
-# INLACompat.
+# approximation is taken at the mode with the curvature. R-INLA's program
+# aborts there; R-INLA with the fixes bounds the curvature so too
+# (fix/125-unbounded-curvature-newton-abort), which INLACompat follows (bit for
+# bit: test_control_inla.jl).
 @testset "Newton reaches the mode of a Student-t regression with cmin = -Inf" begin
     rng = Xoshiro(12)
     n = 30
@@ -80,8 +81,22 @@ end
     floored = laplace(model, θ; cmin = 0)
     @test r.mode ≈ floored.mode rtol = 1e-5                   # the same mode, ...
     @test r.log_posterior - floored.log_posterior > 1e-3      # ... one observation's curvature negative there
-    @test_throws IntegratedNestedLaplaceApproximation.NegativePrecisionAbort laplace(model, θ; numerics = INLACompat(),
-                                                                                      cmin = -Inf)
+    rc = laplace(model, θ; numerics = INLACompat(), cmin = -Inf)
+    @test rc.mode ≈ r.mode rtol = 1e-4
+    @test rc.log_posterior ≈ r.log_posterior rtol = 1e-6
+end
+
+# R-INLA's program warns at each θ where it keeps a damped approximation
+# (fix/125-unbounded-curvature-newton-abort); a fit, and one inside it, says so
+# once, and a Laplace approximation outside a fit each time.
+@testset "The damped approximation's warning, once per fit" begin
+    INLA = IntegratedNestedLaplaceApproximation
+    warnings(f) = count(l -> l.level == Base.CoreLogging.Warn, first(Test.collect_test_logs(f)))
+    twice() = (INLA.warn_damped_newton([1.0]); INLA.warn_damped_newton([2.0]))
+    @test warnings(() -> INLA.with_fit_numerics(twice, ExactNumerics())) == 1
+    @test warnings(() -> INLA.with_fit_numerics(() -> (INLA.with_fit_numerics(twice, ExactNumerics()); twice()),
+                                                ExactNumerics())) == 1
+    @test warnings(twice) == 2
 end
 
 @testset "INLACompat evaluates as R-INLA's build does" begin

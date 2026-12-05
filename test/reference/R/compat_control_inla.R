@@ -34,10 +34,16 @@
 ## compat_control_inla_cmin_default with R-INLA's default cmin = -Inf, which
 ## the official macOS build reads as cmin = Inf. That golden is, on purpose,
 ## the official program's (test/rinla_bugs.jl): R-INLA with the fixes reads
-## cmin = -Inf as no bound, as R-INLA on Linux does (fix/054-cmin-inf-platform-dependent), and its
-## Newton iterations then fail on this model. So with the official program
-## (INLA_REFERENCE_BINARY=official) the script writes that golden only, and
-## with another every golden but that one.
+## cmin = -Inf as no bound, as R-INLA on Linux does (fix/054-cmin-inf-platform-dependent),
+## and where the precision of a Newton step is then not positive definite, it
+## takes that step with the curvature bounded at 0, halved until it goes
+## uphill (fix/125-unbounded-curvature-newton-abort; the official program
+## aborts there): compat_control_inla_cmin_nobound is that fit, and
+## compat_control_inla_cmin_nobound_lm that of a Student-t regression whose
+## first Newton step bounds it. So with the
+## official program (INLA_REFERENCE_BINARY=official) the script writes
+## compat_control_inla_cmin_default only, and with another every golden but
+## that one.
 ## compat_control_inla_nostupid fits compat_group_rw2diid's model and data,
 ## whose Hessian keeps moving the mode in R-INLA's stupid search, without it
 ## (stupid.search = FALSE).
@@ -123,12 +129,18 @@ write_case("compat_control_inla_cmin_inf", inputs = list(data = as.list(st), con
 ## isinf(cmin) == 1, which Apple's isinf() also gives for -Inf, so that the
 ## official macOS build expands at -Inf as at Inf (its Linux build, and R-INLA
 ## with the fixes, as at a finite cmin).
+r <- golden_inla(y ~ 1 + x + f(t, model = "rw1"), family = "t", data = st, control.compute = criteria,
+                 control.inla = list(cmin = -Inf))
 if (official) {
-    r <- golden_inla(y ~ 1 + x + f(t, model = "rw1"), family = "t", data = st, control.compute = criteria,
-                     control.inla = list(cmin = -Inf))
     write_case("compat_control_inla_cmin_default",
                inputs = list(data = as.list(st), control_inla = list(cmin = -Inf)), output = compat_extract(r),
                description = "control.inla: R-INLA's default cmin = -Inf (its macOS build), Student-t with outliers, rw1")
+} else {
+    write_case("compat_control_inla_cmin_nobound",
+               inputs = list(data = as.list(st), control_inla = list(cmin = -Inf)), output = compat_extract(r),
+               description = paste("control.inla: R-INLA's default cmin = -Inf with the fixes (no bound, and the curvature",
+                                   "bounded at 0 on the Newton steps whose precision is not positive definite),",
+                                   "Student-t with outliers, rw1"))
 }
 
 ## stupid.search = FALSE: the Hessian's stencil is taken once, and the mode
@@ -150,3 +162,21 @@ fit("diagonal", list(diagonal = 0.5), "control.inla: diagonal = 0.5 on the laten
 fit("diagonal_vb", list(diagonal = 0.25, control.vb = list(strategy = "variance")),
     "control.inla: diagonal = 0.25 with control.vb's variance strategy")
 fit("parallel", list(parallel.linesearch = TRUE), "control.inla: the parallel line search (bfgs4)")
+
+## A Student-t regression with R-INLA's default cmin = -Inf, at R-INLA's initial
+## values far from its data (residuals of about 25): most curvatures are
+## negative there, the precision of the first Newton step is not positive
+## definite, and R-INLA with the fixes bounds its curvature at 0 and halves the
+## step 11 times (fix/125-unbounded-curvature-newton-abort; the official
+## program aborts). Last, as set.seed() restarts R's random numbers.
+if (!official) {
+    set.seed(12)
+    n <- 30
+    tr <- data.frame(x = round(rnorm(n), 4))
+    tr$y <- round(25 + 8 * tr$x + 3 * rt(n, df = 4), 4)
+    r <- golden_inla(y ~ 1 + x, family = "t", data = tr, control.compute = criteria, control.inla = list(cmin = -Inf))
+    write_case("compat_control_inla_cmin_nobound_lm",
+               inputs = list(data = as.list(tr), control_inla = list(cmin = -Inf)), output = compat_extract(r),
+               description = paste("control.inla: R-INLA's default cmin = -Inf with the fixes, a Student-t regression",
+                                   "whose first Newton step bounds the curvature at 0"))
+}

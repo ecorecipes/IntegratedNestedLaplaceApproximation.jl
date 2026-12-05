@@ -53,11 +53,11 @@ Pages = ["frontend/inla_cpo.jl", "frontend/control_update.jl", "frontend/inla_cu
 
 ## Joint models of longitudinal and time-to-event data
 
-INLAjoint's joint models (see [Joint models](@ref)).
+INLAjoint's joint models and their predictions (see [Joint models](@ref)).
 
 ```@autodocs
 Modules = [IntegratedNestedLaplaceApproximation]
-Pages = ["frontend/joint_models.jl"]
+Pages = ["frontend/joint_models.jl", "frontend/joint_predict.jl"]
 ```
 
 ## Result helpers
