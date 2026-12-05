@@ -111,6 +111,23 @@ const generators = Dict{String, Function}(
         out(DataFrame(outcome = outcome, sx = sx, sy = sy, value = round.(value; digits = 4), z1 = round.(z1; digits = 4),
                       z2 = round.(z2; digits = 4), z3 = round.(z3; digits = 4)), "50_coregionalisation", "coregional.csv")
     end,
+    # Compositions of three parts from the logistic-normal distribution with
+    # Dirichlet covariance, after Martinez-Minaya's R-INLA vignette: for 1000
+    # units with x uniform on [-0.5, 0.5], the additive log-ratios
+    # log(y1/y3) and log(y2/y3) are normal with means -1 + 3x and -1 + 5x,
+    # variances 0.5 + 0.1 and 0.4 + 0.1 and covariance 0.1. The parts are
+    # recorded to six decimals.
+    "51_compositional" => function ()
+        rng = Xoshiro(20261204)
+        n = 1000
+        x = round.(rand(rng, n) .- 0.5; digits = 4)
+        L = cholesky([0.6 0.1; 0.1 0.5]).L
+        alr = reduce(vcat, [([-1 + 3xi, -1 + 5xi] .+ L * randn(rng, 2))' for xi in x])
+        parts = [exp.(alr) ones(n)]
+        parts ./= sum(parts; dims = 2)
+        out(DataFrame(x = x, y1 = round.(parts[:, 1]; digits = 6), y2 = round.(parts[:, 2]; digits = 6),
+                      y3 = round.(parts[:, 3]; digits = 6)), "51_compositional", "compositions.csv")
+    end,
     # Two simulated series for dynamic regression. An AR(1) process with two
     # covariates in its state equation, as R-INLA's ar1c defines it, observed
     # with noise, after Ravishanker, Raman and Soyer (2022, section 5.4):
