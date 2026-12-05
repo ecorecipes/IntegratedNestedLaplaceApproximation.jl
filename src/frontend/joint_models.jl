@@ -118,7 +118,8 @@ linear predictor at those times enters through Gaussian pseudo-observations
 of a fixed large precision (`exp(12)`) and an [`IID`](@ref) of fixed small
 precision (`exp(-6)`), whose [`Copy`](@ref) the hazard takes with a free
 scale, as INLAjoint does. Covariates other than time are taken from the
-event's data, and functions of time are differentiated exactly (by
+event's data, or else from the marker's data, where they must be constant
+within each subject; functions of time are differentiated exactly (by
 ForwardDiff; INLAjoint differentiates them numerically).
 
 `frailty_association = true` shares the frailty `(1 | group)` of the first
@@ -775,6 +776,9 @@ function shared_table(part::MarkerPart, event::EventPart, rows, time::Symbol, mi
                                         "association needs its value at any time"))
                 values[si] = x
             end
+            all(si -> haskey(values, si), s) ||
+                throw(ArgumentError("`$v` is not in the event's data, and some subjects of event $(event.m) have no " *
+                                    "measurements of marker $(part.k) to take it from"))
             push!(columns, v => [values[si] for si in s])
         end
     end

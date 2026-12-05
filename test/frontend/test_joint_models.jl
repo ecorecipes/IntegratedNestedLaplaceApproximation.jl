@@ -126,6 +126,13 @@ end
     @test_throws ArgumentError JointModel(Longitudinal(@formula(y ~ time + x + (1 | id)), L),
                                           TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time,
                                           association = :CV, intervals = 2)
+    # Nor has a covariate of the marker, constant within subjects, for a
+    # subject without measurements, if the event's data lacks it.
+    S3 = DataFrame(id = [1, 2, 3], event = [SurvivalTime(2.0, 1), SurvivalTime(3.0, 0), SurvivalTime(1.0, 1)])
+    L3 = DataFrame(id = [1, 1, 2], time = [0.0, 1, 0], y = [1.0, 2, 3], z = [0.1, 0.1, 0.3])
+    @test_throws ArgumentError JointModel(Longitudinal(@formula(y ~ time + z + (1 | id)), L3),
+                                          TimeToEvent(@formula(event ~ 1), S3); id = :id, time = :time,
+                                          association = :CV, intervals = 2)
     m = JointModel(long, TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time, association = :CV, intervals = 2)
     @test size(m.association) == (1, 1) && m.cutpoints == [[0.0, 1.5, 3.0]]
     @test [t.name for t in m.random] == ["baseline1.hazard", "IDIntercept_L1", "uv1", "CV_L1_S1"]

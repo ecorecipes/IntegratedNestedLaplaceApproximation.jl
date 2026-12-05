@@ -166,9 +166,9 @@ Under [`ExactNumerics`](@ref), the default, the fits agree with R-INLA's
 within a fraction of the posterior sds: the fixed effects within 0.12 sd,
 the hyperparameters (on their internal scale) and the terms within 0.23 sd,
 but where a baseline's precision is flat (up to 0.86 sd for the precisions,
-0.6 sd for a baseline). The marginals of the copies' nodes are not
-compared: coupled with precision 10⁸, R-INLA tabulates some of them with sd
-0.
+0.6 sd for a baseline). These comparisons, and those of the tests without
+the companion, leave out the marginals of the copies' nodes: coupled with
+precision 10⁸, R-INLA tabulates some of them with sd 0.
 
 Where the package differs from INLAjoint:
 
@@ -176,9 +176,15 @@ Where the package differs from INLAjoint:
   current slope, where INLAjoint differentiates them numerically;
 * the covariates of the shared linear predictor, other than time, come from
   the event's data, or from the marker's data if they are constant within
-  each subject (INLAjoint takes the event's data, and other values where a
-  covariate is missing there); a covariate that varies within a subject
-  and is not in the event's data is an error;
+  each subject; a covariate that varies within a subject and is not in the
+  event's data is an error. INLAjoint may take a covariate from the
+  marker's data (each subject's last value) even when the event's data has
+  it, so the two data sets should agree on such covariates;
+* INLAjoint gives a covariate of the shared linear predictor the values of
+  a column of its Cox expansion when the covariate's name is part of that
+  column's name (`x`, `z` or `t`, for example: `x` takes the expansion's
+  event indicators, `z` and `t` the intervals' starts); the builder takes
+  the covariate's own values;
 * each data set is sorted by id and the subjects are numbered in the order
   of their sorted ids; INLAjoint renumbers unsorted data otherwise;
 * the intercepts take the intercept's prior of `priors.fixed`.
