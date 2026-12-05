@@ -129,9 +129,19 @@ with_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(f, numerics, 
 # A fit's computations (refused at once without the companion) and a part of
 # one, with BLAS on one thread. The functions are type parameters so that
 # these wrappers, which only pass them on, are specialised on them and a fit
-# is inferred once, as a whole.
-with_fit_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, true)
+# is inferred once, as a whole. A fit also scopes FIT_DAMPED_WARNED (an
+# enclosing fit's, if any).
+function with_fit_numerics(f::F, numerics::Numerics) where {F}
+    fit() = numerics_scope(() -> with_serial_blas(f), numerics, true)
+    FIT_DAMPED_WARNED[] === nothing || return fit()
+    return Base.ScopedValues.with(fit, FIT_DAMPED_WARNED => Threads.Atomic{Bool}(false))
+end
 with_serial_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, false)
+
+# Whether the fit in progress (`with_fit_numerics`) has said that the Newton
+# iterations at one of its θ converged only for a damped precision
+# (`warn_damped_newton`), which it says once; `nothing` outside a fit.
+const FIT_DAMPED_WARNED = Base.ScopedValues.ScopedValue{Union{Nothing, Threads.Atomic{Bool}}}(nothing)
 
 function numerics_scope(f::F, numerics::Numerics, fit::Bool) where {F}
     outer = HOOK_SCOPE[]

@@ -106,7 +106,7 @@ instead, a bug (fix/119-expert-diagonal-dropped) that R-INLA with the fixes and 
 not have. Where a `λ` above `10⁻⁶` is kept, [`INLACompat`](@ref) continues
 from its mode without the damping, with the same step factor and
 iterations, and keeps the damped approximation only where that fails too,
-with a warning, as R-INLA with the fixes does
+with a warning (once per fit), as R-INLA with the fixes does
 (fix/125-unbounded-curvature-newton-abort; R-INLA returned the damped
 approximation).
 
@@ -170,8 +170,18 @@ end
 function undamped_mode(setting, damped, step_factor, max_iterations)
     result, _ = newton_mode(setting, damped.mode, step_factor, max_iterations, nothing)
     result === nothing || return result
-    @warn "The Newton iterations at θ = $(setting.θ) converged only for a damped precision (as in R-INLA)"
+    warn_damped_newton(setting.θ)
     return damped
+end
+
+# R-INLA's program warns at each θ where it keeps a damped approximation; a fit
+# says so once (FIT_DAMPED_WARNED), a Laplace approximation outside a fit each time.
+function warn_damped_newton(θ)
+    warned = FIT_DAMPED_WARNED[]
+    warned === nothing || !Threads.atomic_xchg!(warned, true) || return nothing
+    @warn "The Newton iterations at θ = $θ converged only for a damped precision, whose approximation is kept, as " *
+          "R-INLA does (said once per fit)"
+    return nothing
 end
 
 # The diagonal of the trust region (which replaces control.inla's diagonal d)

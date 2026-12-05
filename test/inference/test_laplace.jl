@@ -86,6 +86,19 @@ end
     @test rc.log_posterior ≈ r.log_posterior rtol = 1e-6
 end
 
+# R-INLA's program warns at each θ where it keeps a damped approximation
+# (fix/125-unbounded-curvature-newton-abort); a fit, and one inside it, says so
+# once, and a Laplace approximation outside a fit each time.
+@testset "The damped approximation's warning, once per fit" begin
+    INLA = IntegratedNestedLaplaceApproximation
+    warnings(f) = count(l -> l.level == Base.CoreLogging.Warn, first(Test.collect_test_logs(f)))
+    twice() = (INLA.warn_damped_newton([1.0]); INLA.warn_damped_newton([2.0]))
+    @test warnings(() -> INLA.with_fit_numerics(twice, ExactNumerics())) == 1
+    @test warnings(() -> INLA.with_fit_numerics(() -> (INLA.with_fit_numerics(twice, ExactNumerics()); twice()),
+                                                ExactNumerics())) == 1
+    @test warnings(twice) == 2
+end
+
 @testset "INLACompat evaluates as R-INLA's build does" begin
     INLA = IntegratedNestedLaplaceApproximation
     # libamath's exp, log and expm1 (Arm Optimized Routines), with which
