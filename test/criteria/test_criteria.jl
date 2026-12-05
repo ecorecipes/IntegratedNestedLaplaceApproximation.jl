@@ -243,6 +243,11 @@ end
     # Poisson zero: the ridge stops the climb towards η = -∞ at e^η ≈ 7e-4.
     sat = saturated_loglik(term(Likelihood(Poisson), 0.0), INLACompat())
     @test -8e-4 < sat < -6e-4
+    # Log-logistic event (variant 1): R-INLA's search jumps across the linear
+    # tail to where the rate overflows; the maximum log(α/4y) is still found.
+    α, y = 2.0, 1.0e-3
+    t = term(Likelihood(LogLogistic; survival = true, variant = 1), SurvivalTime(y, 1); θ = [log(α)])
+    @test saturated_loglik(t, ExactNumerics()) ≈ log(α / 4y)
     # A unimodal log density loses nothing (R-INLA's off-by-one restores the last point).
     z = collect(-3.0:0.5:3.0)
     x, l = trim_leave_one_out(z, -0.5 .* z .^ 2)

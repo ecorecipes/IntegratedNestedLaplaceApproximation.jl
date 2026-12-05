@@ -11,7 +11,7 @@ end
 builtin_family(::Type{Exponential}; survival::Bool = false, kwargs...) = (ExponentialFamily(survival), kwargs)
 family_name(f::ExponentialFamily) = f.survival ? "exponentialsurv" : "exponential"
 default_link(::ExponentialFamily) = LogLink()
-distribution(::ExponentialFamily, μ, θ, aux) = Exponential(inv(μ))
+distribution(::ExponentialFamily, μ, θ, aux) = Exponential(inv(μ); check_args = false)
 cure_defaults(::ExponentialFamily) = ("Exp-Cure", -4.0, -1.0)
 
 has_family_derivatives(::ExponentialFamily, ::LogLink) = true
@@ -61,7 +61,7 @@ check_link(f::WeibullFamily, link::Link) = link isa QuantileLink ? nothing : def
 
 function distribution(f::WeibullFamily, λ, θ, aux)
     α = θ.alpha
-    return Weibull(α, f.variant == 0 ? λ^(-1 / α) : inv(λ))
+    return Weibull(α, f.variant == 0 ? λ^(-1 / α) : inv(λ); check_args = false)
 end
 
 has_family_derivatives(::WeibullFamily, ::LogLink) = true
@@ -151,8 +151,8 @@ cure_defaults(f::LogLogisticFamily) = (f.quantile === nothing ? "logLogistic-Cur
 function distribution(f::LogLogisticFamily, λ, θ, aux)
     α = θ.alpha
     q = f.quantile
-    q === nothing || return LogLogistic(λ * (1 / q - 1)^(1 / α), α)
-    return LogLogistic(f.variant == 0 ? λ^(1 / α) : inv(λ), α)
+    q === nothing || return LogLogistic(λ * (1 / q - 1)^(1 / α), α; check_args = false)
+    return LogLogistic(f.variant == 0 ? λ^(1 / α) : inv(λ), α; check_args = false)
 end
 
 """
