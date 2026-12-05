@@ -641,6 +641,12 @@ in `test/golden.jl`, `FAMILY_STANDALONE_FLAT` in
   the posterior's mode lies, so that where the optimisers stop depends on
   their last bits.
 
+The same can happen outside the suite. An AR(1) effect with a covariate,
+fitted through a stack, has a second mode of `log π̃` where the AR effect is
+switched off: its precision is near its prior's mean, 2×10⁴, and `log π̃` is
+3.96 higher than at the mode that R-INLA's iteration reaches (precision 2.7).
+Without the companion, the package's optimiser reached the higher mode.
+
 R-INLA's numerical interpolators of the hyperparameters' marginals
 (`control_inla`'s `ccdintegrate`, `nearest`, `linear`, `quadratic` and
 `weighted.distance`) integrate with the package's cubature there: the
