@@ -379,13 +379,18 @@ end
     # R-INLA's inla program crashes for fewer than 10), fgn (5 nodes per
     # time) and fgn2 (4). Under ExactNumerics the fit is that of R-INLA's
     # formula with the same model and intercept prior, which has no stack.
-    @testset "$name" for (name, model, input, family) in
-            (("bru_bym", BYM(W), :area, Poisson()),
-             ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))), :idx, Poisson()),
-             ("bru_fgn", FGN(), :t, Normal()), ("bru_fgn2", FGN2(), :t, Normal()))
+    # Without the companion, fgn's two smallest eigenvalues of the Hessian at
+    # θ̂ are within 8%: where another platform's optimiser stops 0.02 away
+    # (x86-64 with AVX-512), their eigenvectors turn by 30°, and with them the
+    # skewness of the observations' precision, whose 0.975 quantile moves
+    # 0.62 posterior sds (test/reference/README.md, "Platforms").
+    @testset "$name" for (name, model, input, family, sd) in
+            (("bru_bym", BYM(W), :area, Poisson(), 0.5),
+             ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))), :idx, Poisson(), 0.5),
+             ("bru_fgn", FGN(), :t, Normal(), REFERENCE_PLATFORM ? 0.5 : 1.0), ("bru_fgn2", FGN2(), :t, Normal(), 0.5))
         g, fit = hidden_fit(name, model, input; family = family)
         @test fit.iterations.model.mappers[2] isa HiddenNodesMapper
-        @test isempty(bru_mismatches(fit, g.output; correction = compat_correction(fit), tol = bru_tol(0.5, 0.1)))
+        @test isempty(bru_mismatches(fit, g.output; correction = compat_correction(fit), tol = bru_tol(sd, 0.1)))
         _, exact = hidden_fit(name, model, input; family = family, numerics = ExactNumerics())
         @test exact.summary_random["field"] == hidden_formula_fit(g, model, input, family).summary_random["field"]
     end
