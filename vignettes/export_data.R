@@ -65,6 +65,36 @@ nc_sids <- function() {
     sids
 }
 
+## The Metro Interstate Traffic Volume data (Hogue 2019; UCI, CC BY 4.0):
+## hourly westbound traffic on I-94 between Minneapolis and St Paul, with the
+## weather and holidays. Ninety days of hours from 3 October 2012, one row per
+## hour: the first record of an hour that has several (one per weather
+## condition), and the hours without a record kept, with no volume and the
+## weather of the last hour recorded. The volume is in thousands of vehicles,
+## the temperature in degrees Celsius, and a holiday covers its whole day.
+metro_traffic <- function(dir) {
+    zip <- file.path(dir, "metro_traffic.zip")
+    download.file("https://archive.ics.uci.edu/static/public/492/metro+interstate+traffic+volume.zip", zip,
+                  mode = "wb", quiet = TRUE)
+    con <- unz(zip, "Metro_Interstate_Traffic_Volume.csv.gz", "rb")
+    raw <- readBin(con, "raw", 1e7)
+    close(con)
+    unlink(zip)
+    d <- read.csv(text = rawToChar(memDecompress(raw, "gzip")), stringsAsFactors = FALSE)
+    d$time <- as.POSIXct(d$date_time, format = "%Y-%m-%d %H:%M:%S", tz = "UTC")
+    d <- d[!duplicated(d$time), ]
+    hours <- seq(as.POSIXct("2012-10-03", tz = "UTC"), by = "hour", length.out = 90 * 24)
+    rows <- match(hours, d$time)
+    recorded <- !is.na(rows)
+    last <- rows[cummax(seq_along(hours) * recorded)]
+    holidays <- format(d$time[d$holiday != "None"], "%Y-%m-%d")
+    data.frame(time = seq_along(hours), date = format(hours, "%Y-%m-%d"), hour = as.integer(format(hours, "%H")),
+               weekday = as.integer(format(hours, "%u")),
+               holiday = as.integer(format(hours, "%Y-%m-%d") %in% holidays),
+               temp = round(d$temp[last] - 273.15, 2), clouds = d$clouds_all[last], weather = d$weather_main[last],
+               volume = ifelse(recorded, d$traffic_volume[rows] / 1000, NA))
+}
+
 exports <- list(
     "01_inla_basics" = function() {
         data(Surg, package = "INLA")
@@ -177,6 +207,9 @@ exports <- list(
         data(Tokyo, Drivers, package = "INLA")
         out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
         out(Drivers, "30_seasonal_time_series", "drivers.csv")
+    },
+    "32_dynamic_regression" = function() {
+        out(metro_traffic("32_dynamic_regression"), "32_dynamic_regression", "traffic.csv")
     },
     "44_disease_mapping" = function() {
         data(Germany, package = "INLA")

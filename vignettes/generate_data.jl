@@ -86,6 +86,33 @@ const generators = Dict{String, Function}(
         out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
                       choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
     end,
+    # Two simulated series for dynamic regression. An AR(1) process with two
+    # covariates in its state equation, as R-INLA's ar1c defines it, observed
+    # with noise, after Ravishanker, Raman and Soyer (2022, section 5.4):
+    # x_t = 0.6 x_{t-1} + 2 z_{t-1,1} - 0.75 z_{t-1,2} + w_t, w_t of variance
+    # 0.1, y_t = x_t + v_t, v_t of variance 0.5, for 500 times after a burn-in
+    # of 100, the covariates standard normal. And a regression whose
+    # coefficient follows a random walk: y_t = 1 + beta_t x_t + e_t, beta_1 =
+    # 1, steps of sd 0.05, e_t of sd 0.3, for 200 times, x standard normal.
+    "32_dynamic_regression" => function ()
+        rng = Xoshiro(20261204)
+        n, burn = 500, 100
+        z = round.(randn(rng, n + burn, 2); digits = 4)
+        x = zeros(n + burn)
+        for t in 2:(n + burn)
+            x[t] = 0.6 * x[t - 1] + 2 * z[t - 1, 1] - 0.75 * z[t - 1, 2] + sqrt(0.1) * randn(rng)
+        end
+        y = x .+ sqrt(0.5) .* randn(rng, n + burn)
+        keep = (burn + 1):(n + burn)
+        out(DataFrame(t = 1:n, y = round.(y[keep]; digits = 4), z1 = z[keep, 1], z2 = z[keep, 2]),
+            "32_dynamic_regression", "ar1c.csv")
+        m = 200
+        xs = round.(randn(rng, m); digits = 3)
+        beta = 1 .+ [0.0; cumsum(0.05 .* randn(rng, m - 1))]
+        ys = 1 .+ beta .* xs .+ 0.3 .* randn(rng, m)
+        out(DataFrame(t = 1:m, x = xs, y = round.(ys; digits = 4), beta = round.(beta; digits = 4)),
+            "32_dynamic_regression", "dynamic.csv")
+    end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
     # or 1, from a beta distribution with logit mean -0.5 + 2.5z and precision
