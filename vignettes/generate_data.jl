@@ -140,6 +140,36 @@ const generators = Dict{String, Function}(
         out(DataFrame(id = 1:n, trt = trt, time1 = time1, ill = ill, dead1 = Int.(t13 .== time1 .< 4),
                       time2 = time2, dead2 = dead2), dir, "illness_death.csv")
     end,
+    # A marker and an event linked by the marker's current value, after the
+    # simulations of Rustand, van Niekerk, Krainski and Rue (2026, sec. 4.3):
+    # 300 subjects, half of them treated, measured yearly from 0 to 5 years;
+    # the marker's linear predictor 1 + b0 + (0.5 + b1) t - 0.5 trt t, with
+    # random intercepts and slopes of sds 1 and 0.7 and correlation 0.6, and
+    # Gaussian errors of sd 0.5; the hazard 0.05 exp(0.5 eta(t)) of the
+    # current value eta(t), the event times found by inverting the cumulative
+    # hazard on a grid of step 0.001, censored at 5 years; the measurements at
+    # or after the event dropped.
+    "43_joint_models" => function ()
+        rng = Xoshiro(20261243)
+        n, times = 300, 0:5
+        trt = shuffle(rng, [ones(Int, n ÷ 2); zeros(Int, n - n ÷ 2)])
+        b = randn(rng, n, 2) * cholesky(Symmetric([1 0.42; 0.42 0.49])).U
+        η(i, t) = 1 + b[i, 1] + (0.5 + b[i, 2]) * t - 0.5 * trt[i] * t
+        grid = 0:0.001:5
+        event_time = map(1:n) do i
+            H = cumsum(0.05 .* exp.(0.5 .* η.(i, grid))) .* 0.001
+            k = findfirst(>=(randexp(rng)), H)
+            k === nothing ? Inf : grid[k]
+        end
+        surv = DataFrame(id = 1:n, time = round.(min.(event_time, 5.0); digits = 4), event = Int.(event_time .< 5),
+                         trt = trt)
+        long = DataFrame(id = repeat(1:n; inner = length(times)), time = repeat(float.(collect(times)), n))
+        long.trt = trt[long.id]
+        long.y = round.([η(i, t) for (i, t) in zip(long.id, long.time)] .+ 0.5 .* randn(rng, nrow(long)); digits = 4)
+        long = long[long.time .< surv.time[long.id], :]
+        out(long, "43_joint_models", "long.csv")
+        out(surv, "43_joint_models", "surv.csv")
+    end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
     # observed with noise of sd 0.2.
