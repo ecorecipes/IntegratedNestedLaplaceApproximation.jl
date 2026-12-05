@@ -186,9 +186,10 @@ The log-normal distribution of `log y ~ N(μ, 1/τ)` as R-INLA evaluates it
 (`loglikelihood_lognormal`, inla-likelihood.c), used under
 [`INLACompat`](@ref): the log density `-½ log 2π + ½(log τ - τ(μ - log y)²) - log y`
 with `log τ = θ + log(scale)` and `τ = exp(θ) scale` as R-INLA forms them,
-libamath's `log` and its fused products, and, for censored and truncated
-observations (`lognormalsurv`) and PIT values, its approximation of Φ,
-`inla_cdf_normal_fast((log y - μ)√τ)` ([`inla_cdf_normal_fast`](@ref)).
+libamath's `log` and its fused products; for PIT values its approximation
+of Φ, `inla_cdf_normal_fast((log y - μ)√τ)` ([`inla_cdf_normal_fast`](@ref)),
+and for censored and truncated observations (`lognormalsurv`) Rmath's
+`log(1 - Φ)`, as R-INLA's fork computes them ([`compat_logccdf`](@ref)).
 """
 struct INLALogNormal{T <: Real} <: ContinuousUnivariateDistribution
     μ::T
@@ -206,6 +207,7 @@ function Distributions.logpdf(d::INLALogNormal{Float64}, x::Real)
 end
 Distributions.logpdf(d::INLALogNormal, x::Real) = logpdf(LogNormal(d.μ, inv(sqrt(d.τ))), x)
 Distributions.cdf(d::INLALogNormal, x::Real) = x <= 0 ? zero(d.μ) : inla_cdf_normal_fast((amath_log(x) - d.μ) * sqrt(d.τ))
+compat_logccdf(d::INLALogNormal{Float64}, x::Real) = rmath_pnorm((amath_log(Float64(x)) - d.μ) * sqrt(d.τ); lower = false, log = true)
 Base.minimum(::INLALogNormal) = 0.0
 Base.maximum(::INLALogNormal) = Inf
 Distributions.insupport(::INLALogNormal, x::Real) = x > 0
@@ -225,8 +227,10 @@ the log density `c - φ(log μ + y/μ)` with
 `c = -log Γ(φ) + (φ - 1) log y + φ log φ`, in the rounding of R-INLA's clang
 build (the products fused into the sums), with R-INLA's `log Γ`
 ([`inla_lgamma_fast`](@ref)) and libamath's `log`. Its CDF, which R-INLA
-takes from GSL for censored observations and PIT values, is GSL's
-([`gsl_cdf_gamma_P`](@ref): with INLACompatGPL loaded, else Distributions.jl's).
+takes from GSL for PIT values, is GSL's ([`gsl_cdf_gamma_P`](@ref): with
+INLACompatGPL loaded, else Distributions.jl's), and its log survival function
+for censored and truncated observations Rmath's `pgamma(y, φ, μ/φ, 0, 1)`
+([`rmath_pgamma`](@ref)), as R-INLA's fork computes it ([`compat_logccdf`](@ref)).
 """
 struct INLAGamma{T <: Real} <: ContinuousUnivariateDistribution
     μ::T
@@ -243,6 +247,8 @@ function Distributions.logpdf(d::INLAGamma, y::Real)
 end
 
 Distributions.cdf(d::INLAGamma, y::Real) = gsl_cdf_gamma_P(float(y), d.φ, d.μ / d.φ)
+compat_logccdf(d::INLAGamma{Float64}, y::Real) = rmath_pgamma(Float64(y), d.φ, d.μ / d.φ; lower = false, log = true)
+compat_logccdf(d::INLAGamma, y::Real) = last(log_incomplete_gamma(d.φ, y / (d.μ / d.φ)))
 Base.minimum(::INLAGamma) = 0.0
 Base.maximum(::INLAGamma) = Inf
 Distributions.insupport(::INLAGamma, y::Real) = y > 0
@@ -269,7 +275,9 @@ loglik(ℓ::Likelihood{GammaFamily}, y::Real, η, θ, aux, numerics::INLACompat)
 # R-INLA's mgamma, gammasv and gammajw as it evaluates them, for INLACompat
 # (loglikelihood_mgamma, _gammasv and _gammajw): with its log Γ
 # (inla_lgamma_fast), libamath's log and the fused multiply-adds of its
-# build, and GSL's gamma CDF. mgamma's mode m and shape 1 + δ give
+# build, GSL's gamma CDF, and for the survival versions' censored and
+# truncated observations Rmath's log upper tail (compat_logccdf, as R-INLA's
+# fork computes it). mgamma's mode m and shape 1 + δ give
 # δ log y - log Γ(1 + δ) + (1 + δ) log(δ/m) - yδ/m; gammasv's shape a = φμ and
 # rate φ give a log φ - log Γ(a) + (a - 1) log y - φy, and its CDF the scale
 # 1/φ (R-INLA's φ, a bug fixed in both numerics); gammajw's shape μ gives
@@ -285,6 +293,7 @@ function Distributions.logpdf(d::INLAModeGamma, y::Real)
     return fma(-y, r, fma(d.δ + 1.0, amath_log(r), fma(d.δ, amath_log(y), -inla_lgamma_fast(d.δ + 1.0))))
 end
 Distributions.cdf(d::INLAModeGamma, y::Real) = gsl_cdf_gamma_P(Float64(y), d.δ + 1.0, 1.0 / (d.δ / d.mode))
+compat_logccdf(d::INLAModeGamma, y::Real) = rmath_pgamma(Float64(y), d.δ + 1.0, 1.0 / (d.δ / d.mode); lower = false, log = true)
 
 struct INLARateGamma <: ContinuousUnivariateDistribution
     μ::Float64
@@ -305,6 +314,7 @@ end
 Distributions.logpdf(d::INLAShapeGamma, y::Real) =
     y > 0 ? fma(d.μ - 1.0, amath_log(Float64(y)), -inla_lgamma_fast(d.μ)) - Float64(y) : -Inf
 Distributions.cdf(d::INLAShapeGamma, y::Real) = gsl_cdf_gamma_P(Float64(y), d.μ, 1.0)
+compat_logccdf(d::INLAShapeGamma, y::Real) = rmath_pgamma(Float64(y), d.μ, 1.0; lower = false, log = true)
 
 const INLAOtherGamma = Union{INLAModeGamma, INLARateGamma, INLAShapeGamma}
 Base.minimum(::INLAOtherGamma) = 0.0

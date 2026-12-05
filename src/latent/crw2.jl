@@ -34,6 +34,7 @@ function CRW2(positions::AbstractVector = Float64[]; precision = nothing)
 end
 
 bind_values(m::CRW2, values; numerics = ExactNumerics()) = CRW2(Float64.(values); precision = m.precision)
+bound_locations(m::CRW2) = isempty(m.positions) ? nothing : m.positions
 
 nlatent(m::CRW2) = 2 * length(m.positions)
 hyperparameters(m::CRW2) = [m.precision]

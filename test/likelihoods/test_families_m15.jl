@@ -256,6 +256,12 @@ end
     # Truncation conditions the uncured only, as in R-INLA.
     @test loglik(ℓ, SurvivalTime(1.2, 0; truncation = 0.5, cure = z), 0.3, θ, (;)) ≈
           log(pc + (1 - pc) * ccdf(d, 1.2) / ccdf(d, 0.5))
+    # Where the rate overflows, as the search for the saturated log-likelihood
+    # of DIC can take the predictor (vignette 39's E1684 model), a censored
+    # time's likelihood is the cure probability and an event's is not finite
+    # (the Weibull distribution's argument check threw a DomainError).
+    @test loglik(ℓ, SurvivalTime(1.2, 0; cure = z), 800.0, θ, (;)) ≈ log(pc)
+    @test !isfinite(loglik(ℓ, SurvivalTime(1.2, 1; cure = z), 800.0, θ, (;)))
     @test_throws ArgumentError Likelihood(TDist; survival = true, cure = 1)
     @test_throws DimensionMismatch loglik(ℓ, SurvivalTime(1.2, 0; cure = [1.0]), 0.3, θ, (;))
     # The front end counts the cure covariates.
@@ -279,4 +285,16 @@ end
     mt = coxph_expansion(IntegratedNestedLaplaceApproximation.StatsModels.@formula(y ~ 1 + x), t, CoxPH(cutpoints = [0, 0.5, 1]))
     @test mt.data[!, Symbol("E..coxph")] ≈ [0.15, 0.3, 0.4]
     @test mt.data[!, Symbol("y..coxph")] == [1, 0, 0]
+    # R-INLA's formula: its response an expression of the data, its f() terms
+    # before the baseline hazard's.
+    d = g.inputs.data
+    tbl = DataFrame(time = gvec(d.time), event = Int.(gvec(d.event)), x = gvec(d.x))
+    tbl.g = mod1.(1:size(tbl, 1), 3)
+    mi = coxph_expansion(@inlaformula(SurvivalTime(time, event) ~ 1 + x + f(g, IID())), tbl)
+    @test string(mi.formula) == string(m.formula)
+    @test mi.data[!, Symbol("E..coxph")] == m.data[!, Symbol("E..coxph")]
+    @test mi.data[!, Symbol("y..coxph")] == m.data[!, Symbol("y..coxph")]
+    @test mi.data.g == tbl.g[mi.subject]
+    @test [t.column for t in mi.random] == [:g, Symbol("baseline.hazard")]
+    @test_throws ArgumentError coxph_expansion(@inlaformula(SurvivalTime(time, event) ~ x + offset(x)), tbl)
 end

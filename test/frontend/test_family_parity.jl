@@ -101,9 +101,10 @@ rinla_poisson() = Family("poisson"; link = LogLink(), aux = (E = 1.0,), distribu
                          compat = (logpdf = rinla_poisson_logpdf, cdf = rinla_poisson_cdf))
 
 # R-INLA's weibullsurv as its C code computes it (loglikelihood_weibull,
-# variant 0: α = exp(0.1θ), λ = exp(η), log λ + log α + (α - 1) log y - λy^α
-# and the CDF 1 - exp(-λy^α)), with pc.alphaw: the survival responses
-# (censored here) build on the same functions.
+# variant 0: α = exp(0.1θ), λ = exp(η), log λ + log α + (α - 1) log y - λy^α,
+# the CDF 1 - exp(-λy^α) and, for the censored and truncated responses (here
+# censored), the log survival function -λy^α of its fork's
+# fix/126-survival-truncation-precision-loss), with pc.alphaw.
 function rinla_weibull_parameters(η, θ)
     α = amath_exp(0.1 * θ[1])
     return α, amath_exp(η)
@@ -113,11 +114,12 @@ function rinla_weibull_logpdf(y, η, θ, aux)
     return fma(-λ, amath_pow(Float64(y), α), amath_log(λ) + fma(α - 1.0, amath_log(Float64(y)), amath_log(α)))
 end
 rinla_weibull_cdf(y, η, θ, aux) = ((α, λ) = rinla_weibull_parameters(η, θ); -amath_expm1(-(λ * amath_pow(Float64(y), α))))
+rinla_weibull_logccdf(y, η, θ, aux) = ((α, λ) = rinla_weibull_parameters(η, θ); -(λ * amath_pow(Float64(y), α)))
 const RINLA_WEIBULL_ALPHA = Hyperparameter("alpha_intern for weibullsurv", ScaledLogTransform(0.1),
                                            PCAlphaW(5.0), -2.0; user_name = "alpha parameter for weibullsurv")
 rinla_weibull() = Family("weibullsurv"; link = LogLink(), hyperparameters = (alpha = RINLA_WEIBULL_ALPHA,),
                          distribution = (μ, θ, aux) -> Weibull(θ.alpha, μ^(-1 / θ.alpha)),
-                         compat = (logpdf = rinla_weibull_logpdf, cdf = rinla_weibull_cdf))
+                         compat = (logpdf = rinla_weibull_logpdf, cdf = rinla_weibull_cdf, logccdf = rinla_weibull_logccdf))
 
 # The golden models: formula, data and keywords.
 function parity_spec(name)

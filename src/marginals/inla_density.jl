@@ -89,7 +89,10 @@ integration_range(d::SplineINLADensity) = (d.zmin, d.zmax)
 Log density of the standardised variable at `z`, or at each point of the
 vector `z` (`GMRFLib_evaluate_nlogdensity`: the spline correction is
 evaluated directly when all points lie within its knots, and extrapolated
-otherwise, which rounds differently).
+otherwise, which rounds differently). Beyond the knots, R-INLA extrapolates
+the correction linearly; under [`ExactNumerics`](@ref), which integrates
+the tails, its slope is bounded so that the density decreases outwards
+([`tail_correction`](@ref)).
 """
 function std_logpdf(d::GaussianINLADensity, z::Real)
     c1 = LOG_INV_SQRT_2PI - amath_log(d.sd)
@@ -101,14 +104,37 @@ std_logpdf(d::GaussianINLADensity, z::AbstractVector) = [std_logpdf(d, zi) for z
 function std_logpdf(d::SplineINLADensity, z::Real)
     s, c, x = d.correction, d.log_norm_const, Float64(z)
     s.xmin <= x <= s.xmax && return evaluate(s.spline, x) + fma(x * x, -0.5, -c)
-    return (s(x) - 0.5 * (x * x)) - c
+    return (tail_correction(s, x, d.numerics) - 0.5 * (x * x)) - c
 end
 function std_logpdf(d::SplineINLADensity, z::AbstractVector)
     s, c = d.correction, d.log_norm_const
     if all(x -> s.xmin <= x <= s.xmax, z)
         return [evaluate(s.spline, x) + fma(x * x, -0.5, -c) for x in z]
     end
-    return [(s(x) - 0.5 * (x * x)) - c for x in z]
+    return [(tail_correction(s, Float64(x), d.numerics) - 0.5 * (x * x)) - c for x in z]
+end
+
+"""
+    tail_correction(s, z, numerics)
+
+The correction `s` of a [`SplineINLADensity`](@ref) at `z`, extrapolated
+linearly beyond its knots as R-INLA does ([`GMRFLibSpline`](@ref)). The
+log density `s(z) - z²/2` then rises beyond the last knot `zₘₐₓ` while
+`z` is below the slope, which happens when the log densities at the last
+knots are floored (as at the far configurations of a grid, whose densities
+underflow). Under [`ExactNumerics`](@ref) the slope is bounded by the end
+knot, `zₘₐₓ` on the right and `zₘᵢₙ` on the left, so that the density
+decreases outwards from it.
+"""
+tail_correction(s::GMRFLibSpline, z::Float64, ::INLACompat) = s(z)
+function tail_correction(s::GMRFLibSpline, z::Float64, ::Numerics)
+    extrapolated = s(z)
+    s.xmin <= z <= s.xmax && return extrapolated
+    edge = z > s.xmax ? s.xmax : s.xmin
+    value = evaluate(s.spline, edge)
+    slope = (extrapolated - value) / (z - edge)
+    (z > edge ? slope <= edge : slope >= edge) && return extrapolated
+    return fma(z - edge, edge, value)
 end
 
 """
