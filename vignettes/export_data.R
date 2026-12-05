@@ -108,6 +108,31 @@ exports <- list(
             "53_meshes", "parana_stations.csv")
         out(data.frame(longitude = PRborder[, 1], latitude = PRborder[, 2]), "53_meshes", "parana_border.csv")
     },
+    "55_geostat_rainfall" = function() {
+        data(PRprec, PRborder, package = "INLA")
+        suppressPackageStartupMessages(library(sf))
+        ## The coast: the segment PRborder[1034:1078, ] of the border, as in
+        ## Krainski et al. (2019, section 2.8); distances along great circles.
+        coast <- st_sfc(st_linestring(PRborder[1034:1078, ]), crs = 4326)
+        ocean_distance <- function(longitude, latitude) {
+            points <- st_as_sf(data.frame(longitude, latitude), coords = 1:2, crs = 4326)
+            as.numeric(st_distance(points, coast)) / 1000
+        }
+        january <- rowMeans(PRprec[, 3 + 1:31], na.rm = TRUE)
+        january[is.nan(january)] <- NA
+        out(data.frame(longitude = PRprec$Longitude, latitude = PRprec$Latitude, altitude = PRprec$Altitude,
+                       january = january, ocean_distance = ocean_distance(PRprec$Longitude, PRprec$Latitude),
+                       jan3 = PRprec$d0103), "55_geostat_rainfall", "parana_rain.csv")
+        out(data.frame(longitude = PRborder[, 1], latitude = PRborder[, 2],
+                       coast = seq_len(nrow(PRborder)) %in% 1034:1078), "55_geostat_rainfall", "parana_border.csv")
+        ## The centres of 0.1-degree pixels covered by the state (planar).
+        grid <- expand.grid(longitude = seq(-54.65, -48.05, by = 0.1), latitude = seq(-26.75, -22.55, by = 0.1))
+        state <- st_sfc(st_polygon(list(PRborder)))
+        inside <- lengths(st_covered_by(st_as_sf(grid, coords = 1:2), state)) > 0
+        grid <- grid[inside, ]
+        out(data.frame(grid, ocean_distance = ocean_distance(grid$longitude, grid$latitude)),
+            "55_geostat_rainfall", "parana_grid.csv")
+    },
     ## The old vignette still to be rewritten (wave 2: 37).
     "04_survival" = function() {
         data(Kidney, package = "INLA")
