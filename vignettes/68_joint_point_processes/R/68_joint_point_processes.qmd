@@ -1,0 +1,373 @@
+---
+title: "Several point patterns with shared fields"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+When points come in several types, their patterns are often related:
+here, the nests built by two groups of gorillas in the same forest. Two
+**log-Gaussian Cox processes** (LGCPs) [@moller1998log] can share
+components: an intercept and a **common field** $c$, which both groups
+follow, and a **difference field** $d$, which sets them apart:
+
+$$
+\log \lambda_{\text{major}}(s) = \beta_0 + c(s) + \tfrac12 d(s), \qquad
+\log \lambda_{\text{minor}}(s) = \beta_0 + c(s) - \tfrac12 d(s),
+$$
+
+so that $d(s) = \log\{\lambda_{\text{major}}(s) / \lambda_{\text{minor}}(s)\}$
+is the log ratio of the two groups' intensities. inlabru fits the two
+patterns as two observation models, two likelihoods that share the
+components [@bachl2019inlabru]. The same model is also a single LGCP
+over the product of space and a group indicator $g$, 1 for the major
+group and 0 for the minor one:
+
+$$
+\log \lambda(s, g) = \beta_0 + c(s) + (g - \tfrac12)\, d(s).
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $\lambda_{\text{major}}(s)$, $\lambda_{\text{minor}}(s)$ | the intensities of the two groups' nests per square kilometre at $s$ |
+| $\beta_0$ | the intercept, shared |
+| $c(s)$ | the common field, a Matérn field |
+| $d(s)$ | the difference field, a Matérn field: the log ratio of the intensities |
+
+The vignette follows inlabru's article "LGCPs – Multiple likelihoods"
+[@bachl2025lgcps]. The data are the gorilla nests of the Kagwene Gorilla
+Sanctuary, Cameroon [@funwigabga2012understanding], from spatstat.data
+[@baddeley2025spatstat] through inlabru. The models are fitted by
+inlabru [@bachl2019inlabru; @lindgren2026inlabru] with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2026inla], with integration points from fmesher
+[@lindgren2026fmesher; @simpson2016going], in R [@rcoreteam2026r],
+with maps drawn by ggplot2 [@wickham2016ggplot2] and sf
+[@pebesma2018simple]. The [Julia vignette](../68_joint_point_processes.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation].
+
+## Setup
+
+```{r}
+library(INLA)
+library(inlabru)
+library(fmesher)
+library(ggplot2)
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations. These settings make its results
+reproducible: by default it runs in parallel and tunes some of its
+routines by timing them, so that the last digits of its results vary from
+run to run, apart from a tuning step at start-up that R-INLA always
+times. inlabru passes these settings on to R-INLA.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+inlabru's `gorillas_sf` holds the 647 nests, each marked with the group
+that built it, the boundary of the survey region and a mesh, in
+kilometres. The data were collected by the Wildlife Conservation Society
+Takamanda-Mone Landscape Project (WCS-TMLP). They are distributed under
+the GNU General Public License, so they are not part of this repository:
+this vignette writes them to the CSV files that the Julia vignette reads
+(render this vignette first), with 17 significant digits, so that both
+read the same numbers:
+
+```{r}
+data(gorillas_sf, package = "inlabru")
+nests <- gorillas_sf$nests
+boundary <- gorillas_sf$boundary
+mesh <- gorillas_sf$mesh
+write_exact <- function(df, file) {
+    df[] <- lapply(df, function(v) if (is.double(v)) sprintf("%.17g", v) else v)
+    write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+xy <- st_coordinates(nests)
+write_exact(data.frame(x = xy[, "X"], y = xy[, "Y"], group = nests$group), "../nests.csv")
+xy <- st_coordinates(boundary)
+write_exact(data.frame(x = xy[, "X"], y = xy[, "Y"]), "../boundary.csv")
+write_exact(data.frame(x = mesh$loc[, 1], y = mesh$loc[, 2]), "../mesh_vertices.csv")
+write.csv(setNames(as.data.frame(mesh$graph$tv), c("v1", "v2", "v3")), "../mesh_triangles.csv", row.names = FALSE)
+table(nests$group)
+```
+
+```{r}
+#| label: fig-data
+#| fig-cap: "The nests of the major and the minor group, and the boundary of the survey region."
+#| fig-width: 5.6
+#| fig-height: 5.6
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot() +
+    geom_sf(data = boundary, fill = NA, colour = "black") +
+    geom_sf(data = nests, aes(colour = group), size = 0.5) +
+    scale_colour_manual(values = c(major = "black", minor = "red")) +
+    coord_sf(datum = st_crs(nests)) +
+    labs(x = "easting (km)", y = "northing (km)") +
+    theme_minimal()
+```
+
+The major group built 350 of the nests and the minor group 297. The two
+groups' nests lie in the same parts of the region, mostly in its
+north-west and centre.
+
+## The model
+
+The common and the difference fields are Matérn fields on the mesh, with
+the PC priors of the article [@fuglstad2019constructing]:
+$P(\rho < 0.1) = 0.01$ for the range, in kilometres, and
+$P(\sigma > 1) = 0.01$ for the standard deviation. Each group's nests
+are an LGCP over the survey region, its likelihood a Cox process
+(`"cp"`), whose predictor adds or subtracts half the difference field:
+
+```{r}
+matern <- inla.spde2.pcmatern(mesh, prior.range = c(0.1, 0.01), prior.sigma = c(1, 0.01))
+components <- ~ Common(geometry, model = matern) + Difference(geometry, model = matern) + Intercept(1)
+observed_major <- bru_obs("cp", formula = geometry ~ Intercept + Common + Difference / 2,
+                          data = nests[nests$group == "major", ], samplers = boundary,
+                          domain = list(geometry = mesh))
+observed_minor <- bru_obs("cp", formula = geometry ~ Intercept + Common - Difference / 2,
+                          data = nests[nests$group == "minor", ], samplers = boundary,
+                          domain = list(geometry = mesh))
+```
+
+## Fitting the model
+
+`bru` takes the components and both observation models:
+
+```{r}
+fit_joint <- bru(components, observed_major, observed_minor)
+fit_joint$summary.fixed
+fit_joint$summary.hyperpar
+length(fit_joint$bru_iinla$states)
+```
+
+The predictors are linear in the components, but inlabru does not detect
+it, as `Difference / 2` divides a component: it fits the model by its
+iterations [@lindgren2025iterative], whose linearisation is then exact,
+so that each run of INLA, the number above, fits the same model from a
+different starting point.
+
+## Results
+
+### Hyperparameters
+
+```{r}
+fit_joint$summary.hyperpar[, c("mean", "sd", "0.025quant", "0.975quant")]
+```
+
+The common field has a range of about 3.2 km, with a 95% credible
+interval from 2.1 to 4.6 km, and a standard deviation of about 2.2: the
+nests are concentrated in a few large patches. The difference field's
+standard deviation is small, about 0.16, from 0.04 to 0.40, and its range
+is very uncertain, from 0.16 to 8.6 km: the two groups' intensities
+differ little, and the data say little about how.
+
+### The fields
+
+The posterior means of the fields at the centres of a grid of pixels
+covering the survey region, from `fm_pixels`, are the fields' posterior
+means at the mesh nodes, interpolated by `fm_evaluate`:
+
+```{r}
+pixels <- fm_pixels(mesh, dims = c(150, 150), mask = boundary)
+field_map <- function(name) {
+    xy <- st_coordinates(pixels)
+    values <- data.frame(x = xy[, "X"], y = xy[, "Y"],
+                         mean = fm_evaluate(mesh, loc = pixels, field = fit_joint$summary.random[[name]]$mean))
+    ggplot() +
+        geom_tile(data = values, aes(x, y, fill = mean)) +
+        geom_sf(data = boundary, fill = NA, colour = "black") +
+        scale_fill_viridis_c(name = "mean") +
+        theme_void()
+}
+```
+
+```{r}
+#| label: fig-common
+#| fig-cap: "Posterior mean of the common field."
+#| fig-width: 5.6
+#| fig-height: 4.6
+#| dev: ragg_png
+#| fig-dpi: 150
+field_map("Common")
+```
+
+```{r}
+#| label: fig-difference
+#| fig-cap: "Posterior mean of the difference field, the log ratio of the intensities of the major and the minor group's nests."
+#| fig-width: 5.6
+#| fig-height: 4.6
+#| dev: ragg_png
+#| fig-dpi: 150
+field_map("Difference")
+```
+
+The common field is high over the north-west and the centre of the
+region, where the nests are. The difference field is small everywhere:
+its posterior mean ranges from about −0.02 to 0.15, so that the major
+group's intensity is at most about 16% higher than the minor group's, in
+the west of the region, and about the same in the north.
+
+## One point pattern over space and group
+
+The single LGCP over space and group takes all the nests, with the
+indicator of the major group as a second coordinate. Its domain is the
+product of the mesh and the two values of the indicator, and its
+samplers restrict space to the survey region:
+
+```{r}
+nests$group_major <- as.numeric(nests$group == "major")
+observed_product <- bru_obs("cp", formula = geometry + group_major ~ Intercept + Common +
+                                (group_major - 0.5) * Difference,
+                            data = nests, samplers = boundary,
+                            domain = list(geometry = mesh, group_major = c(0, 1)))
+fit_product <- bru(components, observed_product)
+fit_product$summary.hyperpar[, c("mean", "sd", "0.025quant", "0.975quant")]
+length(fit_product$bru_iinla$states)
+```
+
+The two fits are of the same posterior:
+
+```{r}
+data.frame(two_likelihoods = fit_joint$summary.hyperpar$mean, one_likelihood = fit_product$summary.hyperpar$mean,
+           row.names = rownames(fit_joint$summary.hyperpar))
+c(common = max(abs(fit_joint$summary.random$Common$mean - fit_product$summary.random$Common$mean)),
+  difference = max(abs(fit_joint$summary.random$Difference$mean - fit_product$summary.random$Difference$mean)))
+```
+
+The posterior means of the hyperparameters agree to within 0.013, in
+the range of the difference field, whose posterior standard deviation is
+2.6, and those of the fields to within $1.3 \times 10^{-3}$. Each fit
+stops after four runs of INLA, when the estimates move by less than a
+tenth of a posterior standard deviation [@lindgren2025iterative], at a
+point that depends on the path the iterations took.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA, fmesher and inlabru as installed, their
+official builds. The Julia package fixes a number of their bugs, listed
+with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds that carry those
+fixes. This section refits the models with the forked builds, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked builds through the environment
+variables `INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes'
+README), and writes the summaries of both builds' fits for the Julia
+vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+fits <- list(joint = fit_joint, product = fit_product)
+write_rinla_results(fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(nests, boundary, mesh) {
+    library(inlabru)
+    matern <- inla.spde2.pcmatern(mesh, prior.range = c(0.1, 0.01), prior.sigma = c(1, 0.01))
+    components <- ~ Common(geometry, model = matern) + Difference(geometry, model = matern) + Intercept(1)
+    cp <- function(formula, data, ...) bru_obs("cp", formula = formula, data = data, samplers = boundary, ...)
+    fits <- list(
+        joint = bru(components,
+                    cp(geometry ~ Intercept + Common + Difference / 2, nests[nests$group == "major", ],
+                       domain = list(geometry = mesh)),
+                    cp(geometry ~ Intercept + Common - Difference / 2, nests[nests$group == "minor", ],
+                       domain = list(geometry = mesh))),
+        product = bru(components,
+                      cp(geometry + group_major ~ Intercept + Common + (group_major - 0.5) * Difference, nests,
+                         domain = list(geometry = mesh, group_major = c(0, 1)))))
+    list(fits = fits, build = rinla_build(), runs = sapply(fits, function(f) length(f$bru_iinla$states)))
+}, nests = nests, boundary = boundary, mesh = mesh)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the intercept, of the hyperparameters and of the fields, in
+units of the forked builds' posterior standard deviations, and the
+numbers of INLA runs:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(fits), function(k) {
+    a <- fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "intercept (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar),
+      "common field (sd)" = largest(a$summary.random$Common, b$summary.random$Common),
+      "difference field (sd)" = largest(a$summary.random$Difference, b$summary.random$Difference))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+rbind(official = sapply(fits, function(f) length(f$bru_iinla$states)), forked = forked$runs)
+```
+
+The fits differ by up to $5.8 \times 10^{-3}$ posterior standard
+deviations, in the hyperparameters of the model over space and group,
+and the log marginal likelihoods by up to $2.0 \times 10^{-3}$; the
+forked fmesher and inlabru change nothing here, and both builds of
+inlabru take four runs of INLA. Fits with the official program plus a
+single fix name the differences. In the model over space and group, most
+come from R-INLA's default bound on the curvature of the likelihood's
+Gaussian approximation, `cmin = -Inf`, which the official program treats
+on macOS as its adaptive mode, retrying with larger steps and falling
+back to `cmin = 0`
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+with that fix alone, the differences fall to $2.1 \times 10^{-4}$
+posterior standard deviations. In the model with two likelihoods no
+single fix explains them: that fix and the fix of the skewness
+correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+each change the runs of INLA a little, and inlabru's iterations carry
+the changes on to a slightly different stopping point. All are far
+smaller than the posterior uncertainty.
+
+## Summary
+
+In this vignette we:
+
+1. Wrote the gorilla nests, marked with the group that built them.
+2. Fitted two LGCPs, one for each group, which share an intercept, a
+   common field and a difference field, as two observation models.
+3. Mapped the common field and the difference field, the log ratio of
+   the groups' intensities.
+4. Fitted the same model as a single LGCP over the product of space and
+   the group, and compared the two fits.
+5. Refitted the models with the forked builds of R-INLA, fmesher and
+   inlabru, and named the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
