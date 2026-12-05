@@ -1,0 +1,602 @@
+---
+title: "Gaussian process regression in one dimension with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A **Gaussian process** gives a smooth function a prior: the values of
+$f$ at any points are jointly Gaussian, with a covariance that decreases
+with the distance between them. With a Matérn covariance, the process is
+the solution of a stochastic partial differential equation (SPDE), and
+on a mesh of an interval it is represented by weights $w$ on basis
+functions $\psi_k$, which form a Gaussian Markov random field
+[@lindgren2011explicit]:
+
+$$
+y_i = f(x_i) + \varepsilon_i, \qquad
+f(x) = \sum_k \psi_k(x)\, w_k, \qquad
+w \sim N\{0, Q(\tau, \kappa)^{-1}\},
+$$
+
+with Gaussian errors $\varepsilon_i$. In one dimension, with
+$\alpha = 2$, the smoothness is $\nu = \alpha - 1/2 = 3/2$, the range,
+at which the correlation has fallen to about 0.13, is
+$\rho = \sqrt{8\nu}/\kappa$, and the standard deviation is
+$\sigma = 1/\sqrt{4 \kappa^3 \tau^2}$.
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$, $x_i$ | the response and the covariate of observation $i$ |
+| $f$ | a smooth function, a Gaussian process with a Matérn covariance |
+| $\psi_k$, $w_k$ | the mesh's basis functions and their weights |
+| $\tau$, $\kappa$ | the SPDE's parameters; $\rho$ and $\sigma$, the range and standard deviation of $f$ |
+| $\varepsilon_i$ | the measurement error |
+
+The vignette follows the Gaussian process regression chapter of
+@wang2018bayesian [ch. 8], whose examples are the strontium isotopes of
+fossil shells [@bralower1997mid; @chaudhuri1999sizer], the
+interpolation of a few points, and a smooth effect of age on the
+survival of larynx cancer patients [@kardaun1983statistical]; and the
+non-stationary smoothing of @faraway2020non, whose standard deviation and
+range vary along the interval [@yue2014bayesian]. Smoothing with the
+SPDE is also the subject of @gomezrubio2020bayesianinference [sec. 9.4].
+The models are fitted with integrated nested Laplace approximations
+[INLA, @rue2009approximate] in R-INLA [@rue2017bayesian;
+@vanniekerk2023new; @rue2026inla] and R [@rcoreteam2026r], with meshes
+and basis functions from fmesher [@lindgren2026fmesher] and figures
+drawn by ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../29_gp_regression.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(fmesher)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The fossil and larynx data are distributed with brinla under the GNU
+General Public License, so they are not part of this repository: this
+vignette reads them from brinla's repository, at a fixed commit, and
+writes the CSV files that the Julia vignette reads (render this vignette
+first), with 17 significant digits.
+
+```{r}
+brinla <- "https://raw.githubusercontent.com/julianfaraway/brinla/80c4ea33c4319f194d9212e8b9dfde34396be662"
+brinla_data <- function(name) {
+    connection <- url(paste0(brinla, "/data/", name, ".rda"), "rb")
+    compressed <- readBin(connection, "raw", 1e7)
+    close(connection)
+    data <- new.env()
+    load(rawConnection(memDecompress(compressed, "unknown")), envir = data)
+    data[[name]]
+}
+write_exact <- function(df, file) {
+    df[] <- lapply(df, function(v) if (is.double(v)) sprintf("%.17g", v) else v)
+    write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+fossil <- brinla_data("fossil")
+larynx <- brinla_data("larynx")
+write_exact(fossil, "../fossil.csv")
+write_exact(larynx, "../larynx.csv")
+fossil$y <- (fossil$sr - 0.7) * 100
+c(shells = nrow(fossil), men = nrow(larynx))
+```
+
+The ratio `sr` of strontium isotopes in 106 fossil shells varies with
+their age, in millions of years [@bralower1997mid]. As in the book, the
+response is $y = 100\,(\text{sr} - 0.7)$:
+
+```{r}
+#| label: fig-fossil-data
+#| fig-cap: "Strontium isotope ratios of the fossil shells against their age."
+#| fig-height: 3.5
+ggplot(fossil, aes(age, y)) +
+    geom_point() +
+    labs(x = "age (million years)", y = "100 (sr - 0.7)") +
+    theme_minimal()
+```
+
+## The model
+
+### The mesh and the basis
+
+The mesh has 25 equally spaced knots over the range of the ages, with
+quadratic B-splines as its basis functions. `fm_basis` gives the matrix
+$A$, with $A_{ik} = \psi_k(x_i)$, that maps the weights to the function
+at the data:
+
+```{r}
+mesh <- fm_mesh_1d(seq(min(fossil$age), max(fossil$age), length.out = 25), degree = 2)
+A <- fm_basis(mesh, fossil$age)
+c(basis_functions = fm_dof(mesh), observations = nrow(A))
+```
+
+### Two parameterisations
+
+`inla.spde2.matern` parameterises the field by
+$\log\tau = \log\tau_0 + \theta_1$ and $\log\kappa = \log\kappa_0 + \theta_2$,
+the columns of its matrices `B.tau` and `B.kappa`. With $\theta = 0$,
+$\tau_0$ and $\kappa_0$ give a range of a quarter of the span of the ages
+and a standard deviation equal to that of $y$, and $\theta$ has a vague
+normal prior, of precision $10^{-4}$, as in the book:
+
+```{r}
+nu <- 2 - 1 / 2
+sigma0 <- sd(fossil$y)
+rho0 <- 0.25 * (max(fossil$age) - min(fossil$age))
+kappa0 <- sqrt(8 * nu) / rho0
+tau0 <- 1 / sqrt(4 * kappa0^3 * sigma0^2)
+spde <- inla.spde2.matern(mesh, alpha = 2, B.tau = cbind(log(tau0), 1, 0), B.kappa = cbind(log(kappa0), 0, 1),
+                          theta.prior.prec = 1e-4)
+```
+
+`inla.spde2.pcmatern` parameterises it by its range and standard
+deviation instead, with penalised complexity (PC) priors
+[@fuglstad2019constructing], here $P(\rho < 5) = 0.05$ and
+$P(\sigma > 2) = 0.05$:
+
+```{r}
+spde_pc <- inla.spde2.pcmatern(mesh, alpha = 2, prior.range = c(5, 0.05), prior.sigma = c(2, 0.05))
+```
+
+The data enter through a stack, which holds the response, the matrix $A$
+and the index of the weights, `field`; the formula has no intercept, as
+the field is not constrained:
+
+```{r}
+stack <- inla.stack(data = list(y = fossil$y), A = list(A), effects = list(field = seq_len(fm_dof(mesh))),
+                    tag = "est")
+fit_stack <- function(spde, stack, ...) {
+    inla(y ~ -1 + f(field, model = spde), data = inla.stack.data(stack),
+         control.predictor = list(A = inla.stack.A(stack), compute = TRUE), ...)
+}
+```
+
+## Fitting the model
+
+```{r}
+compute <- list(dic = TRUE, waic = TRUE)
+fit_matern <- fit_stack(spde, stack, control.compute = compute)
+fit_pc <- fit_stack(spde_pc, stack, control.compute = compute)
+```
+
+## Results
+
+### Range and standard deviation
+
+```{r}
+fit_matern$summary.hyperpar
+```
+
+`inla.spde.result` turns the posteriors of $\theta$ into those of the
+nominal range and variance of the field:
+
+```{r}
+field <- inla.spde.result(fit_matern, "field", spde)
+range_marginal <- inla.tmarginal(exp, field$marginals.log.range.nominal[[1]])
+sd_marginal <- inla.tmarginal(function(x) exp(x / 2), field$marginals.log.variance.nominal[[1]])
+rbind(range = unlist(inla.zmarginal(range_marginal, silent = TRUE))[c(1, 2, 3, 7)],
+      sd = unlist(inla.zmarginal(sd_marginal, silent = TRUE))[c(1, 2, 3, 7)])
+```
+
+and the PC parameterisation gives them directly:
+
+```{r}
+fit_pc$summary.hyperpar
+data.frame(model = c("inla.spde2.matern", "inla.spde2.pcmatern"), DIC = c(fit_matern$dic$dic, fit_pc$dic$dic),
+           WAIC = c(fit_matern$waic$waic, fit_pc$waic$waic))
+```
+
+The two parameterisations fit the data equally well, by DIC and WAIC,
+but their priors differ, and so do the posteriors of the range and the
+standard deviation. Under the PC priors the posterior of the range is
+narrower, with a 95% credible interval from about 16 to 41 million years
+against 15 to 57, and the standard deviation smaller, with a posterior
+mean of about 2.4 against 3.3: the PC prior puts only 5% of its
+probability on standard deviations above 2.
+
+### The fitted curve
+
+```{r}
+#| label: fig-fossil
+#| fig-cap: "Strontium ratios against age, with the posterior mean of the fitted curve and its 95% credible interval."
+#| fig-height: 3.5
+fitted <- fit_matern$summary.fitted.values[inla.stack.index(stack, "est")$data, ]
+curve <- data.frame(age = fossil$age, mean = fitted$mean, lower = fitted$`0.025quant`, upper = fitted$`0.975quant`)
+ggplot(curve, aes(age)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(aes(y = mean)) +
+    geom_point(aes(y = y), data = fossil, size = 0.8) +
+    labs(x = "age (million years)", y = "100 (sr - 0.7)") +
+    theme_minimal()
+```
+
+The fitted curve follows the rise and fall of the ratio with age, with
+its trough near 115 million years.
+
+## Interpolation with uncertainty
+
+Six points on $[0, 1]$ are interpolated by a Gaussian process on a finer
+mesh, of 100 knots, with priors $P(\rho < 0.05) = 0.1$ and
+$P(\sigma > 5) = 0.05$, as in the book. The observations are treated as
+almost exact: the log precision of the noise is fixed at 12, a standard
+deviation of about 0.0025. The predictions at 101 points of a grid come
+from a second stack, whose responses are missing, joined to that of the
+data:
+
+```{r}
+x <- c(0, 0.1, 0.2, 0.3, 0.7, 1)
+y <- c(0, 0.5, 0, -0.5, 1, 0)
+grid <- seq(0, 1, length.out = 101)
+mesh_unit <- fm_mesh_1d(seq(0, 1, length.out = 100), degree = 2)
+spde_unit <- inla.spde2.pcmatern(mesh_unit, alpha = 2, prior.range = c(0.05, 0.1), prior.sigma = c(5, 0.05))
+weights <- list(field = seq_len(fm_dof(mesh_unit)))
+stack_est <- inla.stack(data = list(y = y), A = list(fm_basis(mesh_unit, x)), effects = list(weights), tag = "est")
+stack_pred <- inla.stack(data = list(y = NA), A = list(fm_basis(mesh_unit, grid)), effects = list(weights),
+                         tag = "pred")
+stack_all <- inla.stack(stack_est, stack_pred)
+exact_noise <- list(hyper = list(prec = list(initial = 12, fixed = TRUE)))
+fit_interpolation <- fit_stack(spde_unit, stack_all, control.family = exact_noise)
+fit_interpolation$summary.hyperpar
+```
+
+```{r}
+#| label: fig-interpolation
+#| fig-cap: "The six points, and the posterior mean of the interpolating process with its 95% credible interval."
+#| fig-height: 3.5
+predicted <- fit_interpolation$summary.linear.predictor[inla.stack.index(stack_all, "pred")$data, ]
+interpolated <- data.frame(x = grid, mean = predicted$mean, lower = predicted$`0.025quant`,
+                           upper = predicted$`0.975quant`)
+ggplot(interpolated, aes(x)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(aes(y = mean)) +
+    geom_point(aes(x, y), data = data.frame(x = x, y = y)) +
+    labs(x = "x", y = "y") +
+    theme_minimal()
+```
+
+The interpolating process passes through the six points, almost
+exactly, and its uncertainty grows away from them, most in the gap
+between 0.3 and 0.7. Its range, with a posterior mean of about 0.18, is
+of the order of the spacing of the points.
+
+## A Gaussian process in a survival model
+
+The survival times `time` of 90 men with cancer of the larynx, censored
+when `delta` is 0, have a Weibull likelihood whose log hazard is a smooth
+function of the men's age at diagnosis [@wang2018bayesian, ch. 8],
+
+$$
+h(t) = \alpha t^{\alpha - 1} \exp\{f(\text{age})\},
+$$
+
+with $f$ a Matérn process on a 25-knot mesh over the ages, and priors
+$P(\rho < 20) = 0.1$ and $P(\sigma > 10) = 0.05$. The model has no
+intercept: the field includes it. The stack holds the times and the
+censoring indicators, which the formula's response, `inla.surv`, takes:
+
+```{r}
+mesh_age <- fm_mesh_1d(seq(min(larynx$age), max(larynx$age), length.out = 25), degree = 2)
+spde_age <- inla.spde2.pcmatern(mesh_age, alpha = 2, prior.range = c(20, 0.1), prior.sigma = c(10, 0.05))
+stack_age <- inla.stack(data = list(time = larynx$time, delta = larynx$delta), A = list(fm_basis(mesh_age, larynx$age)),
+                        effects = list(field = seq_len(fm_dof(mesh_age))), tag = "est")
+fit_survival <- inla(inla.surv(time, delta) ~ -1 + f(field, model = spde_age), family = "weibullsurv",
+                     data = inla.stack.data(stack_age), control.predictor = list(A = inla.stack.A(stack_age), compute = TRUE),
+                     control.compute = compute)
+fit_survival$summary.hyperpar
+```
+
+```{r}
+#| label: fig-survival
+#| fig-cap: "Log hazard against age at diagnosis, up to the Weibull baseline: posterior mean and 95% credible interval."
+#| fig-height: 3.5
+eta <- fit_survival$summary.linear.predictor[inla.stack.index(stack_age, "est")$data, ]
+hazard <- data.frame(age = larynx$age, mean = eta$mean, lower = eta$`0.025quant`, upper = eta$`0.975quant`)
+ggplot(hazard, aes(age)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(aes(y = mean)) +
+    labs(x = "age at diagnosis", y = "log hazard") +
+    theme_minimal()
+```
+
+The log hazard rises a little with the age at diagnosis, but its 95%
+interval is wide and holds flat lines: the data say little about the
+effect of age. The posterior of the field's range lies mostly beyond the
+45 years spanned by the ages, so that the field bends little, and the
+Weibull shape $\alpha$ is close to 1, an exponential baseline.
+
+## A non-stationary Gaussian process
+
+A stationary process has the same standard deviation and range
+everywhere. The function $f(x) = \sin^3(2\pi x^3)$ is smooth near 0 and
+oscillates fast near 1, so no single range suits it
+[@faraway2020non]. The vignettes' `generate_data.jl` simulates it at 100
+points of $[0, 1]$, with noise of standard deviation 0.2:
+
+```{r}
+nonstationary <- read.csv("../nonstationary.csv")
+mesh_ns <- fm_mesh_1d(seq(0, 1, by = 1 / 64))
+A_ns <- fm_basis(mesh_ns, nonstationary$x)
+stack_ns <- inla.stack(data = list(y = nonstationary$y), A = list(A_ns),
+                       effects = list(field = seq_len(fm_dof(mesh_ns))), tag = "est")
+```
+
+The mesh has 65 knots and linear basis functions. A stationary fit, with
+PC priors $P(\rho < 0.05) = 0.1$ and $P(\sigma > 2) = 0.05$:
+
+```{r}
+spde_stationary <- inla.spde2.pcmatern(mesh_ns, alpha = 2, prior.range = c(0.05, 0.1), prior.sigma = c(2, 0.05))
+fit_stationary <- fit_stack(spde_stationary, stack_ns, control.compute = compute)
+fit_stationary$summary.hyperpar
+```
+
+### Local standard deviation and range
+
+In a non-stationary model, the logarithms of the standard deviation and
+of the range are smooth functions of $x$, combinations of a few
+B-splines $b_j$ with coefficients $\theta$ [@lindgren2011explicit;
+@yue2014bayesian]:
+
+$$
+\log\sigma(x) = \log\sigma_0 + \sum_{j=1}^3 \theta_j b_j(x), \qquad
+\log\rho(x) = \log\rho_0 + \sum_{j=1}^3 \theta_{3+j} b_j(x).
+$$
+
+`fm_raw_basis` gives three quadratic B-splines on the interval, at the
+mesh's knots, and `inla.spde2.matern.sd.basis` turns these bases into the
+matrices `B.tau` and `B.kappa` of `inla.spde2.matern`. The coefficients
+have independent standard normal priors, around $\sigma_0$, the standard
+deviation of the data, and $\rho_0 = 0.25$:
+
+```{r}
+splines <- as.matrix(fm_raw_basis(mesh_ns, type = "b.spline", n = 3, degree = 2))
+sigma0_ns <- sd(nonstationary$y)
+rho0_ns <- 0.25
+B <- inla.spde2.matern.sd.basis(mesh_ns, B.sd = cbind(log(sigma0_ns), splines), B.range = cbind(log(rho0_ns), splines))
+spde_ns <- inla.spde2.matern(mesh_ns, alpha = 2, B.tau = B$B.tau, B.kappa = B$B.kappa, theta.prior.mean = rep(0, 6),
+                             theta.prior.prec = 1)
+fit_ns <- fit_stack(spde_ns, stack_ns, control.compute = compute)
+fit_ns$summary.hyperpar
+data.frame(model = c("stationary", "non-stationary"), DIC = c(fit_stationary$dic$dic, fit_ns$dic$dic),
+           WAIC = c(fit_stationary$waic$waic, fit_ns$waic$waic))
+```
+
+DIC and WAIC prefer the non-stationary model, by about 5 and 7. Its
+coefficients of the log range fall along the interval, from positive to
+negative: the range shrinks where the function oscillates fastest. Its
+fit is smoother where the function is flat, and follows the minimum near
+0.9 more closely than the stationary fit (@fig-nonstationary).
+
+```{r}
+#| label: fig-nonstationary
+#| fig-cap: "The noisy function (points), the true function (dashed), and the posterior means of the stationary (grey) and non-stationary (black) fits."
+#| fig-height: 3.5
+rows <- inla.stack.index(stack_ns, "est")$data
+fits_ns <- data.frame(x = nonstationary$x, stationary = fit_stationary$summary.fitted.values$mean[rows],
+                      nonstationary = fit_ns$summary.fitted.values$mean[rows])
+ggplot(fits_ns, aes(x)) +
+    geom_point(aes(y = y), data = nonstationary, colour = "grey60", size = 0.8) +
+    geom_line(aes(y = f), data = nonstationary, linetype = "dashed") +
+    geom_line(aes(y = stationary), colour = "grey50") +
+    geom_line(aes(y = nonstationary)) +
+    labs(x = "x", y = "f(x)") +
+    theme_minimal()
+```
+
+### Credible bands for the local range
+
+The local standard deviation and range are functions of the coefficients
+$\theta$, so their posteriors come from joint samples of the
+hyperparameters, which `inla.hyperpar.sample` draws, on the internal
+scale, with R's random numbers:
+
+```{r}
+set.seed(20261204)
+theta <- inla.hyperpar.sample(4000, fit_ns, intern = TRUE)[, -1]
+local_band <- function(offset, columns) {
+    values <- exp(offset + splines %*% t(theta[, columns]))
+    data.frame(x = mesh_ns$loc, median = apply(values, 1, median),
+               lower = apply(values, 1, quantile, 0.025), upper = apply(values, 1, quantile, 0.975))
+}
+bands <- rbind(cbind(quantity = "standard deviation", local_band(log(sigma0_ns), 1:3)),
+               cbind(quantity = "range", local_band(log(rho0_ns), 4:6)))
+bands$quantity <- factor(bands$quantity, levels = c("standard deviation", "range"))
+```
+
+```{r}
+#| label: fig-bands
+#| fig-cap: "Posterior medians and 95% credible bands of the local standard deviation and range of the non-stationary process."
+#| fig-height: 3.5
+ggplot(bands, aes(x)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(aes(y = median)) +
+    facet_wrap(~ quantity, scales = "free_y") +
+    labs(x = "x", y = NULL) +
+    theme_minimal()
+```
+
+The local standard deviation grows along the interval, from about 0.15
+near 0, where the function is flat, to about 0.6 near 1, and the local
+range falls, from about 0.45 to about 0.15, where the function
+oscillates fastest. The bands are wide: 100 noisy points say only
+roughly how the smoothness changes.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds of R-INLA and fmesher
+that carry those fixes. This section refits the models with the forked
+builds, in a separate R process, and names the fix behind each
+difference. The helper `rinla_builds.R` finds the forked builds through
+the environment variable `INLA_FORK_LIB` (see the vignettes' README), and
+writes the summaries of both builds' fits for the Julia vignette's
+comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(matern = fit_matern, pc = fit_pc, interpolation = fit_interpolation, survival = fit_survival,
+                      stationary = fit_stationary, nonstationary = fit_ns)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(fossil, larynx, nonstationary) {
+    library(fmesher)
+    fit_stack <- function(spde, stack, ...) {
+        inla(y ~ -1 + f(field, model = spde), data = inla.stack.data(stack),
+             control.predictor = list(A = inla.stack.A(stack), compute = TRUE), ...)
+    }
+    compute <- list(dic = TRUE, waic = TRUE)
+    mesh <- fm_mesh_1d(seq(min(fossil$age), max(fossil$age), length.out = 25), degree = 2)
+    stack <- inla.stack(data = list(y = fossil$y), A = list(fm_basis(mesh, fossil$age)),
+                        effects = list(field = seq_len(fm_dof(mesh))), tag = "est")
+    nu <- 2 - 1 / 2
+    sigma0 <- sd(fossil$y)
+    rho0 <- 0.25 * (max(fossil$age) - min(fossil$age))
+    kappa0 <- sqrt(8 * nu) / rho0
+    tau0 <- 1 / sqrt(4 * kappa0^3 * sigma0^2)
+    spde <- inla.spde2.matern(mesh, alpha = 2, B.tau = cbind(log(tau0), 1, 0), B.kappa = cbind(log(kappa0), 0, 1),
+                              theta.prior.prec = 1e-4)
+    spde_pc <- inla.spde2.pcmatern(mesh, alpha = 2, prior.range = c(5, 0.05), prior.sigma = c(2, 0.05))
+    x <- c(0, 0.1, 0.2, 0.3, 0.7, 1)
+    mesh_unit <- fm_mesh_1d(seq(0, 1, length.out = 100), degree = 2)
+    spde_unit <- inla.spde2.pcmatern(mesh_unit, alpha = 2, prior.range = c(0.05, 0.1), prior.sigma = c(5, 0.05))
+    weights <- list(field = seq_len(fm_dof(mesh_unit)))
+    stack_all <- inla.stack(
+        inla.stack(data = list(y = c(0, 0.5, 0, -0.5, 1, 0)), A = list(fm_basis(mesh_unit, x)), effects = list(weights),
+                   tag = "est"),
+        inla.stack(data = list(y = NA), A = list(fm_basis(mesh_unit, seq(0, 1, length.out = 101))),
+                   effects = list(weights), tag = "pred"))
+    mesh_age <- fm_mesh_1d(seq(min(larynx$age), max(larynx$age), length.out = 25), degree = 2)
+    spde_age <- inla.spde2.pcmatern(mesh_age, alpha = 2, prior.range = c(20, 0.1), prior.sigma = c(10, 0.05))
+    stack_age <- inla.stack(data = list(time = larynx$time, delta = larynx$delta),
+                            A = list(fm_basis(mesh_age, larynx$age)),
+                            effects = list(field = seq_len(fm_dof(mesh_age))), tag = "est")
+    mesh_ns <- fm_mesh_1d(seq(0, 1, by = 1 / 64))
+    stack_ns <- inla.stack(data = list(y = nonstationary$y), A = list(fm_basis(mesh_ns, nonstationary$x)),
+                           effects = list(field = seq_len(fm_dof(mesh_ns))), tag = "est")
+    spde_stationary <- inla.spde2.pcmatern(mesh_ns, alpha = 2, prior.range = c(0.05, 0.1), prior.sigma = c(2, 0.05))
+    splines <- as.matrix(fm_raw_basis(mesh_ns, type = "b.spline", n = 3, degree = 2))
+    B <- inla.spde2.matern.sd.basis(mesh_ns, B.sd = cbind(log(sd(nonstationary$y)), splines),
+                                    B.range = cbind(log(0.25), splines))
+    spde_ns <- inla.spde2.matern(mesh_ns, alpha = 2, B.tau = B$B.tau, B.kappa = B$B.kappa, theta.prior.mean = rep(0, 6),
+                                 theta.prior.prec = 1)
+    fits <- list(
+        matern = fit_stack(spde, stack, control.compute = compute),
+        pc = fit_stack(spde_pc, stack, control.compute = compute),
+        interpolation = fit_stack(spde_unit, stack_all,
+                                  control.family = list(hyper = list(prec = list(initial = 12, fixed = TRUE)))),
+        survival = inla(inla.surv(time, delta) ~ -1 + f(field, model = spde_age), family = "weibullsurv",
+                        data = inla.stack.data(stack_age),
+                        control.predictor = list(A = inla.stack.A(stack_age), compute = TRUE), control.compute = compute),
+        stationary = fit_stack(spde_stationary, stack_ns, control.compute = compute),
+        nonstationary = fit_stack(spde_ns, stack_ns, control.compute = compute))
+    list(fits = fits, build = rinla_build())
+}, fossil = fossil, larynx = larynx, nonstationary = nonstationary)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the hyperparameters, in units of the forked builds'
+posterior standard deviations (the models have no fixed effects):
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+Most fits differ only in their last digits, through the fix of the
+skewness correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+Two other fixes account for the larger differences, as refits with the
+official program plus one fix, or with the forked R package and the
+official program, show:
+
+* The Weibull model's log marginal likelihood is higher by
+  $\lambda - \log \lambda \approx 3.39$, for the PC prior's rate
+  $\lambda = 5$: the official build's PC prior on the Weibull shape adds
+  $\lambda$ where its density has $\log \lambda$
+  ([R-INLA bug 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
+  The constant does not change the posterior, but through the rounding of
+  R-INLA's optimisation it moves the summaries of the flat posterior of
+  the range, by up to 0.05 posterior standard deviations.
+* The fit of `inla.spde2.matern` differs by up to 6e-3 posterior standard
+  deviations: in one dimension, the official R package computes the
+  default prior mean of $\theta$ with the $4\pi$ of the two-dimensional
+  SPDE
+  ([R-INLA bug 065](https://github.com/ecorecipes/r-inla/tree/fix/065-spde2-matern-default-prior-1d)),
+  which makes it $-1.24$ rather than $-0.61$ for $\theta_1$. The
+  non-stationary model gives its coefficients a prior mean of its own, and
+  is not affected.
+
+## Summary
+
+In this vignette we:
+
+1. Read the fossil and larynx data, and the simulated function of
+   varying smoothness.
+2. Represented a Gaussian process with a Matérn covariance by the SPDE
+   on a mesh of an interval, with its basis matrix and a stack.
+3. Fitted it with two parameterisations, `B.tau` and `B.kappa` with
+   vague priors, and the range and standard deviation with PC priors, and
+   turned the first into the range and standard deviation.
+4. Interpolated six points, with predictions from a stack of missing
+   responses.
+5. Gave a Weibull survival model a smooth effect of age.
+6. Let the standard deviation and the range of a process vary along the
+   interval through B-spline bases, and drew credible bands for them.
+7. Refitted the models with the forked builds of R-INLA and fmesher, and
+   named the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
