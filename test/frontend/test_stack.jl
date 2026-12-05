@@ -89,6 +89,15 @@ end
     # Duplicated effect rows are merged and their columns added.
     d = INLAStack(; data = (y = [1.0, 2.0],), A = [sparse([1.0 0.0; 0.0 2.0])], effects = [(u = [5, 5],)])
     @test d.A == reshape([1.0, 2.0], 2, 1) && stack_data(d).u == [5]
+    # R's lists as vectors: `A = list(1)` with `effects = list(list(...))` is the
+    # single block, and numbers are blocks when the effects list as many.
+    single = INLAStack(; data = (y = [1.0, 2.0],), A = 1, effects = (x = [0.3, 0.4],))
+    listed = INLAStack(; data = (y = [1.0, 2.0],), A = [1], effects = [(x = [0.3, 0.4],)])
+    @test listed.A == single.A == I(2) && stack_data(listed).x == stack_data(single).x
+    @test INLAStack(; data = (y = [1.0, 2.0],), A = A, effects = [(u = [1, 2],)]).A == A
+    two = INLAStack(; data = (y = [1.0, 2.0],), A = [1, 2], effects = [(x = [0.3, 0.4],), (z = [5, 6],)])
+    @test two.A == [1 0 2 0; 0 1 0 2]
+    @test_throws DimensionMismatch INLAStack(; data = (y = [1.0, 2.0],), A = 1, effects = [(x = [0.3, 0.4],), (z = [5, 6],)])
 end
 
 # R-INLA's control.fixed = list(expand.factor.strategy = "inla")

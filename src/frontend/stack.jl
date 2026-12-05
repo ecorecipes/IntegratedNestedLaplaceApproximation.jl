@@ -31,11 +31,10 @@ end
 # `INLAStack(; data, A, effects, tag, compress, remove_unused)` and `vcat(stacks...)`
 # (src/frontend/api_names.jl), R-INLA's inla.stack and inla.stack.join.
 function build_stack(; data, A, effects, tag::AbstractString = "", compress::Bool = true, remove_unused::Bool = true)
-    single = !(A isa Union{Tuple, AbstractVector}) || A isa AbstractVector{<:Real}
-    As = single ? Any[A] : collect(Any, A)
-    Es = single ? Any[effects] : collect(Any, effects)
+    As, Es = stack_blocks(A, effects)
     length(As) == length(Es) ||
-        throw(DimensionMismatch("A has $(length(As)) blocks but effects has $(length(Es))"))
+        throw(DimensionMismatch("A has $(counted(length(As), "block")) but effects has $(length(Es)); give one " *
+                                "A block per effect block, as vectors like R-INLA's lists"))
     blocks = map(enumerate(zip(As, Es))) do (k, (a, e))
         columns = recycle_columns(named_columns(e, "effect block $k"), stack_block_ncol(a), false,
                                   "effect block $k")
@@ -79,6 +78,18 @@ function build_stack(stacks::INLAStack...; compress::Bool = true, remove_unused:
     A = blockdiag((s.A for s in stacks)...)
     s = INLAStack(A, stack_namedtuple(data), stack_namedtuple(effects), tags, data_index, effects_index)
     return finish_stack(s, compress, remove_unused)
+end
+
+# The blocks of A and of the effects. A vector of numbers is one column, or,
+# with effects given as a vector of as many blocks, a number per block (R's
+# `A = list(1)`); a single A block takes the only block of such a vector.
+function stack_blocks(A, effects)
+    A isa Union{Tuple, AbstractVector} && !(A isa AbstractVector{<:Real}) && return collect(Any, A), collect(Any, effects)
+    is_block(e) = e isa Union{NamedTuple, Pair, AbstractDict} || Tables.istable(e)
+    effects isa Union{Tuple, AbstractVector} && !isempty(effects) && all(is_block, effects) ||
+        return Any[A], Any[effects]
+    numbers = A isa AbstractVector{<:Real} && length(A) == length(effects)
+    return (numbers ? collect(Any, A) : Any[A]), collect(Any, effects)
 end
 
 function finish_stack(s::INLAStack, compress::Bool, remove_unused::Bool)
