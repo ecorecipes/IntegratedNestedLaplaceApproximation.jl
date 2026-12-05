@@ -153,7 +153,9 @@ function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Inte
     loc = loc[:, 1:min(size(loc, 2), size(V, 2))]
     ours = mesh_invariants(V, T; segments = mesh_segment_pairs(mesh), delaunay)
     theirs = mesh_invariants(loc, tv; delaunay = false)
-    return like_invariants(ours, theirs; margin) && (T != tv || close_values(V, loc; rtol))
+    same = like_invariants(ours, theirs; margin) && (T != tv || close_values(V, loc; rtol))
+    same || @warn "The mesh differs from the golden's" ours theirs same_triangles = T == tv
+    return same
 end
 
 # The vertex pairs of a mesh's boundary and interior segments (constrained
@@ -246,18 +248,21 @@ otherwise, as many within `margin` (relative, or 3), and each group's total
 length (geodesic on a sphere) within 1e-9, relative.
 """
 function close_segments(a, b, g, a0, b0, g0; rtol::Real = 1e-12, margin::Real = 0.1)
-    size(a) == size(a0) && return g == g0 && close_values(a, a0; rtol) && close_values(b, b0; rtol)
-    abs(size(a, 1) - size(a0, 1)) <= max(3, margin * size(a0, 1)) || return false
+    size(a) == size(a0) && g == g0 && close_values(a, a0; rtol) && close_values(b, b0; rtol) && return true
     sphere = size(a0, 2) == 3 && any(!iszero, view(a0, :, 3))
     function lengths(a, b, g)
         total = Dict{Int, Float64}()
         for k in axes(a, 1)
-            total[g[k]] = get(total, g[k], 0.0) + edge_length(a[k, :], b[k, :], sphere, norm(a[k, :]))
+            group = g === nothing ? 0 : g[k]
+            total[group] = get(total, group, 0.0) + edge_length(a[k, :], b[k, :], sphere, norm(a[k, :]))
         end
         return total
     end
     ours, theirs = lengths(a, b, g), lengths(a0, b0, g0)
-    return keys(ours) == keys(theirs) && all(isapprox(ours[k], theirs[k]; rtol = 1e-9) for k in keys(theirs))
+    same = abs(size(a, 1) - size(a0, 1)) <= max(3, margin * size(a0, 1)) && keys(ours) == keys(theirs) &&
+           all(isapprox(ours[k], theirs[k]; rtol = 1e-9) for k in keys(theirs))
+    same || @warn "The segments differ from the golden's" size(a, 1) size(a0, 1) ours theirs
+    return same
 end
 
 triangle_orientation(a, b, c, sphere::Bool) =

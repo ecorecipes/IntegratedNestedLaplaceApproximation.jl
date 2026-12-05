@@ -104,17 +104,18 @@ function bru_mismatches(fit, o; correction = 0.0, skip = (), tol = nothing)
     function check_within(label, ours, golden)
         sd = gvec(golden.data[:sd])
         n = min(nrow(ours), length(sd))
-        worst = 0.0
+        worst, at = 0.0, ""
         for c in String.(golden.columns)
             ("$label.$c" in skip || c in ("ID", "kld")) && continue
             c in names(ours) || (push!(out, "$label: no column $c"); continue)
             a, b = Float64.(ours[1:n, c]), gvec(golden.data[Symbol(c)])[1:n]
             for i in 1:n
                 isequal(a[i], b[i]) && continue
-                worst = max(worst, abs(a[i] - b[i]) / (c == "sd" ? abs(b[i]) : sd[i]))
+                gap = abs(a[i] - b[i]) / (c == "sd" ? abs(b[i]) : sd[i])
+                gap > worst && ((worst, at) = (gap, "$c of row $i: $(a[i]) for $(b[i])"))
             end
         end
-        worst <= tol.sd || push!(out, "$label: $(round(worst; sigdigits = 2)) sds")
+        worst <= tol.sd || push!(out, "$label: $(round(worst; sigdigits = 2)) sds ($at)")
     end
     check("summary_fixed", fit.summary_fixed, o.summary_fixed)
     haskey(o, :summary_random) && foreach(k -> check("summary_random.$k", fit.summary_random[String(k)], o.summary_random[k]),
