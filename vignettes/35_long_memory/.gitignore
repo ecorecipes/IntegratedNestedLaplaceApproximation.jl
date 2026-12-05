@@ -1,0 +1,7 @@
+# The Nile's minima from longmemo (GPL >= 2) and the temperature reconstruction of
+# Moberg et al. (2005) from NOAA (no licence for redistribution): downloaded and
+# written by R/35_long_memory.qmd when it is rendered.
+NileMin.R
+nile.csv
+nhtemp-moberg2005.txt
+moberg.csv

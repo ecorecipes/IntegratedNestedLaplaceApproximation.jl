@@ -7,6 +7,7 @@
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
 using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist
 using CSV, DataFrames, Random
+using LinearAlgebra: Symmetric, cholesky
 
 function out(df, dir, file)
     mkpath(dir)
@@ -165,6 +166,16 @@ const generators = Dict{String, Function}(
         student = exp.(h ./ 2) .* sqrt(3 / 5) .* rand(rng, TDist(5), n)
         out(DataFrame(t = 1:n, h = round.(h; digits = 6), normal = round.(normal; digits = 6),
                       student = round.(student; digits = 6)), "34_stochastic_volatility", "simulated.csv")
+    end,
+    # Fractional Gaussian noise with Hurst exponent 0.8 and variance 1 at 1,000
+    # times, exactly: the Cholesky factor of its Toeplitz covariance times
+    # standard normal draws.
+    "35_long_memory" => function ()
+        rng = Xoshiro(20261210)
+        n, H = 1000, 0.8
+        γ(k) = (abs(k + 1)^(2H) - 2 * abs(k)^(2H) + abs(k - 1)^(2H)) / 2
+        x = cholesky(Symmetric([γ(i - j) for i in 1:n, j in 1:n])).L * randn(rng, n)
+        out(DataFrame(t = 1:n, y = round.(x; digits = 6)), "35_long_memory", "fgn.csv")
     end,
 )
 
