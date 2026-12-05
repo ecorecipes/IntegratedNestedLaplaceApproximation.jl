@@ -1,0 +1,478 @@
+---
+title: "Frailty models and recurrent events with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Survival times are often grouped: the infections of one patient, the
+readmissions of another. Times in a group share risks that the covariates
+do not record, so they are not independent. A **frailty** is a random
+effect of the group on the hazard, which multiplies it by $e^{v_i}$
+[@mcgilchrist1991regression]:
+
+$$
+h_{ij}(t) = h_0(t)\, \exp(\eta_{ij} + v_i),
+$$
+
+for event $j$ of group $i$. A Gaussian $v_i \sim N(0, \sigma^2)$ makes the
+frailty $e^{v_i}$ log-normal, and the model a latent Gaussian model; a
+gamma frailty, the classical choice, can be had through a second
+likelihood that gives $v_i$ a log-gamma density. When a terminal event,
+such as death, ends the recurrent events, a **joint frailty model** shares
+the frailty between the two hazards, scaled in the second by $\gamma$
+[@liu2004shared]:
+
+$$
+r_{ij}(t) = r_0(t)\, \exp(\mathbf{x}_i^\top \boldsymbol\beta + v_i), \qquad
+\lambda_i(t) = \lambda_0(t)\, \exp(\mathbf{x}_i^\top \boldsymbol\alpha + \gamma v_i),
+$$
+
+so that $\gamma > 0$ when the patients readmitted more often also die
+sooner.
+
+| Term | Meaning |
+|:--|:--|
+| $h_{ij}$, $h_0$ | the hazard of event $j$ of group $i$, and the baseline hazard |
+| $v_i$, $\sigma$ | the log frailty of group $i$, and its standard deviation |
+| $r_{ij}$, $\lambda_i$ | the hazards of readmission and of death in the joint model |
+| $\boldsymbol\beta$, $\boldsymbol\alpha$ | their coefficients |
+| $\gamma$ | the scale of the frailty in the hazard of death |
+
+The vignette follows the frailty models of @rustand2026bayesian
+[secs 2.10–2.11] and @alvares2024bayesian, the kidney infection example of
+@wang2018bayesian [ch. 6], and @gomezrubio2020bayesianinference
+[sec. 10.6]. The kidney data are R-INLA's; the readmission data come from
+the R package frailtypack [@rondeau2012frailtypack]. The models are fitted
+with integrated nested Laplace approximations [INLA, @rue2009approximate]
+in R-INLA [@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../38_frailty_recurrent.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+`export_data.R` writes R-INLA's `Kidney` data to a CSV file, which both
+vignettes read:
+
+```{r}
+kidney <- read.csv("../kidney.csv")
+head(kidney)
+```
+
+The 38 patients of @mcgilchrist1991regression used portable dialysis
+equipment. `time` is the time from the insertion of a catheter to an
+infection at its site (`event` = 1), or to its removal for another reason
+(`event` = 0), in days; each patient has two such times. The covariates
+are `age`, `sex` (1 for women) and the kind of kidney `disease`, one of
+four, whose first three kinds the indicators `dis1`, `dis2` and `dis3`
+mark.
+
+```{r}
+c(patients = length(unique(kidney$ID)), times = nrow(kidney), infections = sum(kidney$event))
+```
+
+## The model
+
+The hazard of infection $j$ of patient $i$ is that of a Weibull
+proportional hazards model,
+
+$$
+h_{ij}(t) = \alpha t^{\alpha - 1} \exp(\beta_0 + \beta_{\text{age}}\, \text{age}_i +
+\beta_{\text{sex}}\, \text{sex}_i + \beta_{\text{disease}_i} + v_i),
+$$
+
+with a frailty $v_i$ of the patient, an `iid` effect. Its precision
+$1/\sigma^2$ has a penalised complexity (PC) prior
+[@simpson2017penalising], $P(\sigma > 1) = 0.01$, which INLAjoint's
+authors suggest in place of its default inverse gamma prior on the
+variance [@rustand2026bayesian, sec. 2.12]. The Weibull shape has R-INLA's
+default PC prior, and the fixed effects R-INLA's default priors: flat for
+the intercept, and $N(0, 1000)$ for the others.
+
+```{r}
+pc_frailty <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula0 <- inla.surv(time, event) ~ age + sex + dis1 + dis2 + dis3
+formula <- update(formula0, . ~ . + f(ID, model = "iid", hyper = pc_frailty))
+```
+
+## Fitting the model
+
+The model is fitted with and without the frailty:
+
+```{r}
+compute <- list(dic = TRUE, waic = TRUE)
+fit_weibull <- inla(formula, family = "weibullsurv", data = kidney, control.compute = compute)
+fit_independent <- inla(formula0, family = "weibullsurv", data = kidney, control.compute = compute)
+```
+
+## Results
+
+### The covariates and the frailty
+
+```{r}
+fit_weibull$summary.fixed[, 1:5]
+```
+
+The coefficients are log hazard ratios. Women's hazard of infection is
+about a fifth of men's, $e^{-1.69} = 0.18$, with a 95% credible interval
+from 0.08 to 0.39; age makes no difference, and the hazard is higher with
+the first three kinds of disease than with the fourth, which only four
+patients had, with wide intervals. Without the frailty the effect of sex
+is a little weaker, as a model that leaves out shared risks makes hazard
+ratios closer to 1:
+
+```{r}
+data.frame(frailty = fit_weibull$summary.fixed[, "mean"], independent = fit_independent$summary.fixed[, "mean"],
+           row.names = rownames(fit_weibull$summary.fixed))
+```
+
+```{r}
+fit_weibull$summary.hyperpar[, 1:5]
+```
+
+The posterior of the standard deviation of the log frailty, $\sigma$,
+follows from that of the log precision $\theta = \log(1/\sigma^2)$, as
+$\sigma = e^{-\theta/2}$:
+
+```{r}
+sigma <- inla.tmarginal(function(theta) exp(-theta / 2), fit_weibull$internal.marginals.hyperpar[["Log precision for ID"]])
+unlist(inla.zmarginal(sigma, silent = TRUE)[c("mean", "sd", "quant0.025", "quant0.5", "quant0.975")])
+```
+
+Its posterior is wide, from 0.08 to 1.6: two times for each of 38
+patients say little about how much their frailties vary.
+
+### The patients' frailties
+
+```{r}
+#| label: fig-frailties
+#| fig-cap: "Posterior means and 95% credible intervals of the patients' log frailties, $v_i$, in increasing order."
+#| fig-height: 3.5
+frailties <- fit_weibull$summary.random$ID
+frailties$rank <- rank(frailties$mean, ties.method = "first")
+ggplot(frailties, aes(rank, mean)) +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey50") +
+    geom_pointrange(aes(ymin = `0.025quant`, ymax = `0.975quant`), size = 0.2) +
+    labs(x = "patient, in order of the posterior mean", y = "log frailty") +
+    theme_minimal()
+```
+
+The patients' frailties are shrunk towards 0, and all their credible
+intervals contain it: no patient stands out.
+
+## A Cox model with a frailty
+
+The frailty enters a Cox model in the same way. The baseline is a step
+function on 15 intervals, whose log is a first-order random walk with the
+PC prior of @rustand2026bayesian [sec. 2.12], $P(\sigma_b > 0.5) = 0.01$:
+
+```{r}
+hazard <- list(model = "rw1", n.intervals = 15, hyper = list(prec = list(prior = "pc.prec", param = c(0.5, 0.01))))
+fit_cox <- inla(formula, family = "coxph", data = kidney, control.hazard = hazard, control.compute = compute)
+fit_cox$summary.fixed[, 1:5]
+fit_cox$summary.hyperpar[, 1:5]
+```
+
+The Cox model gives about the same effect of sex, and a smaller frailty,
+whose standard deviation is about 0.24 at the posterior median of its
+precision. The precision of the baseline's random walk is large: the
+baseline hazard is nearly constant, as the Weibull shape, close to 1,
+says too.
+
+## Recurrent events
+
+The readmission data follow 403 patients operated on for colorectal
+cancer at a hospital in Barcelona, from their surgery to their death or
+the end of the study, and record each readmission to hospital
+[@gonzalez2005sex]. They are distributed with frailtypack under the GNU
+General Public License, so they are not part of this repository: this
+vignette reads them from frailtypack's repository on CRAN's GitHub
+mirror, at a fixed commit (version 3.8.2), and writes the CSV file that
+the Julia vignette reads (render this vignette first).
+
+```{r}
+frailtypack <- "https://raw.githubusercontent.com/cran/frailtypack/9748ae2fc38984e5fa6d028611a624785637b21d"
+connection <- url(paste0(frailtypack, "/data/readmission.rda"), "rb")
+compressed <- readBin(connection, "raw", 1e7)
+close(connection)
+packaged <- new.env()
+load(rawConnection(memDecompress(compressed, "unknown")), envir = packaged)
+readmission <- packaged$readmission
+readmission[] <- lapply(readmission, function(v) if (is.factor(v)) as.character(v) else v)
+write.csv(readmission, "../readmission.csv", row.names = FALSE, quote = FALSE)
+head(readmission)
+```
+
+Each row is a stretch of a patient's follow-up: `time` days from the
+surgery or the previous readmission, `t.start` and `t.stop` the days at
+its ends, `event` 1 if it ended in a readmission, and `death` 1 on the
+last row of a patient who died. The covariates are `sex`, chemotherapy
+`chemo`, and the cancer's Dukes stage `dukes` (A–B, C or D); the
+Charlson comorbidity index `charlson` changes with time, and is left out
+here.
+
+```{r}
+c(patients = length(unique(readmission$id)), readmissions = sum(readmission$event),
+  deaths = sum(readmission$death))
+```
+
+The times between readmissions, the **gap times**, in years, are the
+responses of a Weibull model with a frailty of the patient: each
+readmission restarts the clock, and the frailty makes a patient's gap
+times alike.
+
+```{r}
+readmission$gap <- readmission$time / 365.25
+readmission$female <- as.numeric(readmission$sex == "Female")
+readmission$chemo <- as.numeric(readmission$chemo == "Treated")
+readmission$dukesC <- as.numeric(readmission$dukes == "C")
+readmission$dukesD <- as.numeric(readmission$dukes == "D")
+fit_recurrent <- inla(inla.surv(gap, event) ~ female + chemo + dukesC + dukesD + f(id, model = "iid", hyper = pc_frailty),
+                      family = "weibullsurv", data = readmission, control.compute = compute)
+fit_recurrent$summary.fixed[, 1:5]
+fit_recurrent$summary.hyperpar[, 1:5]
+```
+
+Women are readmitted less often than men, with a hazard ratio of
+$e^{-0.47} = 0.62$, as @gonzalez2005sex found, and the more advanced
+cancers more often; chemotherapy makes little difference. The Weibull
+shape, about 0.64, makes the hazard of readmission fall with the time
+since the surgery or the last readmission. The frailty's standard
+deviation, about $1/\sqrt{1.71} = 0.76$, makes patients' rates of
+readmission vary about two-fold either way.
+
+## Gamma frailty
+
+A gamma frailty, $e^{v_i} \sim \text{Gamma}(a, a)$ with mean 1 and
+variance $1/a$, is not Gaussian, but R-INLA's `loggammafrailty`
+likelihood gives it its density. It ignores its response and is the
+density of its linear predictor, the log-gamma density of $v_i$; with a
+nearly flat Gaussian prior on the `iid` effect, a second block of
+observations, one per patient, whose predictor is $v_i$, then makes the
+frailty gamma. The precision $a$ gets the same PC prior as the
+log-normal frailty's, as $1/\sqrt{a}$ is close to the standard deviation
+of $v_i$. The response is a list of the two blocks' responses, with `NA`
+in the other block's rows, and each block has its own covariates, zero
+in the other:
+
+```{r}
+n <- nrow(readmission)
+m <- max(readmission$id)
+zeros <- rep(0, m)
+gamma_data <- list(Y = list(inla.surv(c(readmission$gap, rep(NA, m)), c(readmission$event, rep(NA, m))),
+                            c(rep(NA, n), zeros)),
+                   a0 = c(rep(1, n), zeros), female = c(readmission$female, zeros), chemo = c(readmission$chemo, zeros),
+                   dukesC = c(readmission$dukesC, zeros), dukesD = c(readmission$dukesD, zeros),
+                   id = c(readmission$id, seq_len(m)))
+flat <- list(prec = list(initial = -10, fixed = TRUE))
+gamma_prior <- list(hyper = list(prec = list(prior = "pc.prec", param = c(1, 0.01))))
+fit_gamma <- inla(Y ~ -1 + a0 + female + chemo + dukesC + dukesD + f(id, model = "iid", hyper = flat),
+                  family = c("weibullsurv", "loggammafrailty"), data = gamma_data,
+                  control.family = list(list(), gamma_prior))
+fit_gamma$summary.fixed[, 1:5]
+fit_gamma$summary.hyperpar[, 1:5]
+```
+
+The gamma frailty's precision is about 2.4, and the standard deviation of
+its logarithm, $\sqrt{\psi'(a)}$ with $\psi'$ the trigamma function,
+about 0.71, close to the log-normal frailty's 0.76. The coefficients
+barely change: the frailty's distribution matters little here.
+
+## A joint frailty model
+
+The patients' deaths add a second survival model, with one row per
+patient: the time from the surgery to death or the end of follow-up. Its
+frailty is a copy of the readmissions' frailty, scaled by $\gamma$
+(`copy` with `fixed = FALSE`), to which we give a normal prior with mean
+0 and standard deviation 1, neutral as to the sign of the association.
+The data have the two models' rows, one after the other, each block with
+its own intercept and covariates, and its own frailty index, `NA` in the
+other block:
+
+```{r}
+patients <- readmission[!duplicated(readmission$id, fromLast = TRUE), ]
+patients$followup <- patients$t.stop / 365.25
+n2 <- nrow(patients)
+joint_data <- list(Y = list(inla.surv(c(readmission$gap, rep(NA, n2)), c(readmission$event, rep(NA, n2))),
+                            inla.surv(c(rep(NA, n), patients$followup), c(rep(NA, n), patients$death))),
+                   mu1 = c(rep(1, n), rep(0, n2)), mu2 = c(rep(0, n), rep(1, n2)),
+                   id1 = c(readmission$id, rep(NA, n2)), id2 = c(rep(NA, n), patients$id))
+for (covariate in c("female", "chemo", "dukesC", "dukesD")) {
+    joint_data[[paste0(covariate, "_r")]] <- c(readmission[[covariate]], rep(0, n2))
+    joint_data[[paste0(covariate, "_d")]] <- c(rep(0, n), patients[[covariate]])
+}
+association <- list(beta = list(prior = "normal", param = c(0, 1)))
+formula_joint <- Y ~ -1 + mu1 + female_r + chemo_r + dukesC_r + dukesD_r + mu2 + female_d + chemo_d + dukesC_d +
+    dukesD_d + f(id1, model = "iid", hyper = pc_frailty) + f(id2, copy = "id1", fixed = FALSE, hyper = association)
+fit_joint <- inla(formula_joint, family = c("weibullsurv", "weibullsurv"), data = joint_data,
+                  control.compute = compute)
+fit_joint$summary.fixed[, 1:5]
+fit_joint$summary.hyperpar[, 1:5]
+```
+
+The frailty's standard deviation is about $1/\sqrt{1.5} = 0.82$, and
+$\gamma$ is about 1.25, with a 95% credible interval from 0.78 to 1.72:
+the patients who are readmitted more often also die sooner, their hazard
+of death multiplied by $e^{1.25 v_i}$. Women's lower hazard of
+readmission remains, and the hazard of death rises steeply with the Dukes
+stage; the patients given chemotherapy died sooner, which an
+observational study cannot attribute to the treatment. The death model's
+Weibull shape, about 1.23, makes its hazard grow with the time since the
+surgery.
+
+```{r}
+#| label: fig-association
+#| fig-cap: "Posterior density of $\\gamma$, the scale of the readmissions' frailty in the hazard of death."
+#| fig-height: 3
+ggplot(as.data.frame(fit_joint$marginals.hyperpar[["Beta for id2"]]), aes(x, y)) +
+    geom_line() +
+    geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+    labs(x = expression(gamma), y = "density") +
+    theme_minimal()
+```
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(weibull = fit_weibull, independent = fit_independent, cox = fit_cox, recurrent = fit_recurrent,
+                      gamma = fit_gamma, joint = fit_joint)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(kidney, readmission, gamma_data, joint_data) {
+    pc_frailty <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    formula0 <- inla.surv(time, event) ~ age + sex + dis1 + dis2 + dis3
+    formula <- update(formula0, . ~ . + f(ID, model = "iid", hyper = pc_frailty))
+    compute <- list(dic = TRUE, waic = TRUE)
+    hazard <- list(model = "rw1", n.intervals = 15,
+                   hyper = list(prec = list(prior = "pc.prec", param = c(0.5, 0.01))))
+    flat <- list(prec = list(initial = -10, fixed = TRUE))
+    gamma_prior <- list(hyper = list(prec = list(prior = "pc.prec", param = c(1, 0.01))))
+    association <- list(beta = list(prior = "normal", param = c(0, 1)))
+    formula_joint <- Y ~ -1 + mu1 + female_r + chemo_r + dukesC_r + dukesD_r + mu2 + female_d + chemo_d + dukesC_d +
+        dukesD_d + f(id1, model = "iid", hyper = pc_frailty) + f(id2, copy = "id1", fixed = FALSE, hyper = association)
+    fits <- list(
+        weibull = inla(formula, family = "weibullsurv", data = kidney, control.compute = compute),
+        independent = inla(formula0, family = "weibullsurv", data = kidney, control.compute = compute),
+        cox = inla(formula, family = "coxph", data = kidney, control.hazard = hazard, control.compute = compute),
+        recurrent = inla(inla.surv(gap, event) ~ female + chemo + dukesC + dukesD +
+                             f(id, model = "iid", hyper = pc_frailty),
+                         family = "weibullsurv", data = readmission, control.compute = compute),
+        gamma = inla(Y ~ -1 + a0 + female + chemo + dukesC + dukesD + f(id, model = "iid", hyper = flat),
+                     family = c("weibullsurv", "loggammafrailty"), data = gamma_data,
+                     control.family = list(list(), gamma_prior)),
+        joint = inla(formula_joint, family = c("weibullsurv", "weibullsurv"), data = joint_data,
+                     control.compute = compute))
+    list(fits = fits, build = rinla_build())
+}, kidney = kidney, readmission = readmission, gamma_data = gamma_data, joint_data = joint_data)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and hyperparameters, in units of the
+forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The models differ little. The log marginal likelihoods of the models with
+a Weibull baseline are higher by $\lambda - \log \lambda \approx 3.39$
+for each Weibull shape's PC prior, of rate $\lambda = 5$, twice in the
+joint model: the official build's PC prior on the shape adds $\lambda$
+where its density has $\log \lambda$ ([R-INLA bug
+029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
+Through the rounding of R-INLA's optimisation, the constant also moves
+the joint model's summaries by up to 5e-3 posterior standard deviations,
+as a refit with the official program plus that fix shows. The kidney
+model with a frailty differs by up to 0.02 posterior standard deviations,
+in the summaries of the frailty's precision, whose posterior is flat with
+a long right tail; refits with the official program plus one fix differ
+from both builds by as much, so that the difference comes from the path
+of R-INLA's optimisation over this flat posterior rather than from one
+fix. The other differences are in the last digits.
+
+## Summary
+
+In this vignette we:
+
+1. Read the kidney infection and the readmission data.
+2. Fitted Weibull models of the kidney infections with and without a
+   log-normal frailty of the patient, and saw the frailty sharpen the
+   effect of sex.
+3. Drew the patients' frailties, and fitted a Cox model with the same
+   frailty.
+4. Fitted the gap times between readmissions with a log-normal frailty,
+   and with a gamma frailty through a second likelihood.
+5. Fitted a joint frailty model of readmissions and death, whose
+   frailty is shared and scaled, and estimated the association.
+6. Refitted the models with R-INLA's forked build, and named the fixes
+   behind the differences.
+
+## References
+
+::: {#refs}
+:::

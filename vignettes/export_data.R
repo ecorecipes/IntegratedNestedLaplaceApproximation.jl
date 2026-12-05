@@ -81,9 +81,36 @@ exports <- list(
         out(epil(), "09_model_criteria", "epil.csv")
         out(nc_sids(), "09_model_criteria", "sids.csv")
     },
+    ## Not a package's data: the temporal example of Adin et al. (2024,
+    ## Section 3.1), simulated with the seed and calls of the paper's code, so
+    ## that the series is the one analysed there.
+    "10_cross_validation" = function() {
+        set.seed(123)
+        n <- 2000
+        rho <- 0.9
+        radiation <- as.numeric(arima.sim(model = list(ar = rho), n = n, sd = sqrt(1 - rho^2)))
+        temperature <- 30 + radiation + rnorm(n, sd = 0.05)
+        out(data.frame(time = seq_len(n), radiation = radiation, radiation_sq = sign(radiation) * radiation^2,
+                       temperature = temperature), "10_cross_validation", "temperature.csv")
+    },
     "12_glmm_binomial" = function() {
         data(Seeds, package = "INLA")
         out(Seeds, "12_glmm_binomial", "seeds.csv")
+    },
+    ## boot's nitrofen (licence "Unlimited") in long form: one row per flea
+    ## (id) and brood.
+    "15_glmm_counts_binary" = function() {
+        data(nitrofen, package = "boot")
+        out(data.frame(id = rep(seq_len(nrow(nitrofen)), each = 3), conc = rep(nitrofen$conc, each = 3),
+                       brood = rep(1:3, nrow(nitrofen)),
+                       live = as.vector(t(as.matrix(nitrofen[, c("brood1", "brood2", "brood3")])))),
+            "15_glmm_counts_binary", "nitrofen.csv")
+    },
+    "23_quantile_regression" = function() {
+        data(Scotland, package = "INLA")
+        out(Scotland, "23_quantile_regression", "scotland.csv")
+        out(graph_edges(system.file("demodata/scotland.graph", package = "INLA")), "23_quantile_regression",
+            "scotland_graph.csv")
     },
     "30_seasonal_time_series" = function() {
         data(Tokyo, Drivers, package = "INLA")
@@ -185,10 +212,23 @@ exports <- list(
         out(data.frame(county = xy[, "L3"], part = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
             "49_multivariate_areal", "nc_map.csv")
     },
-    ## The old vignette still to be rewritten (wave 2: 37).
-    "04_survival" = function() {
+    ## Leukaemia survival in north-west England (survival time in days,
+    ## censoring indicator, residence scaled to the unit square, age, sex,
+    ## white blood cell count, Townsend deprivation index, district) and the
+    ## outline of its 24 districts: their union, simplified to within 0.002,
+    ## one row per vertex, with its polygon and ring (1: outer). As old 17's.
+    "41_spatial_survival" = function() {
+        data(Leuk, package = "INLA")
+        out(Leuk[, c("time", "cens", "xcoord", "ycoord", "age", "sex", "wbc", "tpi", "district")],
+            "41_spatial_survival", "leuk.csv", quote = FALSE)
+        outline <- sf::st_simplify(sf::st_union(sf::st_as_sf(nwEngland)), dTolerance = 0.002)
+        xy <- sf::st_coordinates(outline)
+        out(data.frame(polygon = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
+            "41_spatial_survival", "nwengland.csv", quote = FALSE)
+    },
+    "38_frailty_recurrent" = function() {
         data(Kidney, package = "INLA")
-        out(Kidney, "04_survival", "kidney.csv")
+        out(Kidney, "38_frailty_recurrent", "kidney.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

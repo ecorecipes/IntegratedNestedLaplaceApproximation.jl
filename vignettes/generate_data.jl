@@ -60,6 +60,16 @@ const generators = Dict{String, Function}(
         y2 = [rand(rng, Poisson(exp(0.5 + 0.8 * e))) for e in eta1]
         out(DataFrame(t = t, x = x, u = u, y1 = y1, y2 = y2), "48_multiple_likelihoods", "joint.csv")
     end,
+    # A function whose smoothness varies, after Faraway's example of
+    # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
+    # observed with noise of sd 0.2.
+    "29_gp_regression" => function ()
+        rng = Xoshiro(20261204)
+        x = round.(range(0, 1; length = 100); digits = 6)
+        f = sin.(2π .* x .^ 3) .^ 3
+        y = round.(f .+ 0.2 .* randn(rng, length(x)); digits = 4)
+        out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "29_gp_regression", "nonstationary.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS

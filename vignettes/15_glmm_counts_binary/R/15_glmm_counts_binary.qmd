@@ -1,0 +1,363 @@
+---
+title: "Poisson and binary GLMMs, and replicated AR(1) effects, with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A **generalised linear mixed model** (GLMM) adds random effects to the
+linear predictor of a generalised linear model, to describe responses
+that are counts or binary, and grouped [@fong2010bayesian]. For response
+$j$ of unit $i$,
+
+$$
+y_{ij} \sim F(\mu_{ij}), \qquad g(\mu_{ij}) = \eta_{ij} = x_{ij}^\top \beta + u_i,
+$$
+
+where $F$ is a Poisson or Bernoulli distribution, $g$ its link (log or
+logit) and $u_i$ a random effect of unit $i$. An effect for each
+observation, $\eta_{ij} = x_{ij}^\top \beta + u_i + \varepsilon_{ij}$,
+describes variation beyond the Poisson's (overdispersion). For a unit
+observed repeatedly in time, the random effect can change from one
+observation to the next, as a first-order autoregressive (AR(1)) process
+of each unit, $u_{it} = \rho\, u_{i,t-1} + e_{it}$.
+
+| Term | Meaning |
+|:--|:--|
+| $y_{ij}$ | a count or a binary response |
+| $\beta$ | the fixed effects, on the scale of the link |
+| $u_i$ | the random effect of unit $i$ (a flea, a child) |
+| $\varepsilon_{ij}$ | an observation-level random effect |
+| $u_{it}$, $\rho$ | an AR(1) process for each unit, and its correlation |
+
+The vignette follows the nitrofen and Ohio examples of
+@wang2018bayesian [ch. 5], and of @faraway2024worked: the live offspring
+of water fleas exposed to a herbicide [@davison1997bootstrap], and the
+wheezing of children followed from age 7 to 10
+[@fitzmaurice1993likelihood]. The models are fitted with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../15_glmm_counts_binary.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+Fifty water fleas (*Ceriodaphnia dubia*) were kept, ten each, at five
+concentrations `conc` of the herbicide nitrofen, and their live offspring
+`live` were counted in each of three broods [@davison1997bootstrap]. The
+data come from the boot package, and are exported, one row per flea and
+brood, by the vignettes' `export_data.R`:
+
+```{r}
+nitrofen <- read.csv("../nitrofen.csv")
+nitrofen$sconc <- nitrofen$conc / 300
+nitrofen$brood <- factor(nitrofen$brood)
+head(nitrofen, 3)
+```
+
+```{r}
+#| label: fig-nitrofen
+#| fig-cap: "Live offspring of the water fleas against the concentration of nitrofen, by brood."
+#| fig-height: 3.5
+ggplot(nitrofen, aes(conc, live, shape = brood)) +
+    geom_point(position = position_dodge(width = 25)) +
+    labs(x = "nitrofen concentration (micrograms per litre)", y = "live offspring") +
+    theme_minimal()
+```
+
+## The model
+
+The counts are Poisson, with a log rate that depends on the scaled
+concentration (`sconc`, `conc`/300), the brood and their interaction,
+and a random effect for each flea, with R-INLA's default priors
+[@wang2018bayesian, ch. 5]:
+
+$$
+\text{live}_{ij} \sim \text{Poisson}(\lambda_{ij}), \qquad
+\log\lambda_{ij} = \beta_j + \gamma_j\,\text{sconc}_i + u_i, \qquad u_i \sim N(0, \sigma_u^2),
+$$
+
+for flea $i$ and brood $j$.
+
+```{r}
+formula_flea <- live ~ sconc * brood + f(id, model = "iid")
+```
+
+## Fitting the model
+
+`control.compute` asks for DIC, WAIC and the conditional predictive
+ordinates (CPO) and probability integral transforms (PIT) of the
+observations [@held2010posterior]:
+
+```{r}
+compute <- list(dic = TRUE, waic = TRUE, cpo = TRUE)
+fit_flea <- inla(formula_flea, family = "poisson", data = nitrofen, control.compute = compute)
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fit_flea$summary.fixed
+```
+
+On the scale of the counts, the exponentials of the effects are
+multiplicative:
+
+```{r}
+exp(fit_flea$summary.fixed[-1, c("0.025quant", "0.5quant", "0.975quant")])
+```
+
+In the first brood the concentration has no clear effect: the
+multiplicative effect of 300 µg/l has a 95% credible interval from 0.62
+to 1.47. At concentration 0 the second and third broods are three to four
+times as large as the first, but the herbicide reduces them sharply: the
+interactions multiply the effect of 300 µg/l by about 0.19 in the second
+brood and 0.16 in the third, relative to the first.
+
+### The fleas' random effects
+
+```{r}
+fit_flea$summary.hyperpar
+inla.emarginal(function(x) 1 / sqrt(x), fit_flea$marginals.hyperpar[[1]])
+```
+
+The fleas differ: the posterior mean of the standard deviation of their
+effects is about 0.29, so that a flea one standard deviation above the
+average has about a third more offspring.
+
+### Model checking
+
+The CPO of an observation is its predictive density given all the others;
+the observations with the smallest CPO are those the model predicts
+worst:
+
+```{r}
+#| label: fig-cpo
+#| fig-cap: "Logarithms of the conditional predictive ordinates of the counts."
+#| fig-height: 3
+ggplot(data.frame(observation = seq_len(nrow(nitrofen)), cpo = fit_flea$cpo$cpo), aes(observation, log(cpo))) +
+    geom_point() +
+    labs(x = "observation", y = "log CPO") +
+    theme_minimal()
+```
+
+```{r}
+nitrofen[which.min(fit_flea$cpo$cpo), ]
+```
+
+The count the model predicts worst is flea 45's 10 offspring in its
+second brood, at the highest concentration, 310 µg/l, at which the other
+nine fleas had none in their second brood.
+
+## Overdispersion
+
+An observation-level random effect, `f(obs, model = "iid")` with one level
+for each count, allows for more variation than the Poisson's, beyond the
+fleas' own:
+
+```{r}
+nitrofen$obs <- seq_len(nrow(nitrofen))
+fit_overdispersed <- inla(live ~ sconc * brood + f(id, model = "iid") + f(obs, model = "iid"), family = "poisson",
+                          data = nitrofen, control.compute = compute)
+fit_overdispersed$summary.hyperpar
+counts_fits <- list("flea effects" = fit_flea, "flea and observation effects" = fit_overdispersed)
+data.frame(model = names(counts_fits), DIC = sapply(counts_fits, function(f) f$dic$dic),
+           WAIC = sapply(counts_fits, function(f) f$waic$waic), row.names = NULL)
+```
+
+The observation-level effects are negligible: their precision is large,
+with a posterior median of about 15,000, so that their standard deviation
+is about 0.01, and DIC and WAIC hardly change. Given the fleas' effects,
+the counts show no overdispersion.
+
+## A binary GLMM with AR(1) effects
+
+The Ohio data record whether each of 537 children wheezed (`resp`) at
+ages 7, 8, 9 and 10 (`age`, from -2 to 1), and whether their mother
+smoked in the first year of the study (`smoke`) [@fitzmaurice1993likelihood].
+They are distributed with brinla under the GNU General Public License, so
+they are not part of this repository: this vignette reads them from
+brinla's repository, at a fixed commit, and writes the CSV file that the
+Julia vignette reads (render this vignette first).
+
+```{r}
+brinla <- "https://raw.githubusercontent.com/julianfaraway/brinla/80c4ea33c4319f194d9212e8b9dfde34396be662"
+connection <- url(paste0(brinla, "/data/ohio.rda"), "rb")
+compressed <- readBin(connection, "raw", 1e7)
+close(connection)
+load(rawConnection(memDecompress(compressed, "unknown")))
+write.csv(ohio, "../ohio.csv", row.names = FALSE)
+c(children = length(unique(ohio$id)), wheezes = sum(ohio$resp), smoking_mothers = sum(ohio$smoke) / 4)
+```
+
+The log odds of wheezing depend on the age, as a factor (`agef`, in
+years), and on the mother's smoking. Each child has a random effect: a
+random intercept, the same at every visit, or an AR(1) process over the
+four visits (`visit`), with `replicate` giving each child (`child`) an
+independent copy of the process, all sharing its hyperparameters
+[@wang2018bayesian, ch. 5]:
+
+```{r}
+ohio$agef <- factor(ohio$age + 9)
+ohio$visit <- ohio$age + 3
+ohio$child <- ohio$id + 1
+compute <- list(dic = TRUE, waic = TRUE)
+fit_intercept <- inla(resp ~ agef + smoke + f(child, model = "iid"), family = "binomial", data = ohio,
+                      control.compute = compute)
+fit_ar1 <- inla(resp ~ agef + smoke + f(visit, model = "ar1", replicate = child), family = "binomial",
+                data = ohio, control.compute = compute)
+fit_intercept$summary.hyperpar
+fit_ar1$summary.fixed
+fit_ar1$summary.hyperpar
+```
+
+The odds ratios of the ages, against age 7, and of the mother's smoking:
+
+```{r}
+exp(fit_ar1$summary.fixed[-1, c("0.025quant", "0.5quant", "0.975quant")])
+```
+
+Wheezing is less likely at age 10 than at 7, with an odds ratio of about
+0.57 (95% credible interval 0.38 to 0.86), and more likely for the
+children of smoking mothers, with an odds ratio of about 1.5, whose 95%
+interval, from 0.92 to 2.37, includes 1.
+
+```{r}
+binary_fits <- list("random intercepts" = fit_intercept, "AR(1)" = fit_ar1)
+data.frame(model = names(binary_fits), DIC = sapply(binary_fits, function(f) f$dic$dic),
+           WAIC = sapply(binary_fits, function(f) f$waic$waic), row.names = NULL)
+```
+
+DIC and WAIC prefer the AR(1) process to the random intercepts, by about
+110 and 85. Its correlation between successive visits is high, about
+0.98, so that a child's effect changes slowly from visit to visit; the
+random intercept, which cannot change at all, fits the data worse.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(flea = fit_flea, overdispersed = fit_overdispersed, intercept = fit_intercept, ar1 = fit_ar1)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(nitrofen, ohio) {
+    counts <- list(dic = TRUE, waic = TRUE, cpo = TRUE)
+    binary <- list(dic = TRUE, waic = TRUE)
+    fits <- list(
+        flea = inla(live ~ sconc * brood + f(id, model = "iid"), family = "poisson", data = nitrofen,
+                    control.compute = counts),
+        overdispersed = inla(live ~ sconc * brood + f(id, model = "iid") + f(obs, model = "iid"),
+                             family = "poisson", data = nitrofen, control.compute = counts),
+        intercept = inla(resp ~ agef + smoke + f(child, model = "iid"), family = "binomial", data = ohio,
+                         control.compute = binary),
+        ar1 = inla(resp ~ agef + smoke + f(visit, model = "ar1", replicate = child), family = "binomial",
+                   data = ohio, control.compute = binary))
+    list(fits = fits, build = rinla_build())
+}, nitrofen = nitrofen, ohio = ohio)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The differences are tiny. As refits with the official program plus one
+fix show, the fix of the skewness correction of the hyperparameters'
+standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+accounts for those of the hyperparameters and of the marginal
+likelihoods, and that of the units of the variational Bayes correction
+of the means [@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+for the last digits of the fixed effects.
+
+## Summary
+
+In this vignette we:
+
+1. Read the offspring counts of 50 water fleas, and the wheezing of 537
+   children.
+2. Fitted a Poisson GLMM with a random effect for each flea, read its
+   effects as multiplicative, and checked it with its conditional
+   predictive ordinates.
+3. Added an observation-level random effect for overdispersion, and
+   compared the two models by DIC and WAIC.
+4. Fitted binary GLMMs with a random intercept for each child, or an
+   AR(1) process over its visits replicated for each child, and compared
+   them by DIC and WAIC.
+5. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
