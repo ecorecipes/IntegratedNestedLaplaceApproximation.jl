@@ -265,6 +265,7 @@ include("frontend/marginals.jl")
 include("frontend/coxph.jl")
 # INLAjoint's joint models of longitudinal and time-to-event data.
 include("frontend/joint_models.jl")
+include("frontend/joint_predict.jl")
 include("spde/frontend.jl")
 # R-INLA's inla.spde.make.A, .make.index and .make.block.A as methods of basis.
 include("spde/spde_basis.jl")

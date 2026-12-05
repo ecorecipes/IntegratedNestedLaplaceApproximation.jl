@@ -6,7 +6,7 @@
 # INLACompat, and ExactNumerics within JOINT_EXACT of R-INLA's posterior sds.
 using DataFrames: DataFrame, nrow
 using Random: Xoshiro
-using IntegratedNestedLaplaceApproximation: compile, coxph_cutpoints, coxph_recurrent_rows, coxph_rows
+using IntegratedNestedLaplaceApproximation: compile, coxph_cutpoints, coxph_recurrent_rows, coxph_rows, subject_posterior
 using StatsModels: @formula
 
 # A golden's data frame: its numeric columns, with R's NA missing.
@@ -177,6 +177,110 @@ end
 const JOINT_EXACT = (fixed = 0.4, theta = 0.75, terms = 0.4)
 const JOINT_EXACT_FLAT = Dict(:multi => (fixed = 0.4, theta = 2.6, terms = 1.8))
 
+# Predictions of scenarios (survival models without measurements) against
+# INLAjoint's predict() (two runs with different seeds,
+# test/reference/R/joint_predict.R), both from 400 draws of the population's
+# parameters (and 50 of each draw's frailty): the times the same, the rows
+# without spread (hazards 0 before the landmark, survival 1 up to it) equal,
+# and each mean and median within JOINT_PREDICT_TOL of the runs' mean, in
+# their posterior sds (the runs differ by up to about 0.2 sd). Their tails
+# differ near the ends of the follow-up, where the random walks are flat:
+# INLAjoint draws the baselines otherwise than R-INLA's posterior sampler.
+# INLAjoint also leaves out the covariates of the second and later events
+# (competing risks, illness-death) or applies the second's to the first (the
+# joint frailty model), so the rows compared are the untreated scenario's
+# (id 1), and the first event's hazard and survival in the others but the
+# frailty model's.
+const JOINT_PREDICTIONS = (:competing, :illness_death, :frailty)
+const JOINT_PREDICT_TOL = 0.3
+
+function joint_predictions_check(model, fit, name)
+    g = load_golden("joint_predict_$name")
+    newdata = DataFrame([Symbol(k) => gvec(v) for (k, v) in pairs(g.inputs.newdata)])
+    options = g.inputs.options
+    cif = haskey(options, :CIF) && only(options.CIF)
+    p = predict(Xoshiro(20261204), model, fit, newdata; horizon = only(options.horizon), cif, id = :id)
+    @test isempty(p.longitudinal)
+    runs = g.output.runs
+    tables = Any[(p.hazard, "Haz_"), (p.survival, "Surv_")]
+    cif && push!(tables, (p.cif, "CIF_"))
+    for (ours, prefix) in tables
+        theirs = [r.PredS for r in runs]
+        # INLAjoint names the times' column after the model's time variable.
+        time = only(k for k in keys(theirs[1]) if !(String(k) in ("id", "Outcome")) &&
+                                                   !occursin(r"^(Haz_|Surv_|CIF_)", String(k)))
+        rows = Dict((string(Int(i)), o, round(t; digits = 9)) => r
+                    for (r, (i, o, t)) in enumerate(zip(ours.id, ours.outcome, ours.time)))
+        index = [rows[(string(i), String(o), round(Float64(t); digits = 9))]
+                 for (i, o, t) in zip(theirs[1].id, theirs[1].Outcome, getproperty(theirs[1], time))]
+        @test sort(index) == 1:nrow(ours)
+        compared = [i == "1" || (o == "S_1" && prefix != "CIF_" && name != :frailty)
+                    for (i, o) in zip(theirs[1].id, theirs[1].Outcome)]
+        column(r, c) = gvec(getproperty(r, Symbol(prefix * c)))[compared]
+        index = index[compared]
+        # INLAjoint gives the survival's sd before the landmark as 1.
+        exact = (column(theirs[1], "Mean") .== column(theirs[2], "Mean")) .&
+                (column(theirs[1], "quant0.025") .== column(theirs[1], "quant0.975"))
+        @test ours.mean[index][exact] ≈ column(theirs[1], "Mean")[exact] atol = 1e-12
+        sd = ((column(theirs[1], "Sd") .+ column(theirs[2], "Sd")) ./ 2)[.!exact]
+        for (c, ourc) in (("Mean", "mean"), ("quant0.5", "q0.5"))
+            middle = ((column(theirs[1], c) .+ column(theirs[2], c)) ./ 2)[.!exact]
+            gap = maximum(abs.(ours[index, ourc][.!exact] .- middle) ./ sd; init = 0.0)
+            @test gap < JOINT_PREDICT_TOL
+        end
+    end
+end
+
+# A new subject's predictions against the model's own posterior for it: the
+# model fitted again with the subject in its data (its measurements, its
+# survival to the landmark, and missing responses at the prediction times),
+# whose linear predictors at those times are the posterior of the markers
+# there. They differ by the subject's weight in the population's parameters,
+# by the Gaussian approximation of its random effects' posterior, and by
+# Monte Carlo error: means within JOINT_AUGMENTED_TOL.mean of the sds, and
+# sds within JOINT_AUGMENTED_TOL.sd relatively. The times avoid the middles
+# of the expansions' intervals (the pseudo-observations' times).
+const JOINT_AUGMENTED = (
+    cv_cs = (horizon = 6, landmark = 4.0, survival = (eventTimes = 4.0, eventIndic = 0.0),
+             new = (time = [0.0, 1, 2, 3, 4], trt = 1.0, Y = [2.2, 2.0, 1.9, 1.5, 1.6])),
+    sre_weibull = (horizon = 5, landmark = 4.0, survival = (eventTimes = 4.0, eventIndic = 0.0),
+                   new = (time = [0.0, 1, 2, 3, 4], trt = 1.0, Y = [2.2, 2.0, 1.9, 1.5, 1.6])),
+    multi = (horizon = 5, landmark = 3.0, survival = (eventTimes = 3.0, eventIndic = 0.0, eventIndic2 = 0.0),
+             new = (time = [0.0, 1, 2, 3], trt = 0.0, Y1 = [1.2, 0.8, 0.9, 0.3], Y2 = [2.0, 1, 3, 2])))
+const JOINT_AUGMENTED_TIMES = [0.1, 1.3, 2.7, 4.6]
+const JOINT_AUGMENTED_TOL = (mean = 0.15, sd = 0.06)
+
+# A golden's data with rows added (missing values as R's "NA").
+function joint_augmented_columns(columns, rows::DataFrame)
+    frame = vcat(joint_frame(columns), rows; cols = :union)
+    return Dict(String(k) => [ismissing(x) ? "NA" : x for x in frame[!, k]] for k in names(frame))
+end
+
+function joint_augmented_check(model, fit, name, g)
+    case = getproperty(JOINT_AUGMENTED, name)
+    id = 1000.0
+    new = DataFrame(; id = fill(id, length(case.new.time)), case.new...)
+    p = predict(Xoshiro(20261205), model, fit, new; horizon = case.horizon, times = JOINT_AUGMENTED_TIMES)
+    # By default the landmark is the last measurement, added to the times.
+    @test case.landmark in p.hazard.time && all(iszero, p.hazard.mean[p.hazard.time .< case.landmark])
+    responses = [L.formula.lhs.sym for L in model.longitudinal]
+    missing_rows = DataFrame(; id = id, time = JOINT_AUGMENTED_TIMES, trt = case.new.trt,
+                             (r => missing for r in responses)...)
+    inputs = (long = joint_augmented_columns(g.inputs.long, vcat(missing_rows, new)),
+              surv = joint_augmented_columns(g.inputs.surv, DataFrame(; id, trt = case.new.trt, case.survival...)))
+    augmented = JOINT_CASES[name]((; inputs))
+    @test augmented.cutpoints == model.cutpoints
+    r = inla(augmented)
+    for (k, response) in enumerate(responses)
+        rows = [findfirst(isequal(t), augmented.data[Symbol("time_L$k")]) for t in JOINT_AUGMENTED_TIMES]
+        ours = p.longitudinal[p.longitudinal.outcome .== String(response), :]
+        ours = ours[[findfirst(==(t), ours.time) for t in JOINT_AUGMENTED_TIMES], :]
+        posterior = r.summary_linear_predictor[rows, :]
+        @test maximum(abs.(ours.mean .- posterior.mean) ./ posterior.sd) < JOINT_AUGMENTED_TOL.mean
+        @test maximum(abs.(ours.sd ./ posterior.sd .- 1)) < JOINT_AUGMENTED_TOL.sd
+    end
+end
+
 @testset "joint models: $name" for name in keys(JOINT_CASES)
     g = load_golden("joint_$name")
     o, built = g.output, g.inputs.built
@@ -252,4 +356,58 @@ const JOINT_EXACT_FLAT = Dict(:multi => (fixed = 0.4, theta = 2.6, terms = 1.8))
     for (term, df) in e.summary_random
         term in copies || @test table_gaps(df, o.summary_random[Symbol(term)]).gap < tol.terms
     end
+    name in JOINT_PREDICTIONS && joint_predictions_check(model, e, name)
+    haskey(JOINT_AUGMENTED, name) && joint_augmented_check(model, e, name, g)
+end
+
+# The deterministic parts of the predictions, from the draws themselves: the
+# hazards from each posterior draw's baselines (interpolated linearly in the
+# log between the cut-points, constant beyond the last) and fixed effects,
+# the survival and the cumulative incidences by INLAjoint's sums over the
+# times; and the errors.
+@testset "joint models: predictions' hazards, survival and cumulative incidences" begin
+    g = load_golden("joint_competing")
+    model = JOINT_CASES[:competing](g)
+    fit = inla(model)
+    new = DataFrame(id = [1, 2], trt = [0.0, 1.0])
+    n = 30
+    draws = posterior_sample(Xoshiro(7), fit, n)
+    p = predict(Xoshiro(7), model, fit, new; horizon = 5, ntimes = 26, n, cif = true, samples = true, id = :id)
+    t = collect(range(0, 5; length = 26))
+    cuts = model.cutpoints[1]
+    function log_baseline(nodes, s)
+        s >= cuts[end] && return nodes[end]
+        k = findlast(c -> c <= s, cuts)
+        return nodes[k] + (s - cuts[k]) / (cuts[k + 1] - cuts[k]) * (nodes[k + 1] - nodes[k])
+    end
+    for (i, trt) in enumerate(new.trt)
+        H = map(1:2) do m
+            nodes = draws["baseline$m.hazard"]
+            β = draws["trt_S$m"]
+            [exp(log_baseline(nodes[:, j], s) + β[1, j] * trt) for s in t, j in 1:n]
+        end
+        rows(df, m) = findall((df.id .== i) .& (df.outcome .== "S_$m"))
+        S = [exp.(-cumsum([zeros(1, n); H[m][2:end, :] .* diff(t)]; dims = 1)) for m in 1:2]
+        for m in 1:2
+            @test reduce(hcat, p.hazard.samples[rows(p.hazard, m)])' ≈ H[m] rtol = 1e-12
+            @test reduce(hcat, p.survival.samples[rows(p.survival, m)])' ≈ S[m] rtol = 1e-12
+            F = cumsum([zeros(1, n); (H[m] .* S[1] .* S[2])[2:end, :] .* diff(t)]; dims = 1)
+            @test reduce(hcat, p.cif.samples[rows(p.cif, m)])' ≈ F rtol = 1e-12
+        end
+    end
+    @test isempty(p.longitudinal)
+    @test_throws ArgumentError predict(model, fit, new; horizon = 5, scale = :mean)
+    @test_throws ArgumentError predict(model, fit, new; horizon = 0)
+end
+
+# The posterior of a subject's random effects is Gaussian for a Gaussian
+# marker: its mode and precision exactly.
+@testset "joint models: a subject's random effects given its measurements" begin
+    P = [2.0 0.5; 0.5 1.0]
+    A = [1.0 0.0; 1.0 1.0; 1.0 2.0]
+    y, offset, τ = [1.0, 0.2, -0.5], [0.3, 0.1, -0.1], 4.0
+    ℓ = Likelihood(Normal; precision = (initial = log(τ), fixed = true))
+    b, Λ = subject_posterior([(; ℓ, y, offset, A, θ = [log(τ)], aux = (scale = ones(3),))], P)
+    @test Λ ≈ P + τ * A' * A rtol = 1e-12
+    @test b ≈ (P + τ * A' * A) \ (τ * A' * (y - offset)) rtol = 1e-10
 end

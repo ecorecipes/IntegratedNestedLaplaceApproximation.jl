@@ -176,6 +176,7 @@ struct JointModel
     control_fixed::NamedTuple
     selection::Vector{Pair{String, Any}}
     cutpoints::Vector{Union{Nothing, Vector{Float64}}}
+    parts::NamedTuple
 end
 
 const JOINT_PRIORS = (fixed = (mean = 0.0, prec = 0.01, mean_intercept = 0.0, prec_intercept = 0.01),
@@ -344,6 +345,9 @@ struct EventPart
     names::Vector{String}
     frailty::Union{Nothing, Symbol}
     subject::Vector{Int}
+    applied::Any
+    add_intercept::Bool
+    keep::Vector{Bool}
 end
 
 # A submodel's likelihood, as inla() sets it up for its responses.
@@ -377,14 +381,29 @@ function event_part(m::Int, S::TimeToEvent, id::Union{Nothing, Symbol}, subjects
         throw(ArgumentError("a survival submodel's frailty is a random intercept, `(1 | group)`"))
     response = getproperty(table, S.formula.lhs.sym)
     check_coxph_response(response)
-    _, X, names = joint_fixed_design(fixed, table)
-    keep = S.baseline in (:rw1, :rw2) ? names .!= "(Intercept)" : trues(length(names))
-    if !(S.baseline in (:rw1, :rw2)) && !("(Intercept)" in names)
+    applied, X, names = joint_fixed_design(fixed, table)
+    # A random-walk baseline replaces the intercept; a parametric one needs it.
+    add_intercept = !(S.baseline in (:rw1, :rw2)) && !("(Intercept)" in names)
+    if add_intercept
         X, names = [ones(size(X, 1)) X], ["(Intercept)"; names]
-        keep = trues(length(names))
     end
+    keep = S.baseline in (:rw1, :rw2) ? names .!= "(Intercept)" : trues(length(names))
     subject = id === nothing || !hasproperty(table, id) ? Int[] : [subjects[v] for v in getproperty(table, id)]
-    return EventPart(m, table, Vector{SurvivalTime}(response), X[:, keep], names[keep], group, subject)
+    return EventPart(m, table, Vector{SurvivalTime}(response), X[:, keep], names[keep], group, subject, applied,
+                     add_intercept, keep)
+end
+
+# The fixed design of a submodel at the rows of `table`, missing values as 0.
+function joint_design(applied, table)
+    n = length(first(values(table)))
+    return reshape(Float64.(coalesce.(StatsModels.modelcols(applied, table), 0.0)), n, :)
+end
+
+# An event's fixed design at the rows of `table`, its columns as in the model.
+function event_design(e::EventPart, table)
+    X = joint_design(e.applied, table)
+    e.add_intercept && (X = [ones(size(X, 1)) X])
+    return X[:, e.keep]
 end
 
 # ---------------------------------------------------------------------------
@@ -502,6 +521,7 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
     length(correlated) == length(groups) ||
         throw(DimensionMismatch("give `correlated_effects` for each of the $(length(groups)) groups of random effects"))
     effect_offset = Dict{Tuple{Int, Int}, Int}()       # (marker, effect) => offset of its IDs
+    effect_term = Dict{Tuple{Int, Int}, Tuple{String, Int}}()  # ... => its group's term, its place in the group
     for (g, members) in enumerate(groups)
         list = [(k, j) for k in members for j in eachindex(markers[k].effects)]
         Q = length(list)
@@ -509,6 +529,7 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
         column(k, j) = Symbol("ID$(markers[k].effects[j].name)_L$k")
         weights(k, j) = Symbol("W$(markers[k].effects[j].name)_L$k")
         for (e, (k, j)) in enumerate(list)
+            effect_term[(k, j)] = Q == 1 || !correlated[g] ? (String(column(k, j)), 1) : (String(column(list[1]...)), e)
             if Q == 1 || !correlated[g]
                 effect_offset[(k, j)] = 0
                 push!(terms_random, RandomTerm(column(k, j), IID(); values = 1.0:nsub, weights = weights(k, j),
@@ -532,6 +553,8 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
     # The markers' blocks: their rows, then the pseudo-observations of their
     # time-dependent associations.
     u_count = 0
+    marker_likelihood = Int[]
+    event_likelihood = Int[]
     shared = Dict{Tuple{Int, Symbol}, Vector{Any}}()    # (marker, kind) => [(key, indices)]
     association_columns = [Pair{Symbol, Vector{Float64}}[] for _ in 1:M]   # per event: copies' indices
     for (k, part) in enumerate(markers)
@@ -554,6 +577,7 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
             part.Ntrials isa Real ? Float64(part.Ntrials) : Float64.(getproperty(part.table, Symbol(part.Ntrials)))
         add_likelihood!(n, part.response, part.likelihood, fill(uses(:E) ? 1.0 : missing, n),
                         uses(:Ntrials) ? (trials isa Real ? fill(trials, n) : trials) : fill(missing, n))
+        push!(marker_likelihood, length(families))
         append!(fixed_order, [joint_name(nm, "_L$k") for nm in part.names])
         append!(intercepts, [joint_name(nm, "_L$k") for nm in part.names if nm == "(Intercept)"])
 
@@ -667,6 +691,7 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
             ℓ = Likelihood(Poisson())
         end
         add_likelihood!(n, values, ℓ, parametric ? ones(n) : x.E, fill(missing, n))
+        push!(event_likelihood, length(families))
         names_m = [joint_name(nm, "_S$m") for nm in e.names]
         append!(intercepts, [joint_name(nm, "_S$m") for nm in e.names if nm == "(Intercept)"])
         append!(fixed_order, names_m)
@@ -714,10 +739,15 @@ function JointModel(submodels::Union{Longitudinal, TimeToEvent}...; id = nothing
     prior(value, intercept) = value == intercept ? Float64(value) :
         Dict{String, Float64}("default" => value, (nm => intercept for nm in intercepts)...)
     control_fixed = (mean = prior(f.mean, f.mean_intercept), prec = prior(f.prec, f.prec_intercept))
+    # What predictions need of the builder's parts (joint_predict.jl).
+    frailty = frailty_source === nothing ? nothing :
+        (event = frailty_source, term = "IDIntercept_S$frailty_source",
+         shared = Dict(m => "IDIntercept_S$(frailty_source)_S$m" for m in 1:M if shares[m]))
+    parts = (; markers, events, marker_likelihood, event_likelihood, effect_term, frailty)
     return JointModel(longitudinal, survival, A, idcol, timecol, formula, table, random, families,
                       uses_E ? Float64[coalesce(v, 1.0) for v in E] : nothing,
                       uses_N ? Float64[coalesce(v, 1.0) for v in Ntrials] : nothing, control_fixed, selection,
-                      Union{Nothing, Vector{Float64}}[x === nothing ? nothing : x.cutpoints for x in expanded])
+                      Union{Nothing, Vector{Float64}}[x === nothing ? nothing : x.cutpoints for x in expanded], parts)
 end
 
 # The pseudo-observations of a time-dependent association of marker `part`
