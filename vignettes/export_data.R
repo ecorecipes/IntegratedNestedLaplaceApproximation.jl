@@ -414,6 +414,25 @@ exports <- list(
         out(data.frame(x = mesh$loc[, 1], y = mesh$loc[, 2]), "82_gmrf_toolbox", "mesh_vertices.csv")
         out(data.frame(v1 = mesh$graph$tv[, 1], v2 = mesh$graph$tv[, 2], v3 = mesh$graph$tv[, 3]),
             "82_gmrf_toolbox", "mesh_triangles.csv")
+    },
+    ## spData's North Carolina SIDS data (CC0), 1974-78, with the counties'
+    ## neighbours (spdep's queen contiguity, as the edges i < j) and their
+    ## boundaries (one row per vertex), as for 49_multivariate_areal.
+    "76_user_latent_models" = function() {
+        suppressPackageStartupMessages({library(sf); library(spdep)})
+        nc <- st_read(system.file("shapes/sids.gpkg", package = "spData"), quiet = TRUE)
+        out(st_drop_geometry(nc)[, c("NAME", "FIPS", "BIR74", "SID74", "NWBIR74")], "76_user_latent_models",
+            "sids.csv")
+        nb <- poly2nb(nc)
+        edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
+            j <- nb[[i]]
+            j <- j[j > i]
+            if (length(j)) cbind(i = i, j = j)
+        }))
+        out(as.data.frame(edges), "76_user_latent_models", "sids_graph.csv")
+        xy <- st_coordinates(st_cast(st_geometry(nc), "MULTIPOLYGON"))
+        out(data.frame(county = xy[, "L3"], part = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
+            "76_user_latent_models", "nc_map.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

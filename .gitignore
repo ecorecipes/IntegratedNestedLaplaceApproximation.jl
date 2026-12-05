@@ -24,3 +24,5 @@ vignettes/21_custom_likelihood/R/build/
 # trees and binaries live in BUILD_ROOT, outside the repository by default
 /test/reference/build_inla/build/
 /test/reference/build_inla/__pycache__/
+# Shared libraries that R vignettes compile from their C code.
+vignettes/*/R/build/
