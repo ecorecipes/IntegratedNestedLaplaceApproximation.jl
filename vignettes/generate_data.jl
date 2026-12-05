@@ -115,6 +115,39 @@ const generators = Dict{String, Function}(
         y = round.(f .+ 0.2 .* randn(rng, length(x)); digits = 4)
         out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "27_random_walk_smoothing", "simulated.csv")
     end,
+    # Series for dynamic linear models, after the simulations of Ravishanker,
+    # Raman and Soyer (2022, ch. 3): a random walk plus noise (local level)
+    # with state and observation variances 0.25 and 0.5; an AR(2) state with
+    # φ = (1.5, -0.75) and innovation variance 0.05 around a level 10,
+    # observed with noise of variance 1.25 (after a burn-in of 100); and an
+    # Ornstein-Uhlenbeck process with mean reversion 0.1 and unit marginal
+    # variance at 100 irregular times in [0, 200], around a level 5 and
+    # observed with noise of sd 0.3.
+    "31_dynamic_linear_models" => function ()
+        rng = Xoshiro(20261208)
+        n = 200
+        x = cumsum(sqrt(0.25) .* randn(rng, n))
+        y = x .+ sqrt(0.5) .* randn(rng, n)
+        out(DataFrame(t = 1:n, y = round.(y; digits = 4), x = round.(x; digits = 4)), "31_dynamic_linear_models",
+            "local_level.csv")
+        m, burn = 300, 100
+        z = zeros(m + burn)
+        for t in 3:(m + burn)
+            z[t] = 1.5 * z[t - 1] - 0.75 * z[t - 2] + sqrt(0.05) * randn(rng)
+        end
+        z = z[(burn + 1):end]
+        out(DataFrame(t = 1:m, y = round.(10 .+ z .+ sqrt(1.25) .* randn(rng, m); digits = 4),
+                      x = round.(z; digits = 4)), "31_dynamic_linear_models", "ar2.csv")
+        times = sort(round.(200 .* rand(rng, 100); digits = 2))
+        u = zeros(length(times))
+        u[1] = randn(rng)
+        for k in 2:length(times)
+            ρ = exp(-0.1 * (times[k] - times[k - 1]))
+            u[k] = ρ * u[k - 1] + sqrt(1 - ρ^2) * randn(rng)
+        end
+        out(DataFrame(time = times, y = round.(5 .+ u .+ 0.3 .* randn(rng, length(times)); digits = 4),
+                      x = round.(u; digits = 4)), "31_dynamic_linear_models", "irregular.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
