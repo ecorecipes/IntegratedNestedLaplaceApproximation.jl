@@ -81,6 +81,18 @@ exports <- list(
         out(epil(), "09_model_criteria", "epil.csv")
         out(nc_sids(), "09_model_criteria", "sids.csv")
     },
+    ## Not a package's data: the temporal example of Adin et al. (2024,
+    ## Section 3.1), simulated with the seed and calls of the paper's code, so
+    ## that the series is the one analysed there.
+    "10_cross_validation" = function() {
+        set.seed(123)
+        n <- 2000
+        rho <- 0.9
+        radiation <- as.numeric(arima.sim(model = list(ar = rho), n = n, sd = sqrt(1 - rho^2)))
+        temperature <- 30 + radiation + rnorm(n, sd = 0.05)
+        out(data.frame(time = seq_len(n), radiation = radiation, radiation_sq = sign(radiation) * radiation^2,
+                       temperature = temperature), "10_cross_validation", "temperature.csv")
+    },
     "12_glmm_binomial" = function() {
         data(Seeds, package = "INLA")
         out(Seeds, "12_glmm_binomial", "seeds.csv")
