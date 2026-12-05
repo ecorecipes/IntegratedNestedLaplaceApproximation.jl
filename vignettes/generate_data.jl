@@ -60,6 +60,16 @@ const generators = Dict{String, Function}(
         y2 = [rand(rng, Poisson(exp(0.5 + 0.8 * e))) for e in eta1]
         out(DataFrame(t = t, x = x, u = u, y1 = y1, y2 = y2), "48_multiple_likelihoods", "joint.csv")
     end,
+    # A smooth function observed with noise, after Sørbye's R-INLA vignette
+    # "Scaling IGMRF-models in R-INLA": f(x) = x/t + sin(2π x/t) - 0.5 at
+    # x = 0, 1, ..., 100 (t = 101), with noise of sd 0.5.
+    "07_scaling_igmrf" => function ()
+        rng = Xoshiro(20261204)
+        x = 0:100
+        f = x ./ 101 .+ sin.(2π .* x ./ 101) .- 0.5
+        y = round.(f .+ 0.5 .* randn(rng, length(x)); digits = 4)
+        out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "07_scaling_igmrf", "smooth.csv")
+    end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
     # observed with noise of sd 0.2.

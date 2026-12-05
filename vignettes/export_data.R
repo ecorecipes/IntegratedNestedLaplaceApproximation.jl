@@ -91,6 +91,15 @@ exports <- list(
         data(Tokyo, package = "INLA")
         out(Tokyo, "05_predictor_matrix", "tokyo.csv")
     },
+    ## R-INLA's Munich rents (the names' dots as underscores, so that both
+    ## languages use the same names) and the neighbours of its districts.
+    "07_scaling_igmrf" = function() {
+        data(Munich, package = "INLA")
+        names(Munich) <- gsub(".", "_", names(Munich), fixed = TRUE)
+        out(Munich, "07_scaling_igmrf", "munich.csv")
+        out(graph_edges(system.file("demodata/munich.graph", package = "INLA")), "07_scaling_igmrf",
+            "munich_graph.csv")
+    },
     "09_model_criteria" = function() {
         out(epil(), "09_model_criteria", "epil.csv")
         out(nc_sids(), "09_model_criteria", "sids.csv")
