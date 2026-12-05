@@ -161,6 +161,12 @@ exports <- list(
         out(fisher[c("id", "sex", "stratum", "y", "landuse", "dist_cent", "dist")], "18_conditional_logit",
                        "fisher.csv")
     },
+    ## R-INLA's Salm again (as for 08), with log(dose + 10).
+    "19_overdispersion" = function() {
+        data(Salm, package = "INLA")
+        Salm$ldose <- log(Salm$dose + 10)
+        out(Salm, "19_overdispersion", "salm.csv")
+    },
     "23_quantile_regression" = function() {
         data(Scotland, package = "INLA")
         out(Scotland, "23_quantile_regression", "scotland.csv")
