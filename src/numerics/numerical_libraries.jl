@@ -122,24 +122,23 @@ which then holds for the numerics objects made inside it: under
 (`theta_posterior`, `find_theta_mode`, `laplace`, `latent_posterior`,
 `inla_result`, `posterior_sample`, `generate`, `predict`, the marginals of a
 fit), and fits (`inla`, `bru`, `lgcp`), which always need R-INLA's GPL
-numerics, refuse at once (`with_fit_numerics`).
+numerics, refuse at once (`with_fit_numerics`). Each such computation gives
+each of its warnings once (`first_warning`), and a fit once in all.
 """
-with_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(f, numerics, false)
+with_numerics(f::F, numerics::Numerics) where {F} = with_warnings(() -> numerics_scope(f, numerics, false))
 
 # A fit's computations (refused at once without the companion) and a part of
 # one, with BLAS on one thread. The functions are type parameters so that
 # these wrappers, which only pass them on, are specialised on them and a fit
-# is inferred once, as a whole. A fit also scopes FIT_WARNINGS (an enclosing
-# fit's, if any).
-function with_fit_numerics(f::F, numerics::Numerics) where {F}
-    fit() = numerics_scope(() -> with_serial_blas(f), numerics, true)
-    FIT_WARNINGS[] === nothing || return fit()
-    return Base.ScopedValues.with(fit, FIT_WARNINGS => FitWarnings())
-end
-with_serial_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, false)
+# is inferred once, as a whole.
+with_fit_numerics(f::F, numerics::Numerics) where {F} =
+    with_warnings(() -> numerics_scope(() -> with_serial_blas(f), numerics, true))
+with_serial_numerics(f::F, numerics::Numerics) where {F} =
+    with_warnings(() -> numerics_scope(() -> with_serial_blas(f), numerics, false))
 
-# The warnings that the fit in progress (`with_fit_numerics`) has given, each
-# of which it gives once (`first_warning`); `nothing` outside a fit.
+# The warnings that the computation in progress (a fit, or another entry
+# point outside one) has given, each of which it gives once (`first_warning`);
+# `nothing` outside a computation.
 struct FitWarnings
     given::Set{Symbol}
     lock::ReentrantLock
@@ -147,8 +146,11 @@ end
 FitWarnings() = FitWarnings(Set{Symbol}(), ReentrantLock())
 const FIT_WARNINGS = Base.ScopedValues.ScopedValue{Union{Nothing, FitWarnings}}(nothing)
 
-# Whether to give the warning `key` now: the first time in a fit, and every
-# time outside one.
+# The outermost computation scopes its warnings; those inside it share them.
+with_warnings(f::F) where {F} = FIT_WARNINGS[] === nothing ? Base.ScopedValues.with(f, FIT_WARNINGS => FitWarnings()) : f()
+
+# Whether to give the warning `key` now: the first time in a computation (a
+# fit), and every time outside one.
 function first_warning(key::Symbol)
     warnings = FIT_WARNINGS[]
     warnings === nothing && return true
