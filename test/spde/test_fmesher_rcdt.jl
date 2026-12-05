@@ -47,10 +47,8 @@ function rcdt_agrees(r, out)
 end
 
 # On another platform, where the C library's last bits can change the mesh
-# (golden.jl): with fmesher's triangles, its vertices to rounding and the
-# same neighbours, input points' vertices and segments; with others, the
-# invariants of fmesher's mesh (platform_same_mesh) and its segments'
-# (close_segments). fmesher's indices start at 0.
+# (golden.jl): the invariants of fmesher's mesh (platform_same_mesh) and its
+# segments' (close_segments). fmesher's indices start at 0.
 function rcdt_like(r, out)
     s, tv = gmatrix(out.s), rcdt_ints(out.tv)
     ends(P, idx) = (P[idx[:, 1] .+ 1, :], P[idx[:, 2] .+ 1, :])
@@ -58,12 +56,12 @@ function rcdt_like(r, out)
     segments =
         close_segments(ends(r.s, r.segm_bnd_idx)..., r.segm_bnd_grp, ends(s, bnd)..., rcdt_ivec(out.segm_bnd_grp)) &&
         close_segments(ends(r.s, r.segm_int_idx)..., r.segm_int_grp, ends(s, int)..., rcdt_ivec(out.segm_int_grp))
-    r.manifold == only(out.manifold) && segments || return false
-    r.tv == tv && return close_values(r.s, s) && r.tt == rcdt_ints(out.tt) && r.tti == rcdt_ints(out.tti) &&
-                         r.idx == rcdt_ivec(out.idx)
     constrained = Set(minmax(i + 1, j + 1) for (i, j) in eachrow(vcat(r.segm_bnd_idx, r.segm_int_idx)))
-    return like_invariants(mesh_invariants(r.s, r.tv .+ 1; segments = constrained, all_used = false),
-                           mesh_invariants(s, tv .+ 1; delaunay = false, all_used = false))
+    ours = mesh_invariants(r.s, r.tv .+ 1; segments = constrained, all_used = false)
+    theirs = mesh_invariants(s, tv .+ 1; delaunay = false, all_used = false)
+    same = like_invariants(ours, theirs)
+    same || @warn "The mesh differs from the golden's" ours theirs
+    return r.manifold == only(out.manifold) && segments && same
 end
 
 @testset "fmesher_rcdt: fmesher's meshes" begin

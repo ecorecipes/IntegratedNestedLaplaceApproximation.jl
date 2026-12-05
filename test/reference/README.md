@@ -247,10 +247,12 @@ optimiser over a flat posterior. The suite (`test/golden.jl`) therefore
   every vertex used), (constrained) Delaunay to rounding, with the golden
   mesh's Euler characteristic, area and boundary length (relative 1e-9), as
   many vertices within 10%, and a smallest angle and longest edge within 1°
-  and 5% of the golden's, and where its triangles are the golden's, its
-  vertices to rounding; `close_segments` asks the same of boundary and
-  interior segments (each group's length, their number within 10%), and a
-  refinement that cannot finish is checked to stop;
+  and 5% of the golden's. Its vertices are not compared, as the point where
+  a refinement splits an encroached segment, a power-of-two fraction of its
+  length, can move along it with the last bits of that length.
+  `close_segments` compares boundary and interior segments by their end
+  points or, where they are split otherwise, each group's length and their
+  number within 10%; a refinement that cannot finish is checked to stop;
 * fixes in the code what is a portability bug rather than rounding (paths,
   separators, line endings, integer widths, locale, temporary files).
 

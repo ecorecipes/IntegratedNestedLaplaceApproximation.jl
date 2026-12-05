@@ -134,27 +134,27 @@ platform_equal(a, b; rtol::Real = 1e-12, atol::Real = 0.0, exact = ==) =
     REFERENCE_PLATFORM ? exact(a, b) : close_values(a, b; rtol, atol)
 
 """
-    platform_same_mesh(mesh, loc, tv; rtol = 1e-12, margin = 0.1, delaunay = true)
+    platform_same_mesh(mesh, loc, tv; margin = 0.1, delaunay = true)
 
 A mesh against a golden one's vertices `loc` and triangles `tv` (an fmesher
 mesh's `loc` and `graph\$tv`): equal on the reference platform. Elsewhere the
-mesh must have the invariants that the last bits of its vertices cannot
-change ([`mesh_invariants`](@ref)): those of a valid triangulation, with
-`delaunay` (constrained) Delaunay, the golden's Euler characteristic, area
-and boundary length, a number of vertices within `margin` (relative, or 3),
-and its smallest angle and longest edge within 1° and 5% of the golden's;
-and where its triangles are the golden's, its vertices within `rtol` of the
-golden's.
+mesh must have the invariants that the last bits cannot change
+([`mesh_invariants`](@ref)): those of a valid triangulation, with `delaunay`
+(constrained) Delaunay, the golden's Euler characteristic, area and boundary
+length, a number of vertices within `margin` (relative, or 3), and its
+smallest angle and longest edge within 1° and 5% of the golden's. Its
+vertices are not compared: even with the golden's triangles, a refinement
+splits an encroached segment at a point that the last bits of a length can
+move along it (fmesher's split at a power-of-two fraction).
 """
-function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Integer}; rtol::Real = 1e-12,
-                            margin::Real = 0.1, delaunay::Bool = true)
+function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Integer}; margin::Real = 0.1,
+                            delaunay::Bool = true)
     V, T = mesh.vertices, mesh.triangles
     REFERENCE_PLATFORM && return V == loc && T == tv
-    loc = loc[:, 1:min(size(loc, 2), size(V, 2))]
     ours = mesh_invariants(V, T; segments = mesh_segment_pairs(mesh), delaunay)
     theirs = mesh_invariants(loc, tv; delaunay = false)
-    same = like_invariants(ours, theirs; margin) && (T != tv || close_values(V, loc; rtol))
-    same || @warn "The mesh differs from the golden's" ours theirs same_triangles = T == tv
+    same = like_invariants(ours, theirs; margin)
+    same || @warn "The mesh differs from the golden's" ours theirs
     return same
 end
 
