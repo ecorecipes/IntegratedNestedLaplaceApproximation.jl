@@ -14,7 +14,8 @@ An `f()` term: the latent `model` indexed by the data `column`, as in R-INLA's
 if given, else `1, …, n` for models of fixed size (graph and matrix models such
 as [`Besag`](@ref)), else the sorted distinct values of the column. An
 observation whose value is missing gets no contribution. `weights` (a column
-or vector) scales the term in each observation. `constr`, `extraconstr`
+or vector) scales the term in each observation; missing weights count as
+zero, as R-INLA's `NA`. `constr`, `extraconstr`
 (a [`LinearConstraints`](@ref) or `(A = …, e = …)` on the model's nodes),
 `diagonal`, `rankdef` and `vb_correct` (R-INLA's `vb.correct`: `true`,
 `false` or the nodes `1, …, n` to correct) are as in [`LatentTerm`](@ref).
@@ -115,7 +116,12 @@ function data_column(data, x, n::Integer)
     return fill(x, n)
 end
 
-term_weights(r::RandomTerm, data, n::Integer) = r.weights === nothing ? ones(n) : Float64.(data_column(data, r.weights, n))
+# A term's weights in the rows of `data`. Missing and NaN weights count as zero,
+# as R-INLA's NA weights do.
+function term_weights(r::RandomTerm, data, n::Integer)
+    r.weights === nothing && return ones(n)
+    return [isabsent(w) ? 0.0 : Float64(w) for w in data_column(data, r.weights, n)]
+end
 
 """
     term_design(term, model, data, n; numerics = ExactNumerics())
@@ -561,7 +567,7 @@ function index_block(r::RandomTerm, column, locations, N, ng, nr, table, n)
     group = term_index(table, r.group, column, n, ng, "group")
     replicate = term_index(table, r.replicate, column, n, nr, "replicate")
     index = Dict(v => j for (j, v) in enumerate(locations))
-    w = r.weights === nothing ? ones(n) : Float64.(data_column(table, r.weights, n))
+    w = term_weights(r, table, n)
     rows = [i for i in 1:n if !ismissing(column[i])]
     cols = map(rows) do i
         haskey(index, column[i]) || throw(ArgumentError("f($(r.column)): $(column[i]) is not one of the term's values"))

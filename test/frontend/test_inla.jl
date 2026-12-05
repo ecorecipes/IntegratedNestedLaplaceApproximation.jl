@@ -129,6 +129,14 @@ end
     @test all(sum(Matrix(c.model.A); dims = 2) .== 1)
 end
 
+@testset "Missing weights of an f() term count as zero, as R-INLA's NA" begin
+    # Missing where the term's index is (as in fake zeros), and where it is not.
+    data = (y = [1.0, 2.0, 0.5, 1.5], i = [1, 2, missing, 1], w = [2.0, missing, missing, -1.0])
+    c = IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 1), data;
+                                                     random = [RandomTerm(:i, IID(); weights = :w)])
+    @test Matrix(c.model.A[:, c.model.ranges[1]]) == [2.0 0.0; 0.0 0.0; 0.0 0.0; -1.0 0.0]
+end
+
 # Posterior means and sds of the fixed effects from a dense grid over a
 # two-dimensional θ, exact for Gaussian data.
 function dense_grid_fixed_moments(model, θ1s, θ2s)
