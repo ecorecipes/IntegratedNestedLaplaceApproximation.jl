@@ -134,6 +134,7 @@ elevation of the cells around them, which `focal` gives the cells without
 a value.
 
 ```{r}
+#| message: false
 elevation <- elevation_30s(country = "GMB", path = "..")
 filled <- focal(elevation, w = 3, fun = "mean", na.rm = TRUE, na.policy = "only")
 villages$elevation <- round(extract(filled, cbind(villages$long, villages$lat))[, 1], 2)
