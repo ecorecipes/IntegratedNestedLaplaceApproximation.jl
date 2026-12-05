@@ -133,6 +133,39 @@ exports <- list(
         out(data.frame(grid, ocean_distance = ocean_distance(grid$longitude, grid$latitude)),
             "55_geostat_rainfall", "parana_grid.csv")
     },
+    "57_spacetime_spde" = function() {
+        data(PRprec, PRborder, package = "INLA")
+        out(data.frame(longitude = PRprec$Longitude, latitude = PRprec$Latitude), "57_spacetime_spde",
+            "parana_stations.csv")
+        out(data.frame(longitude = PRborder[, 1], latitude = PRborder[, 2]), "57_spacetime_spde", "parana_border.csv")
+        ## A space-time field simulated at the Paraná stations, as in Krainski et
+        ## al. (2019, section 7.1): at each of k = 12 times a Matérn field (nu = 1,
+        ## variance 1, kappa = 1, so range sqrt(8)), evolving in time as an AR(1)
+        ## process with correlation 0.7; the response adds the effect -1, 0 or 1
+        ## of a random covariate w with levels A, B, C, and Gaussian noise with sd
+        ## 0.1. The field is simulated exactly (with the Matérn covariance) at the
+        ## distinct station locations. Half the rows, at random, are observed;
+        ## the others are held out for validation. The response is rounded to 4
+        ## decimals.
+        set.seed(1)
+        k <- 12
+        rho <- 0.7
+        coords <- as.matrix(PRprec[, c("Longitude", "Latitude")])
+        n <- nrow(coords)
+        key <- paste(coords[, 1], coords[, 2])
+        site <- match(key, unique(key))
+        d <- as.matrix(dist(coords[!duplicated(key), ]))
+        C <- ifelse(d > 0, d * besselK(d, 1), 1)
+        innovations <- t(chol(C)) %*% matrix(rnorm(nrow(C) * k), nrow(C), k)
+        field <- innovations
+        for (j in 2:k) field[, j] <- rho * field[, j - 1] + sqrt(1 - rho^2) * innovations[, j]
+        w <- factor(sample(LETTERS[1:3], n * k, replace = TRUE))
+        y <- c(-1, 0, 1)[unclass(w)] + as.vector(field[site, ]) + rnorm(n * k, 0, 0.1)
+        observed <- seq_len(n * k) %in% sample(n * k, n * k / 2)
+        out(data.frame(station = rep(seq_len(n), k), time = rep(seq_len(k), each = n), w = w,
+                       y = sprintf("%.4f", y), observed = observed), "57_spacetime_spde", "spacetime.csv",
+            quote = FALSE)
+    },
     ## The old vignette still to be rewritten (wave 2: 37).
     "04_survival" = function() {
         data(Kidney, package = "INLA")
