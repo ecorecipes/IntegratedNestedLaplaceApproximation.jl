@@ -120,6 +120,20 @@ end
     end
 end
 
+# ExactNumerics' Newton iterations stop at the rounding floor (rounding_floor)
+# where their steps no longer shrink, below 10⁻⁷(1 + ‖x‖∞): relative, so that
+# a large x stops at its noise too (before, it could not); and a linear
+# convergence goes on until what remains of it is below the floor (before, it
+# stopped at the first step below 10⁻⁷ that did not halve).
+@testset "ExactNumerics' rounding floor" begin
+    stops(err, previous, xmax) = IntegratedNestedLaplaceApproximation.rounding_floor(ExactNumerics(), err, previous, xmax)
+    @test stops(6.8e-9, 5.5e-9, 3.0)                # noise
+    @test stops(2e-6, 1.5e-6, 100.0)                # the noise of a large x
+    @test !stops(9e-8, 1e-7, 0.0)                   # linear, by 0.9: 8e-7 still to go
+    @test stops(9e-9, 1e-8, 0.0)                    # ... 8e-8 to go
+    @test !stops(0.1, 0.05, 0.0) && !stops(5e-8, Inf, 0.0)
+end
+
 @testset "INLACompat evaluates as R-INLA's build does" begin
     INLA = IntegratedNestedLaplaceApproximation
     # libamath's exp, log and expm1 (Arm Optimized Routines), with which

@@ -368,7 +368,7 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         isfinite(err) || return nothing, diagonal
         converged = !floored && (setting.gaussian_data || err < setting.tolerance ||
                                  predictor_fixed(setting.numerics, model.A * (x̂ .- x), setting.tolerance) ||
-                                 rounding_floor(setting.numerics, err, err_previous))
+                                 rounding_floor(setting.numerics, err, err_previous, norm(x, Inf)))
         !converged && !floored && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
         floored && (step = uphill_step(setting, x, x̂, step))
@@ -513,19 +513,27 @@ predictor_fixed(::ExactNumerics, Δη, tolerance) = maximum(abs, Δη; init = 0.
 predictor_fixed(::INLACompat, Δη, tolerance) = false
 
 """
-    rounding_floor(numerics, err, err_previous)
+    rounding_floor(numerics, err, err_previous, xmax)
 
 Exact numerics also stop the Newton iterations where their steps, below
-`10⁻⁷`, no longer shrink by half: the rounding noise of an ill-conditioned
-precision then stays above the tolerance in every direction, the
-predictor's too (as with the copies of precision 10⁸ and the
-pseudo-observations of precision e¹² of a [`JointModel`](@ref), whose noise
-is about 10⁻⁹), and the iterations would not converge, only to end in the
-recovery (see [`laplace`](@ref)). The Newton target `x̂` is then the mode to
-the rounding. R-INLA's tolerance stops before.
+`10⁻⁷(1 + ‖x‖∞)` (`xmax = ‖x‖∞`), no longer shrink: the rounding noise of an
+ill-conditioned precision, which grows with `x`, then stays above the
+tolerance in every direction, the predictor's too (as with the copies of
+precision 10⁸ and the pseudo-observations of precision e¹² of a
+[`JointModel`](@ref), whose noise is about 10⁻⁹), and the iterations would
+not converge, only to end in the recovery (see [`laplace`](@ref)). Steps
+that shrink, but by less than half (`r = err/err_previous`), as where Newton's
+method converges only linearly (a curvature that `cmin` bounds), stop only
+once the distance that remains to their limit, about `err·r/(1 - r)`, is
+below that floor too. The Newton target `x̂` is then the mode to the
+rounding. R-INLA's tolerance stops before.
 """
-rounding_floor(::ExactNumerics, err, err_previous) = err < 1e-7 && err > err_previous / 2
-rounding_floor(::INLACompat, err, err_previous) = false
+function rounding_floor(::ExactNumerics, err, err_previous, xmax)
+    level = 1e-7 * (1 + xmax)
+    r = err / err_previous
+    return err < level && r > 0.5 && (r >= 1 || err * r < level * (1 - r))
+end
+rounding_floor(::INLACompat, err, err_previous, xmax) = false
 
 # At the mode, with control.inla's diagonal d a factor exp(-d|x|²/2) of the
 # joint density, as R-INLA's formula (below) has it.
