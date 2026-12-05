@@ -84,7 +84,8 @@ distribution(::GompertzFamily, λ, θ, aux) = Gompertz(λ, θ.alpha; check_args 
 The Gompertz distribution as R-INLA evaluates it (`loglikelihood_gompertz`
 and `loglikelihood_dgompertz`, inla-likelihood.c), used under
 [`INLACompat`](@ref) for `gompertz`, `gompertzsurv` and `dgompertzsurv`: the
-log density `log λ + αy - λH` and the CDF `1 - exp(-λH)`, with
+log density `log λ + αy - λH`, the CDF `1 - exp(-λH)` and the log survival
+function `-λH` ([`compat_logccdf`](@ref)), with
 `H = (exp(αy) - 1)/α` (for the defective version `y(exp(αy) - 1)/(αy)`, or
 its series to order 15 when `|αy| ≤ 0.1`), libamath's `exp`, `log` and
 `expm1` and its fused products.
@@ -117,6 +118,10 @@ function Distributions.cdf(d::INLAGompertz, y::Real)
     y > 0 || return 0.0
     d.defective && return -amath_expm1(-d.λ * inla_gompertz_hazard(d, Float64(y)))
     return -amath_expm1((-d.λ * (amath_exp(d.α * Float64(y)) - 1.0)) / d.α)
+end
+function compat_logccdf(d::INLAGompertz, y::Real)
+    d.defective && return -d.λ * inla_gompertz_hazard(d, Float64(y))
+    return (-d.λ * (amath_exp(d.α * Float64(y)) - 1.0)) / d.α
 end
 Base.minimum(::INLAGompertz) = 0.0
 Base.maximum(::INLAGompertz) = Inf

@@ -291,7 +291,9 @@ end
 The component's mapper, completed from its inputs on every observation model
 that uses it (inlabru's `make_mapper`). A latent model of a fixed size (a
 graph, a matrix: `nvalues`) indexed by integers takes all its locations,
-as inlabru takes `n` from its graph, `Cmatrix` or `Z`.
+as inlabru takes `n` from its graph, `Cmatrix` or `Z`, and a model bound to
+positions of its own (`RW1(positions)`, [`bound_locations`](@ref)) takes
+them.
 """
 function default_mapper(c::Component, inputs)
     if is_grouped(c) && !(c.model isa AbstractCopy)
@@ -314,7 +316,9 @@ function default_mapper(c::Component, inputs)
         labels = c.values === nothing ? ["$k" for k in 1:ncol] : string.(c.values)
         return MatrixMapper(labels)
     end
-    values = c.n !== nothing ? collect(1:c.n) : c.values !== nothing ? collect(c.values) : distinct_inputs(inputs)
+    values = c.n !== nothing ? collect(1:c.n) : c.values !== nothing ? collect(c.values) :
+             c.model isa AbstractLatentModel && bound_locations(c.model) !== nothing ? collect(bound_locations(c.model)) :
+             distinct_inputs(inputs)
     if c.n === nothing && c.values === nothing && c.model isa AbstractLatentModel
         k = nvalues(c.model)
         k !== nothing && all(x -> x isa Real && isinteger(x) && 1 <= x <= k, values) && (values = collect(1:k))

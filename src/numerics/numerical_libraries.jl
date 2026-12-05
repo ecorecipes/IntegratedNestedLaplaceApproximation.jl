@@ -129,9 +129,19 @@ with_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(f, numerics, 
 # A fit's computations (refused at once without the companion) and a part of
 # one, with BLAS on one thread. The functions are type parameters so that
 # these wrappers, which only pass them on, are specialised on them and a fit
-# is inferred once, as a whole.
-with_fit_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, true)
+# is inferred once, as a whole. A fit also scopes FIT_DAMPED_WARNED (an
+# enclosing fit's, if any).
+function with_fit_numerics(f::F, numerics::Numerics) where {F}
+    fit() = numerics_scope(() -> with_serial_blas(f), numerics, true)
+    FIT_DAMPED_WARNED[] === nothing || return fit()
+    return Base.ScopedValues.with(fit, FIT_DAMPED_WARNED => Threads.Atomic{Bool}(false))
+end
 with_serial_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, false)
+
+# Whether the fit in progress (`with_fit_numerics`) has said that the Newton
+# iterations at one of its θ converged only for a damped precision
+# (`warn_damped_newton`), which it says once; `nothing` outside a fit.
+const FIT_DAMPED_WARNED = Base.ScopedValues.ScopedValue{Union{Nothing, Threads.Atomic{Bool}}}(nothing)
 
 function numerics_scope(f::F, numerics::Numerics, fit::Bool) where {F}
     outer = HOOK_SCOPE[]
@@ -512,17 +522,24 @@ rmath_dt(x::Float64, ν::Float64) = rmath_dt(gpl_backend(), x, ν)
 rmath_dt(::MITBackend, x::Float64, ν::Float64) = pdf(TDist(ν), x)
 
 """
-    rmath_pnorm(x)
+    rmath_pnorm(x; lower = true, log = false)
     rmath_dnorm(x)
 
-`Φ(x)` and the standard normal density at `x` (Rmath's
-`pnorm(x, 0, 1, TRUE, FALSE)` and `dnorm(x, 0, 1, FALSE)`, from which R-INLA
-tabulates its sn link), for [`INLACompat`](@ref): Rmath's, or else
+`Φ(x)`, or `1 - Φ(x)` with `lower = false`, or their logarithms with
+`log = true` (Rmath's `pnorm(x, 0, 1, lower, log)`: R-INLA tabulates its sn
+link from Φ, and its fork's lognormalsurv takes `log(1 - Φ)`, see
+[`compat_logccdf`](@ref)), and the standard normal density at `x` (Rmath's
+`dnorm(x, 0, 1, FALSE)`), for [`INLACompat`](@ref): Rmath's, or else
 Distributions.jl's.
 """
-rmath_pnorm(x::Real) = cdf(Normal(), x)
-rmath_pnorm(x::Float64) = rmath_pnorm(gpl_backend(), x)
+rmath_pnorm(x::Real; lower::Bool = true, log::Bool = false) = julia_pnorm(x, lower, log)
+rmath_pnorm(x::Float64; lower::Bool = true, log::Bool = false) = rmath_pnorm(gpl_backend(), x, lower, log)
 rmath_pnorm(::MITBackend, x::Float64) = cdf(Normal(), x)
+rmath_pnorm(::MITBackend, x::Float64, lower::Bool, log::Bool) = julia_pnorm(x, lower, log)
+function julia_pnorm(x, lower::Bool, log::Bool)
+    log && return lower ? logcdf(Normal(), x) : logccdf(Normal(), x)
+    return lower ? cdf(Normal(), x) : ccdf(Normal(), x)
+end
 rmath_dnorm(x::Real) = pdf(Normal(), x)
 rmath_dnorm(x::Float64) = rmath_dnorm(gpl_backend(), x)
 rmath_dnorm(::MITBackend, x::Float64) = pdf(Normal(), x)
@@ -633,13 +650,23 @@ rmath_bessel_i_scaled(x::Float64, ν::Float64) = rmath_bessel_i_scaled(gpl_backe
 rmath_bessel_i_scaled(::MITBackend, x::Float64, ν::Float64) = besselix(ν, x)
 
 """
-    rmath_pnchisq(x, ν, ncp)
+    rmath_pnchisq(x, ν, ncp; lower = true, log = false)
 
 `P(X ≤ x)` for a noncentral χ² `X` with `ν` degrees of freedom and
-noncentrality `ncp` (Rmath's `pnchisq(x, ν, ncp, TRUE, FALSE)`), for
-[`INLACompat`](@ref) (fmri's distribution function): R-INLA's Rmath, or else
-Distributions.jl's, which takes R's nmath (`Rmath_jll`).
+noncentrality `ncp`, or `P(X > x)` with `lower = false`, or their logarithms
+with `log = true` (Rmath's `pnchisq(x, ν, ncp, lower, log)`), for
+[`INLACompat`](@ref) (fmri's distribution function, and fmrisurv's log
+survival function): R-INLA's Rmath, or else Distributions.jl's, which takes
+R's nmath (`Rmath_jll`).
 """
-rmath_pnchisq(x::Real, ν::Real, ncp::Real) = cdf(NoncentralChisq(ν, ncp), x)
-rmath_pnchisq(x::Float64, ν::Float64, ncp::Float64) = rmath_pnchisq(gpl_backend(), x, ν, ncp)
+rmath_pnchisq(x::Real, ν::Real, ncp::Real; lower::Bool = true, log::Bool = false) = julia_pnchisq(x, ν, ncp, lower, log)
+rmath_pnchisq(x::Float64, ν::Float64, ncp::Float64; lower::Bool = true, log::Bool = false) =
+    rmath_pnchisq(gpl_backend(), x, ν, ncp, lower, log)
 rmath_pnchisq(::MITBackend, x::Float64, ν::Float64, ncp::Float64) = cdf(NoncentralChisq(ν, ncp), x)
+rmath_pnchisq(::MITBackend, x::Float64, ν::Float64, ncp::Float64, lower::Bool, log::Bool) =
+    julia_pnchisq(x, ν, ncp, lower, log)
+function julia_pnchisq(x, ν, ncp, lower::Bool, log::Bool)
+    d = NoncentralChisq(ν, ncp)
+    log && return lower ? logcdf(d, x) : logccdf(d, x)
+    return lower ? cdf(d, x) : ccdf(d, x)
+end

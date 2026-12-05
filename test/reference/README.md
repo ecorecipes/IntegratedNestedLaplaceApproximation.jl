@@ -162,6 +162,11 @@ with those bugs emulated in the tests; `build_inla/NOTES.md` lists the
 goldens the fixes changed, by fix. `build_inla/run_goldens.sh fixes <dir>`
 writes a full set into `<dir>`, and `build_inla/compare_goldens.py` compares
 it with the committed one (after a new build of `fixes`, for instance).
+Another build of the fixes, such as one being tested or instrumented, runs by
+its own path with the same R package: `INLA_FIXES_CALL=<its inla.run>` with
+`INLA_REFERENCE_BINARY=fixes`. Other work (the vignettes) runs
+`Version_26.11.21-fixes` too, so such builds are not installed under that
+name.
 
 ### fmesher and inlabru with the fixes (`FMESHER_REFERENCE`)
 

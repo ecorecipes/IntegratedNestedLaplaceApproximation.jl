@@ -88,8 +88,21 @@ These are R-INLA's choices: a cold start (`x0 = nothing`, i.e. zeros) is
 damped with 0.1, 0.2, …, and a warm start takes full steps. Models whose data
 are all Gaussian with the identity link are exact after one step.
 
-When the iterations diverge (a step more than 4 times the previous one) or
-do not converge, R-INLA's recovery follows (`GMRFLib_init_GMRF_approximation_store`):
+When the iterations diverge (a step more than 4 times the previous one),
+do not converge or meet a precision that is not positive definite, a
+recovery follows.
+
+Under [`ExactNumerics`](@ref) it takes Levenberg–Marquardt steps centred on
+the current point: each maximises the expansion there with a damping
+`μ‖δ‖²_D/2` of the step (`D` the precision's absolute diagonal), and is
+kept only if it increases the log density of `(x, y)`. `μ` falls tenfold
+after a step and rises tenfold after a refusal. Once the steps are small,
+Newton's method finishes from there, so the approximation is the
+undamped one at the mode. This copes with starts far from the data of
+likelihoods that are not log-concave.
+
+Under [`INLACompat`](@ref) it is R-INLA's
+(`GMRFLib_init_GMRF_approximation_store`):
 
 * restart from `x0` with half the step factor and twice the iterations;
 * add a trust region: the diagonal `λ(Q̃ᵢᵢ + d + 1)` is added to the
@@ -98,12 +111,26 @@ do not converge, R-INLA's recovery follows (`GMRFLib_init_GMRF_approximation_sto
 * each damped mode starts the next `λ`, until `λ ≤ 10⁻⁶`. If a `λ` fails,
   the previous one is repeated and kept.
 
-The final approximation then keeps its small damping, as in R-INLA. This
-happens where the posterior precision is nearly singular, for example a
+R-INLA's final approximation then keeps its damping. This happens
+where the posterior precision is nearly singular, for example a
 long-range SPDE field next to an intercept. There the rounding noise in
 the mode stays above the tolerance. R-INLA replaces `d` by the damping
 instead, a bug (fix/119-expert-diagonal-dropped) that R-INLA with the fixes and the package do
-not have.
+not have. Where a `λ` above `10⁻⁶` is kept, [`INLACompat`](@ref) continues
+from its mode without the damping, with the same step factor and
+iterations, and keeps the damped approximation only where that fails too,
+with a warning (once per fit), as R-INLA with the fixes does
+(fix/125-unbounded-curvature-newton-abort; R-INLA returned the damped
+approximation).
+
+Where the precision of an iteration is not positive definite (a likelihood
+that is not log-concave, as Student-t's far from the data, with `cmin < 0`),
+the iteration takes the step of the curvature bounded at 0, as `cmin = 0`
+does, halved until the log density of the latent field and the data rises
+(it overshoots where the likelihood is convex), and the approximation is
+taken at the mode with `cmin`'s curvature: as R-INLA with the fixes does
+under INLACompat (fix/125-unbounded-curvature-newton-abort; R-INLA aborts
+there), and likewise under ExactNumerics.
 
 The log posterior is computed at the mode with the exact log-likelihood under
 [`ExactNumerics`](@ref). Under [`INLACompat`](@ref) it uses R-INLA's formula
@@ -125,6 +152,7 @@ function laplace_newton(model, θ, numerics, x0, cmin, tolerance, max_iterations
     start = x0 === nothing ? zeros(nlatent(model)) : Vector{Float64}(x0)
     result, diagonal = newton_mode(setting, start, step_factor, max_iterations, nothing)
     result === nothing || return result
+    numerics isa INLACompat || return damped_newton(setting, start, max_iterations)
     # R-INLA's recovery: restart with a trust region.
     step_factor /= 2
     max_iterations *= 2
@@ -134,7 +162,7 @@ function laplace_newton(model, θ, numerics, x0, cmin, tolerance, max_iterations
         result, diagonal = newton_mode(setting, x, step_factor, max_iterations,
                                        trust_region(λ, diagonal, setting.diagonal))
         success = result !== nothing
-        stop && success && return result
+        stop && success && return undamped_mode(setting, result, step_factor, max_iterations)
         λ < 1e6 || error("Newton iterations for the latent mode failed at θ = $θ")
         success && λ <= 1e-6 && return result
         if success
@@ -146,6 +174,27 @@ function laplace_newton(model, θ, numerics, x0, cmin, tolerance, max_iterations
         end
     end
     error("Newton iterations for the latent mode failed at θ = $θ")
+end
+
+# Where the trust region ends above λ = 10⁻⁶, R-INLA with the fixes continues
+# from its damped mode without the damping (the halved step factor and
+# doubled iterations), and keeps the damped approximation, with a warning,
+# only where that fails too (fix/125-unbounded-curvature-newton-abort).
+function undamped_mode(setting, damped, step_factor, max_iterations)
+    result, _ = newton_mode(setting, damped.mode, step_factor, max_iterations, nothing)
+    result === nothing || return result
+    warn_damped_newton(setting.θ)
+    return damped
+end
+
+# R-INLA's program warns at each θ where it keeps a damped approximation; a fit
+# says so once (FIT_DAMPED_WARNED), a Laplace approximation outside a fit each time.
+function warn_damped_newton(θ)
+    warned = FIT_DAMPED_WARNED[]
+    warned === nothing || !Threads.atomic_xchg!(warned, true) || return nothing
+    @warn "The Newton iterations at θ = $θ converged only for a damped precision, whose approximation is kept, as " *
+          "R-INLA does (said once per fit)"
+    return nothing
 end
 
 # The diagonal of the trust region (which replaces control.inla's diagonal d)
@@ -282,19 +331,7 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
     chol = nothing
     err_previous = Inf
     diagonal = zeros(N)
-    function expand(η, cmin)
-        a, b, c = zeros(npredictor(model)), zeros(npredictor(model)), zeros(npredictor(model))
-        for (k, block) in enumerate(model.observations)
-            r = block.rows
-            ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
-                                          scale = observation_scales(model, setting.full, k), cmin)
-            a[r] .+= ak
-            b[r] .+= bk
-            c[r] .+= ck
-        end
-        values = add_likelihood_curvature!(copy(setting.prior_values), s, c)
-        return a, b, values
-    end
+    expand(η, cmin) = newton_values(setting, η, cmin)
     function factorise(values)
         adds = added_diagonal(setting, damping, N)
         adds === nothing || (values[s.diagonal_positions] .+= adds)
@@ -317,8 +354,9 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         # mode: the step then floors it at zero, as cmin = 0 does, is halved
         # until it goes uphill (it overshoots where the likelihood is convex),
         # and the approximation is only taken where the precision with the
-        # curvature (cmin's) is positive definite.
-        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data && !(setting.numerics isa INLACompat)
+        # curvature (cmin's) is positive definite. (INLACompat on R-INLA's
+        # TAUCS engine takes R-INLA's halving: compat_newton_mode.)
+        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data
         if floored
             a, b, values = expand(η, 0.0)
             diagonal = values[s.diagonal_positions]
@@ -346,6 +384,74 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         err_previous = floored ? Inf : err
     end
     return nothing, diagonal
+end
+
+# The likelihood's expansion at the predictor η (its constants a and linear
+# terms b) and the values of the precision with its curvature, without
+# control.inla's diagonal.
+function newton_values(setting::NewtonSetting, η, cmin)
+    model = setting.model
+    a, b, c = zeros(npredictor(model)), zeros(npredictor(model)), zeros(npredictor(model))
+    for (k, block) in enumerate(model.observations)
+        r = block.rows
+        ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
+                                      scale = observation_scales(model, setting.full, k), cmin)
+        a[r] .+= ak
+        b[r] .+= bk
+        c[r] .+= ck
+    end
+    return a, b, add_likelihood_curvature!(copy(setting.prior_values), model.structure, c)
+end
+
+# ExactNumerics' recovery where Newton's method fails (it diverges, does not
+# converge, or meets a precision that is not positive definite, as from a
+# start far from the data of a likelihood that is not log-concave):
+# Levenberg-Marquardt steps centred on the current point x. Each maximises
+# the expansion at x with the damping μ‖δ‖²_D/2 on the step δ (D the
+# precision's absolute diagonal), and is taken only if it increases the log
+# density of (x, y); μ falls tenfold after a step and rises tenfold after a
+# refusal (or a precision that is not positive definite). Once μ ≤ 10⁻⁸ and
+# the step is within the tolerance, Newton's method finishes from x.
+function damped_newton(setting::NewtonSetting, x0::AbstractVector, max_iterations::Integer)
+    model, s = setting.model, setting.model.structure
+    x = Vector{Float64}(x0)
+    F = log_joint_density(setting, x)
+    μ = 1.0
+    for _ in 1:(10 * max_iterations)
+        _, b, values = newton_values(setting, model.A * x, setting.cmin)
+        q = values[s.diagonal_positions] .+ setting.diagonal
+        D = max.(abs.(q), 1.0e-10 * max(1.0, maximum(abs, q)))
+        bvec = setting.bp .+ model.A' * b
+        step = nothing
+        while μ <= 1.0e12 && step === nothing
+            v = copy(values)
+            v[s.diagonal_positions] .+= setting.diagonal .+ μ .* D
+            Q = with_values(s, v)
+            chol = try
+                SparseCholesky(Q, true)
+            catch e
+                e isa PosDefException || e isa ZeroPivotException || rethrow()
+                nothing
+            end
+            if chol !== nothing
+                xnew = mean(ConditionedGaussian(Q, chol, bvec .+ μ .* D .* x, model.constraints; δ = setting.δ))
+                Fnew = log_joint_density(setting, xnew)
+                if Fnew > F
+                    step = xnew .- x
+                    x, F = xnew, Fnew
+                end
+            end
+            step === nothing && (μ *= 10)
+        end
+        step === nothing && break                      # no step goes uphill: x is the mode to the rounding
+        if μ <= 1.0e-8 && sqrt(sum(abs2, step) / length(x)) < setting.tolerance
+            break
+        end
+        μ = max(μ / 10, 1.0e-12)
+    end
+    result, _ = newton_mode(setting, x, 1.0, max_iterations, nothing)
+    result === nothing && error("Newton iterations for the latent mode failed at θ = $(setting.θ)")
+    return result
 end
 
 # With all-Gaussian data R-INLA takes the constant terms aᵢ of the expansion
@@ -415,9 +521,9 @@ Exact numerics also stop the Newton iterations where their steps, below
 precision then stays above the tolerance in every direction, the
 predictor's too (as with the copies of precision 10⁸ and the
 pseudo-observations of precision e¹² of a [`JointModel`](@ref), whose noise
-is about 10⁻⁹), and the iterations would end in R-INLA's damped recovery,
-far from the mode. The Newton target `x̂` is then the mode to the rounding.
-R-INLA's tolerance stops before.
+is about 10⁻⁹), and the iterations would not converge, only to end in the
+recovery (see [`laplace`](@ref)). The Newton target `x̂` is then the mode to
+the rounding. R-INLA's tolerance stops before.
 """
 rounding_floor(::ExactNumerics, err, err_previous) = err < 1e-7 && err > err_previous / 2
 rounding_floor(::INLACompat, err, err_previous) = false

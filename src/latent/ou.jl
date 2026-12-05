@@ -35,6 +35,7 @@ function OU(positions::AbstractVector = Float64[]; precision = nothing, phi = no
 end
 
 bind_values(m::OU, values; numerics = ExactNumerics()) = OU(Float64.(values); precision = m.precision, phi = m.phi)
+bound_locations(m::OU) = isempty(m.positions) ? nothing : m.positions
 
 nlatent(m::OU) = length(m.positions)
 hyperparameters(m::OU) = [m.precision, m.phi]

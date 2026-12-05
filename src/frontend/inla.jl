@@ -537,7 +537,8 @@ function compile_term(r::RandomTerm, table, n::Integer, layouts, numerics; index
         groupmodel = nothing
     else
         locations = r.values !== nothing ? collect(r.values) :
-            nvalues(r.model) !== nothing ? collect(1:nvalues(r.model)) : sort(unique(skipmissing(column)))
+            nvalues(r.model) !== nothing ? collect(1:nvalues(r.model)) :
+            bound_locations(r.model) !== nothing ? collect(bound_locations(r.model)) : sort(unique(skipmissing(column)))
         model = bind_values(r.model, locations; numerics = numerics)
         N = nlatent(model)
         ng = r.group === nothing ? 1 : something(r.ngroup, index_count(table, r.group, n, r.control_group))

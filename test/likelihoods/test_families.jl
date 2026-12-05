@@ -151,6 +151,18 @@ end
     end
 end
 
+# log1mexp's own derivative rule overflows below -709.78, which made these
+# automatic second derivatives NaN. Both log-likelihoods are -c·e^η plus terms
+# that vanish (log S(a) = -e^η·aᵅ of the interval (a, b], and log(1 - p) =
+# -e^η of the cloglog link), so f″ = f′.
+@testset "automatic second derivatives far in the tails" begin
+    for (ℓ, y, θ, aux) in ((Likelihood(Weibull; survival = true), [SurvivalTime(0.5, 3; time2 = 3.0)], [0.5], (;)),
+                           (Likelihood(Binomial; link = CloglogLink()), [3.0], Float64[], (Ntrials = [4.0],)))
+        f, df, ddf = loglik_derivatives(ℓ, y, [7.0], θ, aux, AutomaticDerivatives())
+        @test only(ddf) ≈ only(df) rtol = 1e-12
+    end
+end
+
 @testset "likelihood priors" begin
     # Proper densities of the internal θ (the ranges hold all but ~1e-12 of
     # the mass; the Weibull prior has a cusp at α = 1).

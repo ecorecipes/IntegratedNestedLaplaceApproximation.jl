@@ -20,7 +20,7 @@ import GeoFormatTypes
 using GLM: Link, IdentityLink, LogLink, LogitLink, ProbitLink, CloglogLink, CauchitLink, linkinv, linkfun,
     canonicallink, mueta
 using LinearAlgebra
-using LogExpFunctions: log1pexp, log1mexp, logaddexp, logistic, logit, logsumexp
+using LogExpFunctions: log1pexp, logaddexp, logistic, logit, logsumexp
 using Optimization: OptimizationFunction, OptimizationProblem, solve
 using PrecompileTools: @setup_workload, @compile_workload
 using QuadGK: quadgk

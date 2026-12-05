@@ -116,9 +116,14 @@ the last interval; the other columns of `data` are repeated, and
 `baseline.hazard` is the left end of the interval. The cut-points are
 `family.cutpoints` or `n_intervals` equal intervals up to the largest time.
 
+`formula` is a StatsModels formula, whose response is a column of `data`,
+or R-INLA's formula of [`@inlaformula`](@ref), whose response may be an
+expression such as `SurvivalTime(time, event)` and whose `f()` terms come
+before the baseline hazard's in `random`.
+
 Returns `(formula, data, random, cutpoints, subject)`: the Poisson model's
-formula (response `y..coxph`), its data, the `f()` term of the baseline
-hazard and the subject of each row.
+formula (response `y..coxph`), its data, the `f()` terms (the baseline
+hazard's last) and the subject of each row.
 
 R-INLA uses the exposure `t - cₖ₋₁` when a subject's truncation time and
 event time fall in the same interval `k`; here it is `t - truncation`.
