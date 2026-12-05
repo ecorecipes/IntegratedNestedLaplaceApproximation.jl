@@ -177,6 +177,16 @@ const generators = Dict{String, Function}(
         x = cholesky(Symmetric([γ(i - j) for i in 1:n, j in 1:n])).L * randn(rng, n)
         out(DataFrame(t = 1:n, y = round.(x; digits = 6)), "35_long_memory", "fgn.csv")
     end,
+    # Five Poisson counts with mean 5, as in inlabru's article "Nonlinear model
+    # approximation"; and 50 Poisson counts whose log mean is 1 + 2x, for doses
+    # x uniform on [0, 1], to be fitted with the slope written as exp(beta).
+    "71_nonlinear_predictors" => function ()
+        rng = Xoshiro(20261211)
+        out(DataFrame(y = rand(rng, Poisson(5.0), 5)), "71_nonlinear_predictors", "counts.csv")
+        x = round.(rand(rng, 50); digits = 3)
+        out(DataFrame(x = x, y = [rand(rng, Poisson(exp(1 + 2xi))) for xi in x]), "71_nonlinear_predictors",
+            "dose.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
