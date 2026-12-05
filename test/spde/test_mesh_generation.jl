@@ -73,8 +73,13 @@ function same_rcdt_segments(mesh, out)
     end
 end
 # A mesh against fmesher's (on the reference platform, its vertices and
-# triangles; elsewhere, golden.jl's platform_same_mesh).
-same_golden_mesh(mesh, out) = platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv)))
+# triangles; elsewhere, golden.jl's platform_same_mesh, with its segments).
+function same_golden_mesh(mesh, out)
+    idx(r) = !haskey(out, r) || out[r].idx === nothing || isempty(out[r].idx.data) ? zeros(Int, 0, 2) :
+             round.(Int, gmatrix(out[r].idx))
+    return platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv));
+                              segments = index_pairs(vcat(idx(:bnd), idx(:int))))
+end
 
 function golden_mesh_2d(i, numerics; exact_predicates = false)
     layers = [golden_segm(b) for b in i.boundary]
@@ -111,7 +116,7 @@ end
                 if name in MESH2D_EXACT_DIFFERS
                     @test mesh_area(exact) ≈ mesh_area(mesh) rtol = 1e-12
                 else
-                    @test platform_same_mesh(exact, mesh.vertices, mesh.triangles)
+                    @test platform_same_mesh(exact, mesh)
                 end
             end
         end

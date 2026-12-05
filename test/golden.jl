@@ -134,29 +134,35 @@ platform_equal(a, b; rtol::Real = 1e-12, atol::Real = 0.0, exact = ==) =
     REFERENCE_PLATFORM ? exact(a, b) : close_values(a, b; rtol, atol)
 
 """
-    platform_same_mesh(mesh, loc, tv; margin = 0.1, delaunay = true)
+    platform_same_mesh(mesh, loc, tv; segments = Set(), margin = 0.1)
+    platform_same_mesh(mesh, reference)
 
-A mesh against a golden one's vertices `loc` and triangles `tv` (an fmesher
-mesh's `loc` and `graph\$tv`): equal on the reference platform. Elsewhere the
-mesh must have the invariants that the last bits cannot change
-([`mesh_invariants`](@ref)): those of a valid triangulation, with `delaunay`
-(constrained) Delaunay, the golden's Euler characteristic, area and boundary
-length, a number of vertices within `margin` (relative, or 3), and its
-smallest angle and longest edge within 1° and 5% of the golden's. Its
-vertices are not compared: even with the golden's triangles, a refinement
-splits an encroached segment at a point that the last bits of a length can
-move along it (fmesher's split at a power-of-two fraction).
+A mesh against a golden one's vertices `loc`, triangles `tv` and constrained
+vertex pairs `segments` (an fmesher mesh's `loc`, `graph\$tv` and segments),
+or against a `reference` mesh: equal on the reference platform. Elsewhere
+the mesh must have the invariants that the last bits cannot change
+([`mesh_invariants`](@ref), `like_invariants`): a valid triangulation with
+the golden's Euler characteristic, area and boundary length, as many
+vertices within `margin` (relative, or 3), its smallest angle and longest
+edge within 1° and 5% of the golden's, and no more edges that are not
+locally Delaunay than twice the golden's (none, for a constrained Delaunay
+triangulation). Its vertices are not compared: even with the golden's
+triangles, a refinement splits an encroached segment at a point that the
+last bits of a length can move along it (fmesher's split at a power-of-two
+fraction).
 """
-function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Integer}; margin::Real = 0.1,
-                            delaunay::Bool = true)
+function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Integer};
+                            segments = Set{Tuple{Int, Int}}(), margin::Real = 0.1)
     V, T = mesh.vertices, mesh.triangles
     REFERENCE_PLATFORM && return V == loc && T == tv
-    ours = mesh_invariants(V, T; segments = mesh_segment_pairs(mesh), delaunay)
-    theirs = mesh_invariants(loc, tv; delaunay = false)
+    ours = mesh_invariants(V, T; segments = mesh_segment_pairs(mesh))
+    theirs = mesh_invariants(loc, tv; segments)
     same = like_invariants(ours, theirs; margin)
     same || @warn "The mesh differs from the golden's" ours theirs
     return same
 end
+platform_same_mesh(mesh, reference) =
+    platform_same_mesh(mesh, reference.vertices, reference.triangles; segments = mesh_segment_pairs(reference))
 
 # The vertex pairs of a mesh's boundary and interior segments (constrained
 # edges, which need not be Delaunay).
@@ -174,21 +180,24 @@ function mesh_segment_pairs(mesh)
     end
     return pairs
 end
+# The vertex pairs of segments given by indices into the vertices (rows of `idx`).
+index_pairs(idx::AbstractMatrix{<:Integer}) = Set(minmax(i, j) for (i, j) in eachrow(idx))
 
 """
-    mesh_invariants(V, T; segments = Set(), delaunay = true, all_used = true)
+    mesh_invariants(V, T; segments = Set(), all_used = true)
 
 The invariants of a triangulation with vertices `V` (`n × 2` on the plane,
 `n × 3` on a sphere centred at the origin) and triangles `T`: `valid` (each
 triangle counter-clockwise, seen from outside on the sphere; each directed
-edge in one triangle at most; with `all_used`, each vertex in a triangle;
-with `delaunay`, each edge but the `segments`' vertex pairs locally
-Delaunay, to rounding), the Euler characteristic `euler`, the `area` and
-boundary `length` (geodesic on the sphere), the number `n` of vertices in
-triangles, the smallest angle `angle` (degrees) and the longest edge `edge`.
+edge in one triangle at most; with `all_used`, each vertex in a triangle),
+the Euler characteristic `euler`, the `area` and boundary `length`
+(geodesic on the sphere), the number `n` of vertices in triangles, the
+smallest angle `angle` (degrees), the longest edge `edge`, and the number of
+interior edges, but the `segments`' vertex pairs, that are not locally
+Delaunay to rounding (`nondelaunay`).
 """
 function mesh_invariants(V::AbstractMatrix, T::AbstractMatrix{<:Integer}; segments = Set{Tuple{Int, Int}}(),
-                         delaunay::Bool = true, all_used::Bool = true)
+                         all_used::Bool = true)
     sphere = size(V, 2) == 3 && any(!iszero, view(V, :, 3))
     V = sphere ? V : V[:, 1:2]
     n, used = size(V, 1), length(unique(T))
@@ -212,30 +221,31 @@ function mesh_invariants(V::AbstractMatrix, T::AbstractMatrix{<:Integer}; segmen
             angle = min(angle, acosd(clamp(dot(u, v) / (norm(u) * norm(v)), -1, 1)))
         end
     end
-    boundary = 0.0
+    boundary, nondelaunay = 0.0, 0
     for ((i, j), t) in edges
         if !haskey(edges, (j, i))
             boundary += edge_length(point(i), point(j), sphere, radius)
-        elseif delaunay && valid && i < j && !(minmax(i, j) in segments)
+        elseif valid && i < j && !(minmax(i, j) in segments)
             k = sum(T[t, :]) - i - j
             l = sum(T[edges[(j, i)], :]) - i - j
-            valid &= locally_delaunay(point(i), point(j), point(k), point(l), sphere)
+            nondelaunay += !locally_delaunay(point(i), point(j), point(k), point(l), sphere)
         end
     end
     nedges = count(((i, j),) -> i < j || !haskey(edges, (j, i)), keys(edges))
     return (valid = valid, euler = used - nedges + size(T, 1), area = area, length = boundary, n = used, angle = angle,
-            edge = longest)
+            edge = longest, nondelaunay = nondelaunay)
 end
 
 # Whether two meshes' invariants agree: the first valid, the same Euler
 # characteristic, area and boundary length (relative 1e-9), the numbers of
-# vertices within `margin` (relative, or 3), and the smallest angle and
-# longest edge within 1° and 5%.
+# vertices within `margin` (relative, or 3), the smallest angle and longest
+# edge within 1° and 5%, and no more edges that are not locally Delaunay
+# than twice the second's.
 like_invariants(ours, theirs; margin::Real = 0.1) =
     ours.valid && ours.euler == theirs.euler && isapprox(ours.area, theirs.area; rtol = 1e-9) &&
     isapprox(ours.length, theirs.length; rtol = 1e-9, atol = 1e-12) &&
     abs(ours.n - theirs.n) <= max(3, margin * theirs.n) && ours.angle >= theirs.angle - 1 &&
-    ours.edge <= 1.05 * theirs.edge
+    ours.edge <= 1.05 * theirs.edge && ours.nondelaunay <= 2 * theirs.nondelaunay
 
 """
     close_segments(a, b, g, a0, b0, g0; rtol = 1e-12, margin = 0.1)

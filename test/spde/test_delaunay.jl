@@ -25,7 +25,8 @@ function delaunay_same_boundary(mesh, out)
     return size(s.idx) == size(idx) && all(s.loc[s.idx[i, j], :] == P[idx[i, j], :] for i in axes(idx, 1), j in 1:2) &&
            s.group == grp
 end
-delaunay_same_mesh(mesh, out) = platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv)))
+delaunay_same_mesh(mesh, out) = platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv));
+                                                   segments = index_pairs(round.(Int, gmatrix(out.bnd.idx))))
 
 function delaunay_area(mesh)
     V, T = mesh.vertices, mesh.triangles
@@ -74,7 +75,7 @@ end
     if name in DELAUNAY_EXACT_DIFFERS
         @test delaunay_area(exact) ≈ delaunay_area(mesh) rtol = 1e-12
     else
-        @test platform_same_mesh(exact, mesh.vertices, mesh.triangles)
+        @test platform_same_mesh(exact, mesh)
     end
 end
 

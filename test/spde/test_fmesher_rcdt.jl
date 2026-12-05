@@ -56,9 +56,9 @@ function rcdt_like(r, out)
     segments =
         close_segments(ends(r.s, r.segm_bnd_idx)..., r.segm_bnd_grp, ends(s, bnd)..., rcdt_ivec(out.segm_bnd_grp)) &&
         close_segments(ends(r.s, r.segm_int_idx)..., r.segm_int_grp, ends(s, int)..., rcdt_ivec(out.segm_int_grp))
-    constrained = Set(minmax(i + 1, j + 1) for (i, j) in eachrow(vcat(r.segm_bnd_idx, r.segm_int_idx)))
-    ours = mesh_invariants(r.s, r.tv .+ 1; segments = constrained, all_used = false)
-    theirs = mesh_invariants(s, tv .+ 1; delaunay = false, all_used = false)
+    ours = mesh_invariants(r.s, r.tv .+ 1; segments = index_pairs(vcat(r.segm_bnd_idx, r.segm_int_idx) .+ 1),
+                           all_used = false)
+    theirs = mesh_invariants(s, tv .+ 1; segments = index_pairs(vcat(bnd, int) .+ 1), all_used = false)
     same = like_invariants(ours, theirs)
     same || @warn "The mesh differs from the golden's" ours theirs
     return r.manifold == only(out.manifold) && segments && same
