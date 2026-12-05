@@ -80,6 +80,24 @@ end
     @test maximum(abs, corrections[1]) > 1e-3
 end
 
+# Where the VB correction of the mean stops short of its fixed point or gives
+# up, it says so (before, silently), once per fit for each reason, and keeps
+# its values: the last step, or the Laplace mode.
+@testset "VB mean correction: it warns where it stops short or gives up" begin
+    INLA = IntegratedNestedLaplaceApproximation
+    n = 8
+    y = [1.0, 4.0, 0.0, 6.0, 2.0, 3.0, 5.0, 1.0]
+    model = INLA.LatentGaussianModel([INLA.LatentTerm("u", IID(n))], INLA.FixedEffects(["(Intercept)"]),
+                                     hcat(ones(n), Matrix(1.0I, n, n)), [INLA.ObservationBlock(Likelihood(Poisson), 1:n, y)])
+    r = laplace(model, [0.0])
+    short() = vb_mean_correction(model, [0.0], r, [1]; iter_max = 1)
+    @test (@test_logs (:warn, r"did not converge in 1 steps") short()) != r.mode
+    @test (@test_logs (:warn, r"abandoned.*moved a node by 1.0e-6") vb_mean_correction(model, [0.0], r, [1];
+                                                                                        emergency = 1e-6)) == r.mode
+    warnings(f) = count(l -> l.level == Base.CoreLogging.Warn, first(Test.collect_test_logs(f)))
+    @test warnings(() -> INLA.with_fit_numerics(() -> (short(); short()), ExactNumerics())) == 1
+end
+
 # Corrected nodes that the constraints fix: here all 15 nodes of a random walk
 # that sums to zero, in a type IV space-time model (as in the space-time
 # interactions vignette, on a 6 × 6 lattice) with 49 constraints. The nodes'
