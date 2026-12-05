@@ -392,8 +392,12 @@ function subject_rows(model::JointModel, s, p, layout)
 end
 
 # The mode of the subject's random effects' posterior, and the precision of
-# its Gaussian approximation there (Newton's method, with halved steps).
-function subject_posterior(rows, P::AbstractMatrix)
+# its Gaussian approximation there (Newton's method, with halved steps). It
+# has converged when the gradient g is negligible in the metric of the
+# precision Λ, √(gᵀΛ⁻¹g) ≤ 10⁻¹⁰ (the distance to the mode in posterior sds);
+# a log density that is not finite, or no convergence in 100 iterations, is
+# an error that names the subject.
+function subject_posterior(rows, P::AbstractMatrix; subject = nothing)
     q = size(P, 1)
     function expand(b)
         value, g, H = -dot(b, P * b) / 2, -(P * b), -Matrix{Float64}(P)
@@ -405,23 +409,27 @@ function subject_posterior(rows, P::AbstractMatrix)
         end
         return value, g, H
     end
+    finite(value, g, H) = isfinite(value) && all(isfinite, g) && all(isfinite, H)
+    failure(why) = error("the posterior of the random effects of subject $subject: $why")
     b = zeros(q)
     value, g, H = expand(b)
+    finite(value, g, H) || failure("its log density or derivatives are not finite at b = 0")
     for _ in 1:100
-        δ = cholesky(positive_definite(Symmetric(-H))) \ g
+        Λ = positive_definite(Symmetric(-H))
+        δ = cholesky(Λ) \ g
+        sqrt(max(dot(g, δ), 0.0)) <= 1e-10 && return b, Λ
         step = 1.0
         local trial
         while true
             trial = expand(b .+ step .* δ)
-            (trial[1] >= value || step < 1e-10) && break
+            (finite(trial...) && trial[1] >= value || step < 1e-10) && break
             step /= 2
         end
+        finite(trial...) || failure("its log density or derivatives are not finite along the Newton step from b = $b")
         b .+= step .* δ
-        converged = maximum(abs, step .* δ; init = 0.0) < 1e-10 * (1 + maximum(abs, b; init = 0.0))
         value, g, H = trial
-        converged && break
     end
-    return b, positive_definite(Symmetric(-H))
+    failure("Newton's method for its mode did not converge in 100 iterations (b = $b)")
 end
 
 # A precision made positive definite by the smallest ridge that does (none
@@ -448,7 +456,7 @@ function subject_draws(rng, model::JointModel, s, population, layout, nr, cif, s
         cols = ((j - 1) * nr + 1):(j * nr)
         B = zeros(layout.q, nr)
         if layout.q > 0
-            b, Λ = subject_posterior(subject_rows(model, s, p, layout), p.P)
+            b, Λ = subject_posterior(subject_rows(model, s, p, layout), p.P; subject = s.id)
             B .= b .+ (cholesky(Λ).U \ randn(rng, layout.q, nr))
         end
         for (k, d) in enumerate(s.markers)

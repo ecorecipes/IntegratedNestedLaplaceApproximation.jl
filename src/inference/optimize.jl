@@ -129,17 +129,39 @@ newton_step_factor(lp::LogPosterior, first::Bool) =
     log_posterior(lp, θ; x0 = lp.best_mode)
 
 `log π̃(θ | y)` with Newton's method started from `x0`, or `-Inf` if the
-Laplace approximation fails at `θ` (e.g. a line search tried an extreme
-`θ`), so that optimisers back off.
+Laplace approximation fails at `θ` or its value is NaN (e.g. a line search
+tried an extreme `θ`), so that optimisers back off. Where a value is needed,
+a failure is an error instead ([`required_log_posterior`](@ref)).
 """
 function log_posterior(lp::LogPosterior, θ::AbstractVector; x0 = lp.best_mode)
     all(isfinite, θ) || return -Inf
     try
-        return lp(θ; x0 = x0).log_posterior
+        ℓ = lp(θ; x0 = x0).log_posterior
+        return isnan(ℓ) ? -Inf : ℓ
     catch err
         err isa Union{PosDefException, ErrorException, DomainError} || rethrow()
         return -Inf
     end
+end
+
+"""
+    required_log_posterior(lp, θ, context; x0 = lp.best_mode)
+
+`log π̃(θ | y)` where a value is needed (the mode, a point of the
+finite-difference Hessian at the mode, under INLACompat a point of the
+skewness correction): where the Laplace approximation fails (after the
+Newton iterations' recovery), or its value is not finite, an error that
+names `θ` and the `context`, rather than `-Inf`.
+"""
+function required_log_posterior(lp::LogPosterior, θ::AbstractVector, context::AbstractString; x0 = lp.best_mode)
+    ℓ = try
+        lp(θ; x0 = x0).log_posterior
+    catch err
+        err isa Union{PosDefException, ErrorException, DomainError} || rethrow()
+        error("the Laplace approximation failed at θ = $θ, $context: $(sprint(showerror, err))")
+    end
+    isfinite(ℓ) || error("log π̃(θ | y) is $ℓ at θ = $θ, $context")
+    return ℓ
 end
 
 # The Laplace approximation at θ, reusing the last evaluation; `nothing` if it fails.
@@ -152,15 +174,36 @@ end
 """
     gradient(method, lp, θ)
 
-Gradient of `log π̃(θ | y)` at `θ`.
+Gradient of `log π̃(θ | y)` at `θ`, as the optimiser explores. With finite
+differences, where `log π̃` cannot be evaluated at one of the neighbours
+`θ ± h eₖ`, the component is the one-sided difference from the other
+neighbour and `θ`, with a warning (once per fit); where it cannot be
+evaluated at both neighbours, or at `θ` for a one-sided difference, `NaN`,
+as `log π̃ = -Inf` makes the optimiser back off. (R-INLA's optimiser, which
+INLACompat follows, takes its own differences: [`INLAOptimizer`](@ref).)
 """
 function gradient(method::FiniteDifferenceGradient, lp::LogPosterior, θ::AbstractVector)
     h = method.step
     return map(eachindex(θ)) do k
         e = zeros(length(θ))
         e[k] = h
-        (log_posterior(lp, θ .+ e) - log_posterior(lp, θ .- e)) / (2h)
+        forward, backward = log_posterior(lp, θ .+ e), log_posterior(lp, θ .- e)
+        isfinite(forward) && isfinite(backward) && return (forward - backward) / (2h)
+        isfinite(forward) || isfinite(backward) || return NaN
+        r = laplace_at(lp, θ)
+        (r === nothing || !isfinite(r.log_posterior)) && return NaN
+        warn_one_sided_gradient(θ, k)
+        return isfinite(forward) ? (forward - r.log_posterior) / h : (r.log_posterior - backward) / h
     end
+end
+
+# A neighbour of the finite-difference gradient's θ where log π̃ cannot be
+# evaluated (gradient).
+function warn_one_sided_gradient(θ, k)
+    first_warning(:one_sided_gradient) || return nothing
+    @warn "log π̃(θ | y) could not be evaluated on one side of θ = $θ along θ[$k]: the finite-difference " *
+          "gradient there is the one-sided difference from the other side (said once per fit)"
+    return nothing
 end
 
 """
@@ -204,17 +247,19 @@ are not positive are replaced by the smallest positive one, as in R-INLA.
 function negative_hessian(lp::LogPosterior, θ::AbstractVector; step::Real = sqrt(0.005), diagonal::Bool = false)
     m = length(θ)
     h = step
-    ℓ0 = log_posterior(lp, θ)
+    ℓ0 = required_log_posterior(lp, θ, "the mode, where the finite-difference Hessian of log π̃(θ | y) is taken")
+    context = "a point of the finite-difference Hessian of log π̃(θ | y) at θ = $θ"
+    ℓ(point) = required_log_posterior(lp, point, context)
     unit(k) = (e = zeros(m); e[k] = h; e)
     H = zeros(m, m)
     for j in 1:m
-        H[j, j] = -(log_posterior(lp, θ .+ unit(j)) - 2 * ℓ0 + log_posterior(lp, θ .- unit(j))) / h^2
+        H[j, j] = -(ℓ(θ .+ unit(j)) - 2 * ℓ0 + ℓ(θ .- unit(j))) / h^2
     end
     diagonal && return spd_repair(H)
     for j in 1:m, k in (j + 1):m
         ej, ek = unit(j), unit(k)
-        H[j, k] = H[k, j] = -(log_posterior(lp, θ .+ ej .+ ek) - log_posterior(lp, θ .+ ej .- ek) -
-                              log_posterior(lp, θ .- ej .+ ek) + log_posterior(lp, θ .- ej .- ek)) / (4h^2)
+        H[j, k] = H[k, j] =
+            -(ℓ(θ .+ ej .+ ek) - ℓ(θ .+ ej .- ek) - ℓ(θ .- ej .+ ek) + ℓ(θ .- ej .- ek)) / (4h^2)
     end
     return spd_repair(H)
 end
@@ -244,26 +289,61 @@ that this leaves in `lp.store`; the extra evaluations count and can become
 the best point, as R-INLA's do. R-INLA itself starts each point from the
 previous point's mode, from which its Newton iterations can fail without a
 warning. Otherwise each point starts from the best mode.
+
+Where the Laplace approximation fails at a point, R-INLA's program stops,
+and so does `INLACompat`, with an error that names the point. Under
+[`ExactNumerics`](@ref) the point's direction keeps the Hessian's symmetric
+scales (`σ± = 1`), with a warning (once per fit).
 """
 function skewness_scales(lp::LogPosterior, mode::ThetaMode; step::Real = sqrt(2),
                          normalise::Bool = lp.control.hessian_correct_skewness_only,
                          chain::Bool = lp.numerics isa INLACompat)
     m = length(mode)
     σplus, σminus = ones(m), ones(m)
+    failed = Int[]
     for k in 1:m, sign in (1, -1)
         z = zeros(m)
         z[k] = sign * step
         θ = theta_from_z(mode, z)
-        chain && log_posterior(lp, mode.θ; x0 = lp.store)
-        Δ = mode.log_posterior - (chain ? log_posterior(lp, θ; x0 = lp.store) : log_posterior(lp, θ))
+        # With `chain`, the point starts from the mode's latent field, which
+        # the mode's evaluation leaves in lp.store.
+        start() = chain ? lp.store : lp.best_mode
+        ℓ = if lp.numerics isa INLACompat
+            point = "the skewness correction's point $(sign * step) along direction $k from the mode θ = $(mode.θ)"
+            chain && required_log_posterior(lp, mode.θ, "the mode, evaluated again before $point"; x0 = lp.store)
+            required_log_posterior(lp, θ, point; x0 = start())
+        else
+            chain && log_posterior(lp, mode.θ; x0 = lp.store)
+            log_posterior(lp, θ; x0 = start())
+        end
+        if !isfinite(ℓ)
+            k in failed || push!(failed, k)
+            continue
+        end
+        Δ = mode.log_posterior - ℓ
         σ = Δ > 0 ? sqrt(step^2 / (2Δ)) : 1.0
         sign > 0 ? (σplus[k] = σ) : (σminus[k] = σ)
+    end
+    if !isempty(failed)
+        σplus[failed] .= 1.0
+        σminus[failed] .= 1.0
+        warn_skewness_fallback(mode.θ, failed)
     end
     if normalise
         g = sqrt.(σplus .* σminus)
         σplus, σminus = σplus ./ g, σminus ./ g
     end
     return σplus, σminus
+end
+
+# ExactNumerics' fallback where log π̃(θ | y) cannot be evaluated at a
+# skewness correction's point (skewness_scales).
+function warn_skewness_fallback(θ, directions)
+    first_warning(:skewness_fallback) || return nothing
+    @warn "log π̃(θ | y) could not be evaluated at a point of the skewness correction around the mode θ = $θ, " *
+          "along direction(s) $directions of the design: the Gaussian approximation's symmetric scales are kept " *
+          "there (said once per fit)"
+    return nothing
 end
 
 """
@@ -351,10 +431,11 @@ function theta_mode_at(model::LatentGaussianModel, θ::AbstractVector, numerics:
     lp = LogPosterior(model; numerics = numerics, cmin = cmin, θ0 = θ, control = control, newton...)
     x0 === nothing || (lp.best_mode = Vector{Float64}(x0))
     # No hyperparameters: the mode is the single (empty) configuration.
-    isempty(θ) && return (ThetaMode(Float64[], log_posterior(lp, Float64[]), Float64[], zeros(0, 0), Float64[], Float64[]), lp)
+    isempty(θ) && return (ThetaMode(Float64[], required_log_posterior(lp, Float64[], "a model without hyperparameters"),
+                                    Float64[], zeros(0, 0), Float64[], Float64[]), lp)
     if optimizer isa INLAOptimizer
         o = INLAObjective(lp)
-        ℓ = -o(θ)
+        ℓ = required_evaluation!(o, θ, "the mode that control_mode gives").log_posterior
         # The skewness points chain from the stencil's last mode (R-INLA's
         # store), as the design then does from theirs.
         H, _ = inla_hessian!(o, nothing, optimizer; restart = false)
@@ -363,7 +444,7 @@ function theta_mode_at(model::LatentGaussianModel, θ::AbstractVector, numerics:
         return (moved_to_best(lp, with_skewness(mode, σplus, σminus)), lp)
     end
     θmode = Vector{Float64}(θ)
-    ℓ = log_posterior(lp, θmode)
+    ℓ = required_log_posterior(lp, θmode, "the mode that control_mode gives")
     mode = ThetaMode(θmode, ℓ, negative_hessian(lp, θmode; step = sqrt(0.005), diagonal = control.force_diagonal);
                      numerics)
     σplus, σminus = skewness_scales(lp, mode)
