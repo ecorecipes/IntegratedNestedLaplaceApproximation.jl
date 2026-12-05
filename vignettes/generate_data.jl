@@ -5,7 +5,7 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Poisson
+using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson
 using CSV, DataFrames, Random
 
 function out(df, dir, file)
@@ -85,6 +85,29 @@ const generators = Dict{String, Function}(
         choice = [findfirst(>=(rand(rng)), cumsum(P[i, :])) for i in 1:n]
         out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
                       choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
+    end,
+    # Two simulated responses for continuous families. Proportions recorded
+    # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
+    # or 1, from a beta distribution with logit mean -0.5 + 2.5z and precision
+    # 3 for 300 units. Daily rainfall in mm, recorded to 0.1 mm, from a Tweedie
+    # distribution with log mean 1 + 2x, power 1.6 and dispersion 5 for 400
+    # days: a Poisson number of gamma amounts, none on a dry day.
+    "22_continuous_families" => function ()
+        rng = Xoshiro(20261204)
+        m = 300
+        z = round.(2 .* rand(rng, m) .- 1; digits = 3)
+        mz = 1 ./ (1 .+ exp.(0.5 .- 2.5 .* z))
+        cover = [rand(rng, Beta(3u, 3(1 - u))) for u in mz]
+        out(DataFrame(z = z, y = round.(cover; digits = 2)), "22_continuous_families", "cover.csv")
+        n = 400
+        x = round.(rand(rng, n); digits = 3)
+        μ = exp.(1 .+ 2 .* x)
+        p, φ = 1.6, 5.0
+        λ = μ .^ (2 - p) ./ (φ * (2 - p))
+        shape, scale = (2 - p) / (p - 1), φ * (p - 1) .* μ .^ (p - 1)
+        events = [rand(rng, Poisson(l)) for l in λ]
+        y = [k == 0 ? 0.0 : rand(rng, Gamma(k * shape, s)) for (k, s) in zip(events, scale)]
+        out(DataFrame(x = x, y = round.(y; digits = 1)), "22_continuous_families", "rain.csv")
     end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],

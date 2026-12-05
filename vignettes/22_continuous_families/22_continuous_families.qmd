@@ -1,0 +1,539 @@
+---
+title: "Gamma, log-normal, beta and Tweedie responses"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Continuous responses are often positive, proportions, or amounts with
+exact zeros, and a Gaussian likelihood suits none of them. Generalized
+linear models [@mccullagh1989generalized] give them likelihoods of
+their own, with a mean $\mu_i$ linked to a linear predictor,
+
+$$
+y_i \sim F(\mu_i, \theta), \qquad g(\mu_i) = \eta_i = \beta_0 + \sum_j \beta_j x_{ij},
+$$
+
+where $\theta$ holds the family's other parameters, and the link $g$ is
+the logarithm for positive responses and the logit for proportions. The
+package names R-INLA's families for such responses by Distributions.jl
+types [@besancon2021distributions], and takes others as a `Family`:
+
+| Response | Julia (R-INLA) | Mean | Variance | Hyperparameters |
+|:--|:--|:--|:--|:--|
+| positive | `Gamma` (`gamma`) | $\mu$ | $\mu^2/\phi$ | precision $\phi$ |
+| positive | `LogNormal` (`lognormal`) | $e^{\eta + 1/(2\tau)}$ | $(e^{1/\tau} - 1)\, E(y)^2$ | precision $\tau$ of $\log y$ |
+| positive | a `Family` (none) | $\mu$ | $\mu^3/\lambda$ | shape $\lambda$ |
+| in $(0, 1)$ | `Beta` (`beta`) | $\mu$ | $\mu(1 - \mu)/(1 + \phi)$ | precision $\phi$ |
+| in $(0, 1)$ | `SimplexDistribution` (`simplex`) | $\mu$ | see below | precision $\tau$ |
+| in $[0, 1]$ | `Likelihood(Beta; censor)` (`beta` with `beta.censor.value`), `OrderedBeta` (`obeta`) | see below | | precision, cut-points |
+| zero or positive | `Tweedie` (`tweedie`) | $\mu$ | $\phi \mu^p$ | power $1 < p < 2$, dispersion $\phi$ |
+
+The vignette follows @wang2018bayesian [ch. 4], whose examples are the
+resistivity of silicon wafers [@myers1997tutorial], with a gamma model,
+and the yield of gasoline from crude oil [@prater1956estimate], with
+the beta regression of @ferrari2004beta. It adds the simplex
+distribution [@barndorffnielsen1991some], proportions with exact zeros
+and ones, censored or from the ordered beta distribution of
+@kubinec2023ordered, the Tweedie distribution
+[@jorgensen1987exponential; @dunn2005series] for amounts with exact
+zeros, such as daily rainfall [@dunn2004occurrence], posterior
+predictive checks [@rubin1984bayesianly; @gelman1996posterior], and an
+inverse Gaussian model [@folks1978inverse], which R-INLA lacks. The
+models are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/22_continuous_families.qmd) fits the same models with
+R-INLA, and compares them with maximum likelihood fits.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+@myers1997tutorial give the resistivity (`resist`) of 16 silicon
+wafers from a $2^4$ factorial experiment, in four factors of their
+manufacture (`x1` to `x4`) at a low (0) and a high (1) level. The data
+are distributed with R's brinla [@faraway2023brinla], the package of
+@wang2018bayesian, and faraway [@faraway2016extending], under the GNU
+General Public License, so they are not part of this repository: the
+[R vignette](R/22_continuous_families.qmd) writes them to the CSV file
+read here (render it first).
+
+```{julia}
+wafer = CSV.read("wafer.csv", DataFrame)
+first(wafer, 6)
+```
+
+@prater1956estimate measured the proportion of crude oil converted to
+gasoline (`yield`) in 32 runs. The ten crude oils (`batch`) differ in
+their gravity (`gravity`, degrees API), vapour pressure (`pressure`,
+lbf/in²) and the temperature at which 10% of the crude has vaporised
+(`temp10`, °F), and each was distilled to several end points, the
+temperature at which all the gasoline has vaporised (`temp`, °F). The
+data come with R's betareg [@cribarineto2010beta], also under the GPL,
+and the R vignette writes them to a CSV file too. The batches become
+text, padded to two digits, so that they are a factor whose levels sort
+in order.
+
+```{julia}
+gasoline = CSV.read("gasoline.csv", DataFrame)
+gasoline.batch = string.(gasoline.batch; pad = 2)
+first(gasoline, 6)
+```
+
+Two simulated datasets complete the examples. The first holds 300
+proportions, such as the plant cover of quadrats, drawn from a beta
+distribution with logit mean $-0.5 + 2.5 z_i$ and precision 3, and
+recorded to two decimals, so that values below 0.005 read as 0 and
+values above 0.995 as 1. The second holds 400 days of rainfall (mm),
+drawn from a Tweedie distribution with log mean $1 + 2 x_i$, power 1.6
+and dispersion 5, and recorded to 0.1 mm.
+
+```{julia}
+cover = CSV.read("cover.csv", DataFrame)
+(zeros = count(==(0), cover.y), ones = count(==(1), cover.y))
+```
+
+```{julia}
+rain = CSV.read("rain.csv", DataFrame)
+(dry = count(==(0), rain.y), mean = mean(rain.y), max = maximum(rain.y))
+```
+
+```{julia}
+#| label: fig-rain
+#| fig-cap: "The simulated daily rainfall, in bins of 2 mm, with the dry days at zero."
+histogram(rain.y; bins = 0:2:104, color = :grey75, label = "wet", xlabel = "rainfall (mm)", ylabel = "days",
+          ylims = (0, 1.05 * count(<(2), rain.y)), size = (600, 300))
+bar!([1.0], [count(==(0), rain.y)]; bar_width = 2, color = :grey20, label = "dry")
+```
+
+The rainfall has a spike of dry days at zero and a long right tail
+(@fig-rain). A gamma or log-normal model cannot take the zeros, and
+separate models for whether it rains and how much would split what one
+distribution can describe.
+
+## The model
+
+The **gamma** density with mean $\mu$ and precision $\phi$ is
+
+$$
+\pi(y) = \frac{1}{\Gamma(\phi)} \left(\frac{\phi}{\mu}\right)^{\phi} y^{\phi - 1} e^{-\phi y/\mu}, \qquad y > 0,
+$$
+
+so that its coefficient of variation is $1/\sqrt{\phi}$ whatever the
+mean. In the **log-normal** model, $\log y \sim N(\eta, 1/\tau)$: the
+linear predictor is the mean of $\log y$, and $e^{\eta}$ is the median
+of $y$. The **beta** density with mean $\mu$ and precision $\phi$ is
+
+$$
+\pi(y) = \frac{y^{\mu\phi - 1} (1 - y)^{(1 - \mu)\phi - 1}}{B(\mu\phi, (1 - \mu)\phi)}, \qquad 0 < y < 1,
+$$
+
+and the **simplex** density [@barndorffnielsen1991some] with mean $\mu$
+and precision $\tau$ is
+
+$$
+\pi(y) = \sqrt{\frac{\tau}{2\pi \{y(1 - y)\}^3}} \exp\left\{-\frac{\tau (y - \mu)^2}{2 y (1 - y) \mu^2 (1 - \mu)^2}\right\}, \qquad 0 < y < 1.
+$$
+
+A **Tweedie** variable [@jorgensen1987exponential; @zhang2013likelihood]
+with mean $\mu$, power $1 < p < 2$ and dispersion $\phi$ is a sum of
+$N \sim \text{Poisson}(\lambda)$ gamma variables, with
+$\lambda = \mu^{2 - p}/\{\phi (2 - p)\}$, shape $(2 - p)/(p - 1)$ and
+scale $\phi (p - 1) \mu^{p - 1}$: it is zero with probability
+$e^{-\lambda}$, and its variance is $\phi \mu^p$. Its density has no
+closed form; the package sums a series for it [@dunn2005series].
+
+The priors are the package's defaults, R-INLA's: normal with precision
+0.001 for the coefficients, a flat prior for the intercept, and for the
+hyperparameters gamma priors on the gamma's precision (shape 1, rate
+0.01), the log-normal's and the simplex's (shape 1, rate
+$5 \times 10^{-5}$), and the beta's (shape 1, rate 0.1). The Tweedie's
+power has a normal prior with standard deviation 0.1 on
+$\text{logit}(p - 1)$, and its dispersion a gamma prior with shape and
+rate 100, so with mean 1 and standard deviation 0.1. Some of these are
+informative, as we will see.
+
+## Fitting the models
+
+The wafers' gamma and log-normal models, with the criteria used to
+compare them below: the marginal likelihood, DIC
+[@spiegelhalter2002bayesian], WAIC [@watanabe2010asymptotic] and the
+conditional predictive ordinates (CPOs) [@held2010posterior].
+
+```{julia}
+formula = @inlaformula(resist ~ 1 + x1 + x2 + x3 + x4)
+criteria = (dic = true, waic = true, cpo = true)
+fit_gamma = inla(formula, wafer; family = Gamma, criteria...)
+fit_lognormal = inla(formula, wafer; family = LogNormal, criteria...)
+fit_gamma
+```
+
+## Results
+
+### The gamma model
+
+```{julia}
+columns = ["name", "mean", "sd", "0.025quant", "0.975quant"]
+fit_gamma.summary_fixed[:, columns]
+```
+
+The second factor at its high level lowers the resistivity by about
+26% ($e^{-0.30}$), the first and third raise it by about 13% and 20%,
+and the fourth makes no clear difference. The R vignette finds the same
+estimates by maximum likelihood. The dispersion $1/\phi$, the squared
+coefficient of variation, has posterior mean 0.013:
+
+```{julia}
+dispersion = transform_marginal(φ -> 1 / φ, fit_gamma.marginals_hyperpar["Precision-parameter for the Gamma observations"])
+(mean = mean(dispersion), lower = quantile(dispersion, 0.025), upper = quantile(dispersion, 0.975))
+```
+
+### Gamma or log-normal?
+
+The log-normal model gives nearly the same coefficients, as $\log y$
+then has a constant variance, much as $y$ has a constant coefficient of
+variation in the gamma model. The criteria, the marginal likelihood
+being larger and the others smaller for the better model:
+
+```{julia}
+mlik(fit) = fit.mlik.integration
+compare(fits) = DataFrame(model = first.(fits), mlik = [mlik(fit) for (_, fit) in fits],
+                          DIC = [fit.dic.dic for (_, fit) in fits], WAIC = [fit.waic.waic for (_, fit) in fits],
+                          log_score = [-sum(log, fit.cpo.cpo) for (_, fit) in fits])
+fit_lognormal.summary_fixed[:, columns]
+```
+
+```{julia}
+compare(["gamma" => fit_gamma, "lognormal" => fit_lognormal])
+```
+
+The log-normal family's likelihood is that of $y$. A Gaussian model of
+$\log y$ gives the same posterior, but its marginal likelihood is that
+of $\log y$, larger by the log of the Jacobian, $\sum_i \log y_i$:
+
+```{julia}
+wafer.log_resist = log.(wafer.resist)
+fit_log = inla(@inlaformula(log_resist ~ 1 + x1 + x2 + x3 + x4), wafer; family = Normal)
+(gaussian_of_log = mlik(fit_log), lognormal = mlik(fit_lognormal), difference = mlik(fit_log) - mlik(fit_lognormal),
+ sum_log_y = sum(log, wafer.resist))
+```
+
+DIC, WAIC and the CPOs cannot tell the two models apart, but the
+marginal likelihood prefers the gamma model by about 4.4. That comes
+from the priors: the log-normal's precision has a much vaguer default
+prior (mean 20,000) than the gamma's (mean 100), and the marginal
+likelihood penalises the vaguer one. With the gamma's prior on both
+precisions, which play the same part (each about the inverse of the
+squared coefficient of variation), the two models are equally good:
+
+```{julia}
+fit_lognormal_same = inla(formula, wafer; family = Likelihood(LogNormal; precision = LogGamma(1, 0.01)), criteria...)
+compare(["gamma" => fit_gamma, "lognormal" => fit_lognormal_same])
+```
+
+## Beta regression
+
+@wang2018bayesian fit the gasoline yields with all four covariates, and
+then with the two temperatures, which have the smaller DIC;
+@ferrari2004beta fit them with the batch and the end point:
+
+```{julia}
+formulas = ["full" => @inlaformula(yield ~ 1 + gravity + pressure + temp10 + temp),
+            "temperatures" => @inlaformula(yield ~ 1 + temp10 + temp),
+            "batch" => @inlaformula(yield ~ 1 + batch + temp)]
+fits_beta = [name => inla(f, gasoline; family = Beta, criteria...) for (name, f) in formulas]
+fit_temperatures = last(fits_beta[2])
+fit_temperatures.summary_fixed[:, columns]
+```
+
+```{julia}
+fit_temperatures.summary_hyperpar[:, columns]
+```
+
+A higher end point raises the yield: 10 °F more raise its odds by about
+11% ($e^{10 \times 0.0105}$). Crudes that vaporise at lower
+temperatures (smaller `temp10`) yield more.
+
+### The precision's prior
+
+The posterior mean of the precision is about 93, but maximum likelihood
+puts it at 237, with a standard error of 59 (see the R vignette). The
+default prior for the precision, exponential with mean 10, is
+informative here: it pulls the precision down, which widens the
+posteriors of the coefficients by about half. An exponential prior with
+mean 1000 lets the data speak, and the posteriors then agree with
+maximum likelihood:
+
+```{julia}
+vague_precision = Likelihood(Beta; precision = LogGamma(1, 0.001))
+fits_vague = [name => inla(f, gasoline; family = vague_precision, criteria...) for (name, f) in formulas]
+last(fits_vague[2]).summary_fixed[:, columns]
+```
+
+```{julia}
+last(fits_vague[2]).summary_hyperpar[:, columns]
+```
+
+### Comparing the models
+
+The prior also changes which model is best:
+
+```{julia}
+with_precision(fits, prior) = hcat(DataFrame(prior = fill(prior, length(fits))), compare(fits),
+                                   DataFrame(precision = [fit.summary_hyperpar.mean[1] for (_, fit) in fits]))
+vcat(with_precision(fits_beta, "default"), with_precision(fits_vague, "vague"))
+```
+
+Under the default prior, the model with the two temperatures has the
+smallest DIC and WAIC, as @wang2018bayesian found, and the batch model
+the largest. With the vague prior, the batch model's precision rises to
+about 310 (maximum likelihood: 440), and it has the smallest DIC and
+WAIC, as in @ferrari2004beta. The marginal likelihood still prefers the
+model with two temperatures, as it penalises the nine batch
+coefficients' vague priors.
+
+## The simplex distribution
+
+The simplex distribution is another family for proportions, whose
+variance depends on the mean differently from the beta's. With the two
+temperatures:
+
+```{julia}
+fit_simplex = inla(@inlaformula(yield ~ 1 + temp10 + temp), gasoline; family = SimplexDistribution, criteria...)
+fit_simplex.summary_fixed[:, columns]
+```
+
+```{julia}
+compare(["beta" => last(fits_vague[2]), "simplex" => fit_simplex])
+```
+
+The coefficients agree in sign and roughly in size, but the beta model
+fits these data much better, by about 16 in the log marginal likelihood
+and 22 in WAIC.
+
+## Zeros and ones in proportions
+
+The beta and simplex densities are zero or infinite at exactly 0 and 1,
+so the 31 zeros and 2 ones of the simulated proportions break them. A
+common workaround moves every value slightly towards 1/2
+[@smithson2006better], which changes the data. Here the zeros and ones
+are values below 0.005 or above 0.995 rounded by the recording, so a
+better model **censors** them: `Likelihood(Beta; censor = 0.005)`
+(R-INLA's `beta.censor.value`) makes each $y \le 0.005$ contribute
+$P(Y \le 0.005)$, and each $y \ge 0.995$ contribute $P(Y \ge 0.995)$, to
+the likelihood. The **ordered beta** distribution of
+@kubinec2023ordered (`OrderedBeta`, R-INLA's `obeta`) instead gives
+exact zeros and ones their own probabilities, through two cut-points
+$k_1 < k_2$ on the linear predictor:
+$P(y = 0) = 1 - \text{logit}^{-1}(\eta - k_1)$,
+$P(y = 1) = \text{logit}^{-1}(\eta - k_2)$, and a beta density in
+between.
+
+```{julia}
+fit_censored = inla(@inlaformula(y ~ 1 + z), cover; family = Likelihood(Beta; censor = 0.005), criteria...)
+fit_censored.summary_fixed[:, columns]
+```
+
+```{julia}
+fit_censored.summary_hyperpar[:, columns]
+```
+
+The censored beta model's estimates are within two posterior standard
+deviations of the coefficients, $-0.5$ and 2.5, and of the precision,
+3, used to simulate the data.
+
+```{julia}
+fit_obeta = inla(@inlaformula(y ~ 1 + z), cover; family = OrderedBeta, criteria...)
+fit_obeta.summary_fixed[:, columns]
+```
+
+```{julia}
+fit_obeta.summary_hyperpar[:, columns]
+```
+
+```{julia}
+compare(["censored" => fit_censored, "obeta" => fit_obeta])
+```
+
+In the ordered beta model, the coefficients describe the mean of the
+values strictly between 0 and 1, and its slope is smaller. Its
+likelihood is comparable with the censored model's, as both give
+probabilities to the zeros and ones and densities to the other values,
+and the censored model is much better, by about 35 in the log marginal
+likelihood: its zeros and ones are those of a beta variable, rounded.
+The ordered beta suits zeros and ones that are outcomes of their own,
+such as answers at the ends of a slider.
+
+## Amounts with exact zeros: the Tweedie family
+
+The rainfall has 148 dry days among its 400. With the default priors
+and with vaguer ones, a normal prior with standard deviation 1 on
+$\text{logit}(p - 1)$ (`GaussianPrior` takes a mean and a precision)
+and an exponential prior with mean 100 on the dispersion:
+
+```{julia}
+fit_tweedie_default = inla(@inlaformula(y ~ 1 + x), rain; family = Tweedie, criteria...)
+vague_tweedie = Likelihood(Tweedie; p = GaussianPrior(0, 1), dispersion = LogGamma(1, 0.01))
+fit_tweedie = inla(@inlaformula(y ~ 1 + x), rain; family = vague_tweedie, criteria...)
+with_priors(table, priors) = insertcols(table[:, columns], 1, :priors => priors)
+vcat(with_priors(fit_tweedie_default.summary_fixed, "default"), with_priors(fit_tweedie.summary_fixed, "vague"))
+```
+
+```{julia}
+vcat(with_priors(fit_tweedie_default.summary_hyperpar, "default"), with_priors(fit_tweedie.summary_hyperpar, "vague"))
+```
+
+```{julia}
+(default = mlik(fit_tweedie_default), vague = mlik(fit_tweedie))
+```
+
+The coefficients are close to the 1 and 2 used to simulate the data,
+and the power, about 1.55, near the 1.6. The default prior on the
+dispersion, with mean 1 and standard deviation 0.1, holds it near 3.2,
+where the vaguer prior lets it reach about 5.5, near the 5 used to
+simulate the data, and it narrows the posteriors of the coefficients
+and the power by a quarter to a third. The log marginal likelihood is
+about 150 smaller under the default priors, a sign that they conflict
+with the data.
+
+## Posterior predictive checks
+
+A **posterior predictive check** [@rubin1984bayesianly;
+@gelman1996posterior] compares a statistic of the data with its
+distribution over replicate data drawn from the posterior predictive
+distribution: a statistic far in the tail of that distribution points
+to a feature of the data that the model misses. For the rainfall, the
+number of dry days is such a statistic. `posterior_predictive` draws
+replicates of the responses, each from a joint posterior sample of the
+linear predictor and the hyperparameters, one replicate per column:
+
+```{julia}
+dry_days(fit) = vec(count(==(0), posterior_predictive(Xoshiro(1), fit, 1000); dims = 1))
+replicates = ["default" => dry_days(fit_tweedie_default), "vague" => dry_days(fit_tweedie)]
+observed = count(==(0), rain.y)
+DataFrame(priors = first.(replicates), lower = [quantile(d, 0.025) for (_, d) in replicates],
+          median = [median(d) for (_, d) in replicates], upper = [quantile(d, 0.975) for (_, d) in replicates],
+          p_value = [mean(d .>= observed) for (_, d) in replicates])
+```
+
+```{julia}
+#| label: fig-ppc
+#| fig-cap: "The numbers of dry days in 1,000 replicates from the posterior predictive distributions of the Tweedie models with the default priors and with vaguer ones, and the observed number (dashed)."
+p = plot(; xlabel = "dry days", ylabel = "replicates", size = (600, 300))
+for (priors, d) in replicates
+    histogram!(p, d; bins = 30:3:180, fillalpha = 0.5, linewidth = 0, label = priors)
+end
+vline!(p, [observed]; color = :black, linestyle = :dash, label = "observed")
+```
+
+The model with the default priors predicts far too few dry days: its
+dispersion is too small, so its expected numbers of rain events
+$\lambda_i$ are too large. None of its replicates has as many dry days
+as the data, while the model with the vaguer priors predicts about as
+many (@fig-ppc). The check needs no other model to compare with; the
+marginal likelihoods above told the same story.
+
+## An inverse Gaussian family
+
+The inverse Gaussian distribution [@folks1978inverse], with variance
+$\mu^3/\lambda$, is a common GLM family for positive responses, but
+R-INLA does not have it, so this section has no counterpart in the R
+vignette. A `Family` makes one from Distributions.jl's
+`InverseGaussian`, with a log link and a shape $\lambda$ whose log is
+the hyperparameter. As $\lambda$ plays the part of a precision, its
+prior is the one R-INLA gives a Gaussian likelihood's precision, a
+gamma prior with shape 1 and rate $5 \times 10^{-5}$:
+
+```{julia}
+using IntegratedNestedLaplaceApproximation: Distributions
+shape = Hyperparameter("log shape for the inverse Gaussian observations", LogTransform(), LogGamma(1, 5e-5), log(1e4);
+                       user_name = "shape for the inverse Gaussian observations")
+inverse_gaussian = Family("inverse Gaussian"; link = LogLink(), hyperparameters = (shape = shape,),
+                          distribution = (μ, θ, aux) -> Distributions.InverseGaussian(μ, θ.shape))
+fit_inverse_gaussian = inla(formula, wafer; family = inverse_gaussian, criteria...)
+fit_inverse_gaussian.summary_fixed[:, columns]
+```
+
+```{julia}
+compare(["gamma" => fit_gamma, "lognormal" => fit_lognormal_same, "inverse Gaussian" => fit_inverse_gaussian])
+```
+
+The inverse Gaussian model gives nearly the same coefficients, and fits
+the 16 wafers as well as the gamma and log-normal models: so few
+observations cannot tell variances proportional to $\mu^2$ and $\mu^3$
+apart.
+
+## Comparison with R-INLA
+
+The [R vignette](R/22_continuous_families.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the
+fixes of the R-INLA bugs that this package fixes. Here they are also
+fitted with `INLACompat()`, which reproduces R-INLA's approximations and
+needs the companion package INLACompatGPL [@frost2026inlacompatgpl];
+the Tweedie model with the vaguer priors:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_tweedie_compat = inla(@inlaformula(y ~ 1 + x), rain; family = vague_tweedie, criteria..., numerics = INLACompat())
+comparison_table(fit_tweedie, fit_tweedie_compat, "tweedie")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, this one
+and the other thirteen, DIC and WAIC included. The official build's
+Tweedie fits differ from the forked build's by up to 5 posterior
+standard deviations, as its series for the Tweedie density drops terms
+for small amounts; its other fits differ by up to 0.03 posterior
+standard deviations, through fixes that the R vignette's section
+"Official and forked R-INLA" names. The default numerics differ from
+R-INLA's forked build by less than 0.03 posterior standard deviations.
+Their log marginal likelihoods are 0.37 to 0.39 below R-INLA's for the
+models with one hyperparameter, and 0.44 and 1.29 above for the Tweedie
+and ordered beta models, with two and three, as R-INLA's estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the wafers' resistivity and the gasoline yields, written by the
+   R vignette from R's brinla and betareg, and simulated proportions and
+   rainfall.
+2. Fitted gamma and log-normal models of the resistivity, and saw that
+   their marginal likelihoods differ only through their priors.
+3. Fitted beta regressions of the gasoline yields, found the default
+   prior for the precision informative, and saw a vaguer prior change
+   the choice of model.
+4. Compared the beta with the simplex distribution.
+5. Fitted proportions with exact zeros and ones by censoring, and with
+   the ordered beta distribution.
+6. Fitted the Tweedie distribution to rainfall with dry days, and
+   checked it with posterior predictive replicates of the number of dry
+   days, which exposed the default priors.
+7. Defined an inverse Gaussian family, which R-INLA lacks, with
+   `Family`.
+8. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
