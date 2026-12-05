@@ -128,7 +128,21 @@ exports <- list(
         data(SPDEtoy, package = "INLA")
         out(SPDEtoy, "52_spde_intro", "spdetoy.csv")
     },
-    ## The old vignette still to be rewritten (wave 2: 37).
+    ## Leukaemia survival in north-west England (survival time in days,
+    ## censoring indicator, residence scaled to the unit square, age, sex,
+    ## white blood cell count, Townsend deprivation index, district) and the
+    ## outline of its 24 districts: their union, simplified to within 0.002,
+    ## one row per vertex, with its polygon and ring (1: outer). As old 17's.
+    "41_spatial_survival" = function() {
+        data(Leuk, package = "INLA")
+        out(Leuk[, c("time", "cens", "xcoord", "ycoord", "age", "sex", "wbc", "tpi", "district")],
+            "41_spatial_survival", "leuk.csv", quote = FALSE)
+        outline <- sf::st_simplify(sf::st_union(sf::st_as_sf(nwEngland)), dTolerance = 0.002)
+        xy <- sf::st_coordinates(outline)
+        out(data.frame(polygon = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
+            "41_spatial_survival", "nwengland.csv", quote = FALSE)
+    },
+    ## The old vignette still to be rewritten (wave 2: 38).
     "04_survival" = function() {
         data(Kidney, package = "INLA")
         out(Kidney, "04_survival", "kidney.csv")
