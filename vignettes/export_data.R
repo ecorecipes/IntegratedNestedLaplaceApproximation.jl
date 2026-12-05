@@ -237,6 +237,17 @@ exports <- list(
         file.copy(system.file("demodata/munich.graph", package = "INLA"), file.path("28_additive_models", "munich.graph"),
                   overwrite = TRUE)
         cat("wrote", file.path("28_additive_models", "munich.graph"), "\n")
+    },
+    ## UCI's Bike Sharing data (CC BY 4.0): daily rentals of Capital Bikeshare
+    ## in Washington, DC, 2011-12, with the weather and the calendar
+    ## (Fanaee-T and Gama, 2014). Its day.csv is checked in unchanged.
+    "33_count_time_series" = function() {
+        zip <- file.path("33_count_time_series", "bike_sharing.zip")
+        download.file("https://archive.ics.uci.edu/static/public/275/bike+sharing+dataset.zip", zip, mode = "wb",
+                      quiet = TRUE)
+        unzip(zip, files = "day.csv", exdir = "33_count_time_series")
+        unlink(zip)
+        cat("wrote", file.path("33_count_time_series", "day.csv"), "\n")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
