@@ -16,6 +16,10 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   analytic θ-gradient of the Laplace approximation (implicit
   differentiation, [`ImplicitGradient`](@ref)).
 * `log π̃(θ | y)` uses the exact log-likelihood at the latent mode.
+* With `cmin = -Inf` (the default), a Newton step whose precision a
+  likelihood's curvature makes indefinite (a Student-t's far from the data)
+  floors the curvature at zero and is halved until it goes uphill; the
+  approximation at the mode keeps the curvature.
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -142,7 +146,11 @@ which glibc's `isinf` gives for `Inf` only and Apple's for `-Inf` too, so this
 is a portability bug of the macOS build.
 
 The package follows the Linux build, the intended behaviour, under both
-numerics, as R-INLA with the fixes does. One golden keeps the official macOS
+numerics, as R-INLA with the fixes does. There, without a bound, R-INLA's
+program aborts when its Newton iterations meet a precision whose first
+diagonal element is negative (a Student-t regression from R-INLA's initial
+values), and `INLACompat` stops at the same point with a
+`NegativePrecisionAbort`; `ExactNumerics` fits. One golden keeps the official macOS
 program's behaviour, which the test suite reproduces by fitting with
 `cmin = Inf` where R-INLA had `-Inf` (`rinla_cmin`, `test/rinla_bugs.jl`), as
 the macOS build reads `cmin` nowhere else, and compares up to the θ mode:
@@ -240,7 +248,11 @@ them:
   models with a numerical normalising constant, and AR(p) groups;
 * copies: R-INLA's VB correction includes the copies' nodes, as `f()`'s
   default `vb.correct = TRUE` makes it, and so does `INLACompat`'s;
-  `ExactNumerics` leaves them out, as R-INLA intends.
+  `ExactNumerics` leaves them out, as R-INLA intends;
+* the scaled seasonal model: R-INLA scales it by the geometric mean of the
+  marginal variances that it computes with a small ridge
+  (`GMRFLib_seasonal_scale`), 10⁻⁷ to 6×10⁻⁶ relative from the exact ones.
+  `INLACompat` takes R-INLA's, and `ExactNumerics` the exact ones.
 
 This takes R-INLA's arithmetic for each model's precision and normalising
 constant, and the order of R-INLA's constraints: the plain sum-to-zero
@@ -640,6 +652,12 @@ in `test/golden.jl`, `FAMILY_STANDALONE_FLAT` in
 * pc.ar's fit, whose joint prior is unbounded at its base model, next to which
   the posterior's mode lies, so that where the optimisers stop depends on
   their last bits.
+
+The same can happen outside the suite. An AR(1) effect with a covariate,
+fitted through a stack, has a second mode of `log π̃` where the AR effect is
+switched off: its precision is near its prior's mean, 2×10⁴, and `log π̃` is
+3.96 higher than at the mode that R-INLA's iteration reaches (precision 2.7).
+Without the companion, the package's optimiser reached the higher mode.
 
 R-INLA's numerical interpolators of the hyperparameters' marginals
 (`control_inla`'s `ccdintegrate`, `nearest`, `linear`, `quadratic` and

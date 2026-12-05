@@ -3,9 +3,11 @@
 # each run: timings54_gpl.json, timings54_mit.json). Rewritten by test/impact/slow_list.jl.
 # Not listed: numerics/test_numerical_libraries.jl (compilation that the next
 # files would pay instead, and the checks of the package without the companion).
+frontend/test_joint_models.jl            # 470, 389 (port-joint-predict's selector runs)
 bru/test_bru.jl                          # 169, 118
 likelihoods/test_families_m17.jl         # 118, 100
 frontend/test_family_parity.jl           # 107, 51
+excursions/test_excursions.jl            # 84, 80
 inference/test_inla_optimizer.jl         # 74, 77
 frontend/test_families_gaps_inla.jl      # 77, 42
 bru/test_lgcp.jl                         # 74, 42

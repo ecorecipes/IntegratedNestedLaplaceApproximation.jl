@@ -59,13 +59,30 @@ function seasonal_scale_constant(s, n, numerics::Numerics)
     m = (n ÷ s) * s
     R = seasonal_structure(m, s)
     N = seasonal_null_space(m, s)
-    v = if numerics isa INLACompat
-        # R-INLA's ridge √ε ε^¼ (GMRFLib_seasonal_scale), to first order.
-        perturbed_constrained_variances(R, Matrix(N'), N; γ = 1.0, ε = sqrt(eps()) * eps()^(1 / 4))
-    else
-        constrained_variances(R, Matrix(N'), N)
+    return scaling_constant(constrained_variances(R, Matrix(N'), N), ones(m), m)
+end
+
+# GMRFLib_seasonal_scale (seasonal.c), on the first ⌊n/s⌋ s nodes: Q⁻¹ of the
+# structure plus √ε ε^¼ I (times ten while it is not positive definite), by
+# GMRFLib under the s - 1 constraints Σₖ (x_{ks+j} - x_{ks+s}) = 0, then
+# exp(Σᵢ log Σᵢᵢ / n) with libamath's log and exp. The ridge's directions
+# that the constraints remove cancel in Σ only up to rounding, which the
+# constant keeps.
+function seasonal_scale_constant(s, n, ::INLACompat)
+    s == 1 && return 1.0
+    m = (n ÷ s) * s
+    A = zeros(s - 1, m)
+    for k in 0:s:(m - 1), j in 1:(s - 1)
+        A[j, k + j] = 1.0
+        A[j, k + s] = -1.0
     end
-    return scaling_constant(v, ones(m), m)
+    Σ = gmrflib_scale_qinv(seasonal_structure(m, s), GMRFLibConstraint(A, zeros(s - 1); scale = true);
+                           ridge = GSL_SQRT_DBL_EPSILON * GSL_ROOT4_DBL_EPSILON)
+    t = 0.0
+    for i in 1:m
+        t += amath_log(Σ[i, i])
+    end
+    return amath_exp(t / m)
 end
 
 bind(m::Seasonal, n::Integer; numerics::Numerics = ExactNumerics()) =

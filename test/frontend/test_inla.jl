@@ -104,6 +104,13 @@ end
     end
 end
 
+@testset "The printed summary counts one hyperparameter and one node in the singular" begin
+    fit = inla(@inlaformula(y ~ 1 + f(g, IID())), (y = [1, 3, 0, 2, 5, 1], g = fill(1, 6)); family = Poisson())
+    printed = sprint(show, MIME("text/plain"), fit)
+    @test occursin("1 hyperparameter)", printed) && occursin("Random effect g: 1 node", printed)
+    @test sprint(show, fit) == "INLAResult(ExactNumerics, 1 hyperparameter)"
+end
+
 @testset "R's intercept rules and factor coding" begin
     df = DataFrame(y = collect(1.0:12), x = collect(0.5:0.5:6), grp = repeat(["a", "b", "c"], 4), h = repeat(["u", "v"], 6))
     names(f) = IntegratedNestedLaplaceApproximation.compile(f, df).fixed_names
@@ -120,6 +127,14 @@ end
     # Without an intercept, a factor's indicator columns sum to one.
     c = IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 0 + grp), df)
     @test all(sum(Matrix(c.model.A); dims = 2) .== 1)
+end
+
+@testset "Missing weights of an f() term count as zero, as R-INLA's NA" begin
+    # Missing where the term's index is (as in fake zeros), and where it is not.
+    data = (y = [1.0, 2.0, 0.5, 1.5], i = [1, 2, missing, 1], w = [2.0, missing, missing, -1.0])
+    c = IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 1), data;
+                                                     random = [RandomTerm(:i, IID(); weights = :w)])
+    @test Matrix(c.model.A[:, c.model.ranges[1]]) == [2.0 0.0; 0.0 0.0; 0.0 0.0; -1.0 0.0]
 end
 
 # Posterior means and sds of the fixed effects from a dense grid over a
@@ -167,4 +182,15 @@ end
     r5 = inla(@inlaformula(y ~ 1 + x + f(id, IID())), df; numerics = INLACompat(), cmin = 0)
     @test r4.summary_fixed == r5.summary_fixed && r4.summary_fixed.name == ["(Intercept)", "x"]
     @test r4.summary_random["id"].ID isa Vector{Int}
+end
+
+# R-INLA's predictor matrix leaves out the zero weights of an f() term
+# (GMRFLib_preopt_init), the missing ones (R-INLA's NA, set to 0) included,
+# in the term's rows and outside them (the blocks of a joint model).
+@testset "f() weights: zeros left out of the predictor matrix" begin
+    df = (y = [1.0, 2.0, 3.0, 4.0, 5.0], g = [1, 2, missing, 2, 1], w = [0.0, 1.5, missing, 2.0, missing])
+    c = IntegratedNestedLaplaceApproximation.compile(StatsModels.@formula(y ~ 1), df;
+                                                    random = [RandomTerm(:g, IID(); weights = :w)])
+    A = c.model.A[:, c.model.ranges[1]]
+    @test SparseArrays.nnz(A) == 2 && A[2, 2] == 1.5 && A[4, 2] == 2.0
 end

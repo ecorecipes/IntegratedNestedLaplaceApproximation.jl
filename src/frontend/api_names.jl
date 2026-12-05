@@ -286,14 +286,16 @@ block) and `effects` a vector of the same length of effect blocks: named
 columns (a `NamedTuple`, a dictionary or a table such as a `DataFrame`).
 Each `Aˡ` is a matrix with one column per row of its effect block, a vector
 (one column), or a number `a`, which stands for `a I` of the size of its
-effect block. The stack's predictor matrix `stack.A` (R-INLA's
-`inla.stack.A`) is `[A¹ ⋯ Aᴸ]` and its effects the blocks' columns
-stacked, with `missing` for the effects a block lacks. `data` holds the
-observation-level columns (the response, `E`, `Ntrials`, ...), one row per
-row of the `Aˡ`. In data and effects, a scalar (e.g. `Intercept = 1` or
-`y = missing`) is repeated to the block's size. The rows a block adds to the
-data and the effects are recorded under `tag`; `vcat(stacks...)` joins
-stacks.
+effect block. A vector of numbers is one column, unless `effects` is a
+vector of as many blocks: then each number is a block, as in R-INLA's
+`A = list(1)` with `effects = list(list(...))`. The stack's predictor
+matrix `stack.A` (R-INLA's `inla.stack.A`) is `[A¹ ⋯ Aᴸ]` and its effects
+the blocks' columns stacked, with `missing` for the effects a block lacks.
+`data` holds the observation-level columns (the response, `E`, `Ntrials`,
+...), one row per row of the `Aˡ`. In data and effects, a scalar (e.g.
+`Intercept = 1` or `y = missing`) is repeated to the block's size. The rows
+a block adds to the data and the effects are recorded under `tag`;
+`vcat(stacks...)` joins stacks.
 
 A data column may be a matrix with one row per row of the `Aˡ`: R-INLA's
 multi-family response, one column per likelihood with `missing` (or `NaN`)

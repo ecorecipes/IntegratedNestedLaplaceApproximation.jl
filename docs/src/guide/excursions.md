@@ -21,14 +21,16 @@ package ports the methods of the R package excursions (Bolin and Lindgren
 | The same for a fitted model (EB, QC, NI, NIQC, iNIQC) | `excursions.inla` | [`excursions(fit, name)`](@ref excursions(::AbstractRNG, ::INLAResult, ::AbstractString)) |
 | Contour maps and their quality measures of a Gaussian | `contourmap` | [`contour_map`](@ref) |
 | The same for a fitted model (EB, QC) | `contourmap.inla` | [`contour_map(fit, name)`](@ref contour_map(::AbstractRNG, ::INLAResult, ::AbstractString)) |
+| The sets on a continuous domain (a triangulation or a lattice) | `continuous` | [`continuous_sets`](@ref) |
 | Gaussian probabilities of boxes, on a sparse precision | `gaussint` | [`gaussian_probability`](@ref) |
 | Marginal variances of a sparse precision | `excursions.variances` | `diag(qinv(Q))` ([`qinv`](@ref)) |
 
 Not ported: the Monte Carlo versions (`excursions.mc`, `contourmap.mc`),
-simultaneous confidence bands (`simconf` and its versions), the continuous
-domain sets (`continuous`, `tricontour`, `tricontourmap`, `submesh.grid`),
-R's `pretty` levels and the P-optimal level types of `contourmap`, and
-`contourmap.colors`.
+simultaneous confidence bands (`simconf` and its versions), the contour
+curves of a mean on a triangulation (`tricontour`, `tricontourmap`; Makie's
+`tricontourf` draws them), `submesh.grid` (`nodes` of
+[`continuous_sets`](@ref) does its work), R's `pretty` levels and the
+P-optimal level types of `contourmap`, and `contourmap.colors`.
 
 ## Excursion sets of a Gaussian
 
@@ -129,6 +131,41 @@ The levels are `:standard` (equally spaced within the range of the mean),
 maps a fit's posterior means with the QC method (or the Gaussian at the
 configuration of highest posterior density with EB).
 
+## Continuous domains
+
+The sets above are sets of nodes. When the nodes are the vertices of a
+triangulation, such as an SPDE mesh, the field between them is their
+piecewise linear interpolation, and [`continuous_sets`](@ref) gives the sets
+on the domain itself (Bolin and Lindgren 2017, Section 3.2): it interpolates
+the excursion, contour avoidance or contour map function within each
+triangle and keeps the parts where it is at least `1 - α`. The default
+`:log` interpolation is linear in `log F` (on target or conservative for
+high credibilities); `:linear` and the conservative `:step` (each triangle's
+smallest value) are the alternatives. Where a contour of the mean passes
+between two nodes, the contour avoidance and contour map functions vanish,
+so triangles with corners in different level sets belong to the credible
+region.
+
+```julia
+ex = excursions(μ, Q; u = 0, alpha = 0.1, F_limit = 1)   # μ, Q at the vertices of `mesh`
+s = continuous_sets(ex, mesh)                    # or a Lattice2D of the nodes
+s.M[1]                                           # the excursion set, a Polygon
+s.M[-1]                                          # the rest of the domain
+s.F, s.geometry                                  # the interpolated function on the mesh split once
+m = contour_map(μ, Q; n_levels = 3, alpha = 0.1, F_limit = 1)
+continuous_sets(m, mesh).P0                      # P0 of the interpolated contour map function
+```
+
+The interpolation needs the function at the corners outside the sets too,
+so compute it with `F_limit = 1` (or well above `α`): values not computed
+count as 0, and a warning says so when they shrink the sets.
+
+The sets are labelled as the nodes are in `M`: `1` and `0` for the sets
+above and below `u`, `0` to `K` for the level sets of a contour map, `-1`
+for the contour credible region (for an excursion set, its complement). For
+a fit, the nodes are the rows of the stack's prediction `tag` (vertex `v`
+the `v`-th row), or another order given with `nodes`.
+
 ## Gaussian probabilities
 
 [`gaussian_probability`](@ref) is the sequential integration itself: the
@@ -150,6 +187,9 @@ mesh(mesh; color = ex.F)                          # the excursion function on an
 heatmap(ev, evaluate_field(ev, ex.F))             # on a lattice (MeshEvaluator)
 mesh(mesh; color = Float64.(ex.E))                # the set
 lines(ex.F); lines!(ex.rho)                       # along a time series
+s = continuous_sets(ex, mesh)
+mesh(s.geometry; color = s.F)                     # the interpolated excursion function
+poly!(s.M[1]; color = (:red, 0.5))                # the excursion set on the domain
 ```
 
 ## Computation
@@ -180,7 +220,8 @@ same result whatever the number of threads.
 The R package's results agree with the package's within Monte Carlo error
 (`test/excursions/test_excursions.jl` compares them on the examples of its
 paper and documentation, `test/reference/R/excursions.R`), but for these
-differences, found on excursions 2.5.11 with R-INLA 26.11.21:
+differences, found on excursions 2.5.11 (CRAN) with R-INLA 26.11.21. Where
+R departs from the papers, the package follows the papers.
 
 * nodes of equal marginal probability join the family together here (their
   `F` is the same), and one at a time in R;
@@ -196,15 +237,35 @@ differences, found on excursions 2.5.11 with R-INLA 26.11.21:
   (as the paper defines EB) by the Gaussian's; and its QC and NIQC move
   the levels by marginal variances that, for predictor rows with a
   covariate, are not the Gaussian approximation's (up to half as large
-  again in its documentation's example);
+  again in its documentation's example; fixed in R's development
+  version);
 * `excursions.inla`'s iNIQC gives values far below NI's (most near zero)
   with R-INLA's compact mode; here, for a Gaussian likelihood, it equals
   NI;
 * `contourmap` lowers the bottom level set's lower level to the minimum of
   the mean when that is lower than the papers' `2u₁ - u₂`, which changes
   `u₀^e` and `P2`; here the papers' definition holds;
-* `contourmap.inla` maps the Gaussian's mean with QC too, and its EB
-  measures are missing.
+* `contourmap.inla` maps the Gaussian's mean with QC too, where its
+  documentation says INLA's posterior mean, as here; and when `P0` is
+  requested with `P1` and `P2`, those two are missing (EB) or equal (QC);
+* `excursions` with `method = "QC"` returns the Gaussian's marginal
+  probabilities as `rho`, here the given ones, which order the nodes;
+* nodes outside `ind` have `F = 0` in R and `NaN` here, and the values of
+  `contourmap`'s map 0 in R and `NaN` here;
+* `gaussint`'s nested probabilities `Pv[i]` are for the nodes `i:n`, which
+  [`gaussian_probability`](@ref) gives with `order = n:-1:1`;
+* `continuous` integrates the log interpolation for `P0` approximately,
+  more accurately with more `subdivisions`; [`continuous_sets`](@ref)
+  integrates it exactly. Its sets, its interpolated function and its other
+  `P0`s are R's to rounding;
+* `continuous` builds the triangulation of a lattice with fmesher, which
+  splits square cells along either diagonal; here each cell is split along
+  the same diagonal. And `continuous` fails for a lattice given as
+  `list(x, y)` (excursions 2.5.11);
+* both take values of `F` that were not computed as 0, but `continuous`
+  warns only when `alpha > F.limit`; [`continuous_sets`](@ref) also warns
+  when such values are next to the sets of the log or linear
+  interpolation, which they shrink.
 
 ## References
 

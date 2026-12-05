@@ -187,7 +187,8 @@ Gaussian has them. `variances` are the marginal variances, if known;
 out), and `max_size` caps their size.
 
 Returns [`Excursions`](@ref). For a fitted model see
-[`excursions(fit, name)`](@ref excursions(::AbstractRNG, ::INLAResult, ::AbstractString)).
+[`excursions(fit, name)`](@ref excursions(::AbstractRNG, ::INLAResult, ::AbstractString)),
+and for the sets on a continuous domain [`continuous_sets`](@ref).
 R's results differ in a few details: for `"="` its `E` is the avoiding
 set; it adds nodes of equal marginal probability one at a time; and with
 `F.limit < 1` it computes `F` in another order among the nodes surely in
