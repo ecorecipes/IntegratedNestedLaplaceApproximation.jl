@@ -1,0 +1,273 @@
+---
+title: "Quantile regression for counts"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A regression for counts usually models their mean. **Quantile
+regression** models a quantile instead, to ask how the covariates act at
+the low or the high end of the distribution. For counts that are Poisson,
+@padellini2018model keep the Poisson likelihood but link the linear
+predictor to its $\alpha$-quantile: for district $i$ with expected count
+$E_i$,
+
+$$
+y_i \sim \text{Poisson}(\lambda_i), \qquad
+Q_\alpha(y_i) = E_i \exp(\eta_i), \qquad
+\eta_i = \beta_0 + \beta_1 \text{AFF}_i + b_i,
+$$
+
+where $Q_\alpha$ is the $\alpha$-quantile of the continuous extension of
+the Poisson distribution, $P(Y \le y) = \Gamma(y + 1, \lambda)/\Gamma(y + 1)$,
+which ties each quantile to one mean $\lambda_i$. The effect $b$ is a
+BYM2 spatial effect [@riebler2016intuitive], and the exceedance
+probabilities $P(\exp(\eta_i) > 1 \mid y)$ flag the districts whose risk
+at level $\alpha$ probably exceeds the expected.
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$, $E_i$ | the observed and expected cases of lip cancer in district $i$ |
+| $\lambda_i$ | the Poisson mean of district $i$ |
+| $Q_\alpha(y_i)$ | its $\alpha$-quantile, which the predictor models |
+| $\exp(\eta_i)$ | the relative risk of district $i$ at level $\alpha$ |
+| $\beta_1$ | the effect of the proportion of the workforce in agriculture, fishing and forestry, AFF |
+| $b_i$ | a BYM2 effect: a scaled intrinsic CAR effect mixed with independent noise |
+
+The vignette follows the INLA-quantreg tutorial of
+@padellini2018model, on the lip cancer data of Scotland
+[@clayton1987empirical; @breslow1993approximate]. The models are fitted
+with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/23_quantile_regression.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, SparseArrays
+```
+
+## Data
+
+R-INLA's `Scotland` holds the numbers of lip cancer cases among males
+(`Counts`) in the 56 districts of Scotland in 1975–1980, the expected
+counts (`E`), and the percentage of the workforce in agriculture, fishing
+and forestry (`X`) [@clayton1987empirical]. As in the tutorial, the
+covariate is the proportion `AFF`. The vignettes' `export_data.R` writes
+the data and the graph of neighbouring districts, as its edges $i < j$:
+
+```{julia}
+scotland = CSV.read("scotland.csv", DataFrame)
+scotland.AFF = scotland.X ./ 100
+scotland.logE = log.(scotland.E)
+edges = CSV.read("scotland_graph.csv", DataFrame)
+n = nrow(scotland)
+W = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
+(districts = n, pairs = nrow(edges), cases = sum(scotland.Counts))
+```
+
+```{julia}
+#| label: fig-smr
+#| fig-cap: "Standardised incidence ratios of the districts against the proportion of the workforce in agriculture, fishing and forestry."
+scatter(scotland.AFF, scotland.Counts ./ scotland.E; color = :black, markersize = 3, legend = false,
+        xlabel = "AFF", ylabel = "observed / expected", size = (650, 350))
+```
+
+## The model
+
+The BYM2 effect has R-INLA's default priors, penalised complexity (PC)
+priors on its precision and on the proportion $\phi$ of its variance that
+is spatial. The same formula serves the mean and the quantiles: the
+quantile link (`QuantileLink(α)`, R-INLA's `control.link = list(model =
+"quantile", quantile = alpha)`) changes only what the predictor models.
+The expected counts enter as the offset $\log E_i$, as in the tutorial,
+so that $\exp(\eta_i)$ is a relative risk.
+
+```{julia}
+formula = @inlaformula(Counts ~ AFF + f(Region, BYM2(W)))
+families = (mean = Poisson(), q25 = Likelihood(Poisson; link = QuantileLink(0.25)),
+            q50 = Likelihood(Poisson; link = QuantileLink(0.5)), q75 = Likelihood(Poisson; link = QuantileLink(0.75)))
+fit_model(family; numerics = ExactNumerics()) =
+    inla(formula, scotland; family, offset = :logE, dic = true, waic = true, numerics)
+```
+
+## Fitting the model
+
+The mean regression, and quantile regressions for the three quartiles:
+
+```{julia}
+fits = map(fit_model, families);
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fits.q50.summary_fixed
+```
+
+The effect of AFF in each model:
+
+```{julia}
+aff = reduce(vcat, [f.summary_fixed[f.summary_fixed.name .== "AFF", ["mean", "sd", "0.025quant", "0.975quant"]]
+                    for f in fits])
+insertcols!(aff, 1, :model => ["mean", "Q 0.25", "Q 0.5", "Q 0.75"])
+```
+
+```{julia}
+#| label: fig-aff
+#| fig-cap: "Effect of the proportion of the workforce in agriculture, fishing and forestry on the mean and on the quartiles of the counts: posterior mean and 95% credible interval."
+scatter(1:4, aff.mean; yerror = (aff.mean .- aff[!, "0.025quant"], aff[!, "0.975quant"] .- aff.mean),
+        color = :black, markersize = 4, legend = false, xticks = (1:4, aff.model), ylabel = "effect of AFF",
+        size = (650, 300))
+```
+
+The effect of AFF is about the same, 2.7 on the log scale, for the mean
+and for the three quartiles: a district with a tenth more of its
+workforce in agriculture, fishing and forestry has a risk about 30%
+higher, at every level of the distribution. The interval of the first
+quartile is the widest, and the only one that includes 0.
+
+### Hyperparameters
+
+```{julia}
+fits.q50.summary_hyperpar
+```
+
+```{julia}
+DataFrame(model = collect(String.(keys(fits))), DIC = [f.dic.dic for f in fits], WAIC = [f.waic.waic for f in fits])
+```
+
+Most of the variation of the BYM2 effect is spatial: the posterior mean
+of $\phi$ is about 0.93. The four models' DIC and WAIC are within about 6
+of each other; the mean regression's are the smallest, and the first
+quartile's the largest.
+
+### Quantiles and means
+
+Under the quantile link, the linear predictor is the logarithm of the
+quantile, and the fitted values are the Poisson means $\lambda_i$.
+`link_invqpoisson`, R-INLA's `inla.link.invqpoisson`, maps one to the
+other: the mean whose $\alpha$-quantile is $\exp(\eta)$, the
+$(1 - \alpha)$-quantile of a gamma distribution with shape
+$\exp(\eta) + 1$. The map is monotone, so it takes the posterior median
+of the predictor to that of the mean:
+
+```{julia}
+η = fits.q50.summary_linear_predictor[!, "0.5quant"]
+median_q50 = DataFrame(Counts = scotland.Counts, quantile = exp.(η),
+                       mean = fits.q50.summary_fitted_values[!, "0.5quant"],
+                       invqpoisson = link_invqpoisson.(η; quantile = 0.5))
+first(median_q50, 4)
+```
+
+```{julia}
+maximum(abs.(median_q50.invqpoisson ./ median_q50.mean .- 1))
+```
+
+In every district the median of the continuous extension is about two
+thirds below the Poisson mean, and the mapped medians reproduce the
+fitted values to rounding.
+
+## Exceedance probabilities
+
+A district is at high risk if its relative risk at level $\alpha$
+probably exceeds 1, that is, if
+$P(\eta_i > \log E_i \mid y) = 1 - F_{\eta_i}(\log E_i)$ is large, from
+the marginal of the linear predictor, which includes the offset:
+
+```{julia}
+exceedance(fit) = [1 - cdf(fit.marginals_linear_predictor[i], scotland.logE[i]) for i in 1:n]
+probabilities = map(exceedance, fits)
+map(p -> count(>(0.95), p), probabilities)
+```
+
+```{julia}
+#| label: fig-exceedance
+#| fig-cap: "Exceedance probabilities of the quartile models against those of the mean model, with the 0.95 thresholds."
+p = plot([0, 1], [0, 1]; color = :grey60, label = "", xlabel = "mean regression", ylabel = "quantile regression",
+         legend = :topleft, size = (600, 450))
+hline!(p, [0.95]; color = :black, linestyle = :dash, label = "")
+vline!(p, [0.95]; color = :black, linestyle = :dash, label = "")
+for (k, shape, fill, label) in ((:q25, :circle, :white, "Q 0.25"), (:q50, :utriangle, :white, "Q 0.5"),
+                                (:q75, :cross, :black, "Q 0.75"))
+    scatter!(p, probabilities.mean, probabilities[k]; markershape = shape, markercolor = fill,
+             markerstrokecolor = :black, markersize = 4, label)
+end
+p
+```
+
+The mean regression flags 19 of the 56 districts as at high risk, with
+exceedance probabilities above 0.95; the regressions of the first,
+second and third quartiles flag 12, 17 and 22. The higher the quantile,
+the higher the probabilities: a district's counts exceed its expected
+count more readily at their upper quartile than at their lower one.
+
+## Comparison with R-INLA
+
+The [R vignette](R/23_quantile_regression.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fits_compat = map(f -> fit_model(f; numerics = INLACompat()), families)
+comparison_table(fits.mean, fits_compat.mean, "mean")
+```
+
+```{julia}
+comparison_table(fits.q75, fits_compat.q75, "q75")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, with their
+DIC and WAIC. The official build's log marginal likelihoods are 50.5
+higher, through a bug of its BYM2 model's normalising constant that the
+R vignette's section "Official and forked R-INLA" describes, and its
+summaries differ from the forked build's by up to 7e-4 posterior standard
+deviations. The default numerics differ from R-INLA by up to 0.09
+posterior standard deviations, most in the summaries of the weakly
+identified $\phi$, whose PC prior R-INLA interpolates from a table where
+the default numerics compute it exactly. Their log marginal likelihoods
+are 0.25 above R-INLA's, whose estimate includes an offset that depends
+on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the lip cancer counts of the districts of Scotland and their
+   graph of neighbours.
+2. Fitted a BYM2 model to the mean of the counts and, through the
+   quantile link, to their quartiles.
+3. Compared the effect of the proportion of agricultural workers on the
+   mean and on the quartiles.
+4. Mapped the linear predictor, the logarithm of a quantile, to the
+   Poisson mean with `link_invqpoisson`.
+5. Computed exceedance probabilities from the marginals of the linear
+   predictor, and compared the districts flagged by each model.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

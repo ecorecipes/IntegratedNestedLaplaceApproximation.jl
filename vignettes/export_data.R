@@ -106,6 +106,12 @@ exports <- list(
                        live = as.vector(t(as.matrix(nitrofen[, c("brood1", "brood2", "brood3")])))),
             "15_glmm_counts_binary", "nitrofen.csv")
     },
+    "23_quantile_regression" = function() {
+        data(Scotland, package = "INLA")
+        out(Scotland, "23_quantile_regression", "scotland.csv")
+        out(graph_edges(system.file("demodata/scotland.graph", package = "INLA")), "23_quantile_regression",
+            "scotland_graph.csv")
+    },
     "30_seasonal_time_series" = function() {
         data(Tokyo, Drivers, package = "INLA")
         out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
