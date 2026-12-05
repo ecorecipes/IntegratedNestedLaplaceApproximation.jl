@@ -108,6 +108,8 @@ include("impact/include_test.jl")
         include_test("frontend/test_deprecated.jl")
         include_test("frontend/test_structured_inla.jl")
         include_test("frontend/test_families_inla.jl")
+        # R-INLA's survival likelihoods in their tails (its fork's fixes 126 and 127)
+        include_test("frontend/test_survival_tails_inla.jl")
         include_test("frontend/test_marginals.jl")
         include_test("frontend/test_extended_inla.jl")          # M14
         include_test("frontend/test_families_m15_inla.jl")      # M15

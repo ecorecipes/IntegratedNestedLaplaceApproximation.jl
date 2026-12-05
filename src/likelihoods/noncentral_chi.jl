@@ -131,8 +131,9 @@ end
 
 [`NoncentralChi`](@ref) as R-INLA evaluates it, from the precision
 `τ = 1/σ²` (`loglikelihood_fmri`): the log density
-`log(2τy) + inla_dnchisq(τy², ν, τλ²)` and Rmath's `pnchisq` for the
-distribution function.
+`log(2τy) + inla_dnchisq(τy², ν, τλ²)`, Rmath's `pnchisq` for the
+distribution function, and its log upper tail for fmrisurv's censored and
+truncated observations ([`compat_logccdf`](@ref)).
 """
 struct INLANoncentralChi <: ContinuousUnivariateDistribution
     ν::Float64
@@ -171,6 +172,7 @@ function Distributions.logpdf(d::INLANoncentralChi, y::Real)
     return amath_log((d.τ + d.τ) * y) + inla_dnchisq((y * y) * d.τ, d.ν, (d.λ * d.λ) * d.τ)
 end
 Distributions.cdf(d::INLANoncentralChi, y::Real) = y <= 0 ? 0.0 : rmath_pnchisq(d.τ * y^2, d.ν, d.τ * d.λ^2)
+compat_logccdf(d::INLANoncentralChi, y::Real) = rmath_pnchisq(d.τ * Float64(y)^2, d.ν, d.τ * d.λ^2; lower = false, log = true)
 
 function distribution(ℓ::Likelihood{NoncentralChiFamily}, η, θ, aux, ::INLACompat)
     η isa Float64 || return distribution(ℓ, η, θ, aux)

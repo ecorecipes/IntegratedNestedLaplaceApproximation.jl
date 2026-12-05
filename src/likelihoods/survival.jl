@@ -21,9 +21,15 @@ divides the contribution by `S(truncation)`.
 
 Any continuous family takes these responses: `logpdf(d, y::SurvivalTime)` is
 the contribution above, computed in log space from Distributions.jl's
-`logpdf`, `logcdf` and `logccdf`. R-INLA instead works from the CDF clamped
-to `[1.2e-10, 1 - 1.2e-10]`, so its log-probabilities stay above -22.8; under
-[`INLACompat`](@ref) its formulas are used.
+`logpdf`, `logcdf` and `logccdf`. R-INLA works from the CDF clamped to
+`[1.2e-10, 1 - 1.2e-10]`, whose differences lose their digits where `S` or
+`F` is small, and are constant beyond the clamp; the package fixes this as
+the fork does (R-INLA's
+[`fix/126-survival-truncation-precision-loss`](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)):
+under [`INLACompat`](@ref) the terms come, as in R-INLA with that fix, from
+each family's log survival function, with the probability of an observed
+interval given survival to its lower end bounded below at 1.2e-10, as
+R-INLA bounds it.
 
 `cure` holds covariates `z` of a cure fraction: the subject is cured (never
 fails) with probability `p = logistic(zᵀβ)`, the coefficients `β` being
@@ -111,25 +117,27 @@ function survival_loglik(ℓ, y::SurvivalTime, η, θ, aux)
 end
 
 # R-INLA's survival log-likelihood (loglikelihood_generic_surv), used under
-# INLACompat: built from the family's CDF clamped to [ε, 1 - ε] with
-# ε = 0.001·FLT_EPSILON, R-INLA's log(x) = log1p(x - 1) and
-# log(1 - x) = log1p(-x) (libamath's log1p), the truncation as
-# (F - F_t)/(1 - F_t), interval probabilities clamped below at ε, and the
-# cure probability 1/(1 + exp(-Σ zₖβₖ)). log(ab) of a product is
-# log1p(ab - 1) with ab - 1 fused, as R-INLA's macro expands.
+# INLACompat, as its fork's fix 126 computes it
+# (https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss):
+# every censored and truncated term from the family's log survival function
+# (compat_logccdf), bounded below at -floatmax(Float64) as the program bounds
+# it (an infinite rate keeps the terms finite): an event log f(t) - log S(t0),
+# a right-censored observation log S(t) - log S(t0), a left-censored one
+# log(1 - S(t)/S(t0)), an interval log S(l) - log S(t0) + log(1 - S(u)/S(l)),
+# and an event in a known interval log f(t) - log(S(l) - S(u)). log(1 - eᵈ)
+# takes libamath's log(-expm1(d)) for d > -log 2, else log1p(-exp(d)), with
+# the probability bounded below at ε = 0.001·FLT_EPSILON, as R-INLA bounds
+# its intervals' probabilities. The cure probability is 1/(1 + exp(-Σ zₖβₖ)),
+# clamped to [ε, 1 - ε]; R-INLA's log(x) is log1p(x - 1).
 function compat_survival_loglik(ℓ, y::SurvivalTime, η, θ, aux, numerics::INLACompat)
     d = distribution(ℓ, η, θ, aux, numerics)
     ε = 0.001 * Float64(eps(Float32))
     logp(x) = amath_log1p(x - 1.0)
-    logp(a, b) = amath_log1p(fma(a, b, -1.0))
-    F(x) = clamp(survival_cdf(d, x), ε, 1 - ε)
-    truncated = y.truncation > 0
-    Ft = truncated ? F(y.truncation) : zero(F(y.truncation))
-    FF = 1 / (1 - Ft)
-    within(Fx) = truncated ? (Fx - Ft) * FF : Fx
-    lower() = within(y.lower != 0 ? F(y.lower) : zero(Ft))
-    upper() = within(isinf(y.upper) ? one(Ft) : F(y.upper))
-    density() = logpdf(d, y.time) + (truncated ? logp(FF) : zero(Ft))
+    logS(t) = c_fmax(compat_logccdf(d, t), -floatmax(Float64))
+    log1mexp_ε(x) = x > -LOG_TWO ? amath_log(c_fmax(-amath_expm1(x), ε)) : amath_log1p(-amath_exp(x))
+    lS_trunc = y.truncation > 0 ? logS(y.truncation) : 0.0
+    lS_lower() = y.lower != 0 ? logS(y.lower) : 0.0
+    lS_upper() = isinf(y.upper) ? -Inf : logS(y.upper)
     cured = !isempty(y.cure)
     if cured
         length(y.cure) == ncure(ℓ) ||
@@ -143,19 +151,42 @@ function compat_survival_loglik(ℓ, y::SurvivalTime, η, θ, aux, numerics::INL
     end
     e = y.event
     if e == 1
-        return cured ? logp(1 - p) + density() : density()
+        lf = logpdf(d, y.time)
+        y.truncation > 0 && (lf -= lS_trunc)
+        return cured ? logp(1 - p) + lf : lf
     elseif e == 0
-        Fl = lower()
-        cured || return amath_log1p(-Fl)
-        A, B = logp(p), logp(1 - p, 1 - Fl)
+        lS = lS_lower() - lS_trunc
+        cured || return lS
+        A, B = logp(p), logp(1 - p) + lS
         return max(A, B) + amath_log1p(amath_exp(-abs(B - A)))
     elseif e == 2
-        return cured ? logp(1 - p, upper()) : logp(upper())
+        lprob = log1mexp_ε(lS_upper() - lS_trunc)
+        return cured ? logp(1 - p) + lprob : lprob
+    elseif e == 3
+        lS_l = lS_lower()
+        lprob = (lS_l - lS_trunc) + log1mexp_ε(lS_upper() - lS_l)
+        return cured ? logp(1 - p) + lprob : lprob
     end
-    Fdiff = clamp(upper() - lower(), ε, 1.0)
-    e == 3 && return cured ? logp(1 - p, Fdiff) : logp(Fdiff)
-    return (cured ? logp(1 - p) + density() : density()) - logp(Fdiff)
+    lS_l = lS_lower()
+    lprob = lS_l + log1mexp_ε(lS_upper() - lS_l)
+    return (cured ? logp(1 - p) + logpdf(d, y.time) : logpdf(d, y.time)) - lprob
 end
+
+"""
+    compat_logccdf(d, t)
+
+`log S(t) = log P(X > t)` of a survival family's distribution as R-INLA's
+fork computes it for its censored and truncated observations
+(`logsurvival_<family>`, fix 126:
+https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss),
+under [`INLACompat`](@ref): minus the cumulative hazard for the exponential,
+Weibull and Gompertz families, `-log1p(1/w)` for the log-logistic CDF
+`1/(1 + w)`, and Rmath's log upper tails for the gamma families
+(`pgamma`), fmri (`pnchisq`) and the log-normal (`pnorm`, fix 127:
+https://github.com/ecorecipes/r-inla/tree/fix/127-lognormalsurv-approximate-normal-cdf).
+Other distributions take their `logccdf`.
+"""
+compat_logccdf(d::UnivariateDistribution, t) = survival_logccdf(d, t)
 
 survival_cdf(d::UnivariateDistribution, x) = cdf(d, x)
 survival_cdf(d::Gamma{<:ForwardDiff.Dual}, x) = exp(survival_logcdf(d, x))

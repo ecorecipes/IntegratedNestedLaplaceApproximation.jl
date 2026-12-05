@@ -161,10 +161,14 @@ poisson = Family("poisson"; link = LogLink(), aux = (E = 1.0,), distribution = (
 
 With R-INLA's own Poisson arithmetic and CDF, such a family reproduces
 R-INLA's fit of a Poisson model bit for bit
-(`test/frontend/test_family_parity.jl`). Under exact numerics, families
-re-expressed from R-INLA's give the built-in families' fits bit for bit
-when their arithmetic is the same (with the built-ins' analytic derivatives
-where they have them), and otherwise to machine precision.
+(`test/frontend/test_family_parity.jl`). For survival responses `compat` can
+also give `logccdf(y, η, θ, aux)`, the log survival function, from which
+R-INLA with its fork's `fix/126-survival-truncation-precision-loss` computes
+the censored and truncated observations (without it, `log1p(-cdf)`). Under
+exact numerics, families re-expressed from R-INLA's give the built-in
+families' fits bit for bit when their arithmetic is the same (with the
+built-ins' analytic derivatives where they have them), and otherwise to
+machine precision.
 
 ## The type-based interface
 

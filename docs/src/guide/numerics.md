@@ -140,8 +140,10 @@ program is; `test/reference/build_inla/NOTES.md`), which for any other model
 gives the official program's results bit for bit. Its fixes of the VB
 correction of the mean (`fix/122-vb-mean-correction-units` and
 `fix/124-vb-mean-correction-constrained-combinations`) touch every fit that
-makes that correction (by default those with non-Gaussian data), most of them
-only in their last digits.
+makes that correction (by default those with non-Gaussian data), and its fix
+of the survival likelihoods (`fix/126-survival-truncation-precision-loss`)
+every fit with censored or truncated survival times, most of them only in
+their last digits.
 
 fmesher's and inlabru's goldens likewise come from their forks' fixed builds:
 fmesher's branch `reference` of ecorecipes/fmesher (its fixes but 006 and 016,
@@ -385,7 +387,17 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   (`cmin = -Inf`), which R-INLA aborts where a precision is not positive
   definite, and whose trust region it can end with the damped approximation
   as the posterior's (`fix/125-unbounded-curvature-newton-abort`; see
-  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace)).
+  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace));
+* the censored and truncated observations of the survival families, which
+  R-INLA computes from differences of CDFs clamped to `[ε, 1 - ε]`, so that
+  they lose their digits, and their curvatures become noise, where the
+  survival function is small: late entries in counting-process data, long
+  survivors, late intervals (`fix/126-survival-truncation-precision-loss`;
+  `INLACompat` takes each family's log survival function, see
+  [`SurvivalTime`](@ref));
+* lognormalsurv's censored and truncated observations, whose probabilities
+  R-INLA takes from an approximation of Φ, wrong by 8.5% in `S` at 2 sd and
+  96% at 6 sd (`fix/127-lognormalsurv-approximate-normal-cdf`).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that
@@ -536,7 +548,7 @@ using IntegratedNestedLaplaceApproximation, INLACompatGPL   # Pkg.add("INLACompa
 |:--|:--|:--|:--|
 | GSL's `gsl_sf_bessel_lnKnu` (log K₁) | the stochvol NIG log-likelihood | SpecialFunctions' (15%, by up to 10⁻¹³) | GSL's |
 | GSL's `gsl_cdf_poisson_P` | the Poisson families' PIT values | Distributions.jl's (43%) | GSL's |
-| GSL's `gsl_cdf_gamma_P` | the gamma likelihood's PIT values and censored observations, the gamma-count log-likelihoods, tweedie's PIT values | Distributions.jl's | GSL's |
+| GSL's `gsl_cdf_gamma_P` | the gamma likelihood's PIT values, the gamma-count log-likelihoods, tweedie's PIT values | Distributions.jl's | GSL's |
 | GSL's `gsl_cdf_binomial_P` | the binomial families' PIT values | Distributions.jl's (62%) | GSL's |
 | GSL's `gsl_cdf_negative_binomial_P` | the negative binomial families' PIT values | Distributions.jl's (34%) | GSL's |
 | GSL's `gsl_cdf_tdist_P`, `gsl_cdf_tdist_Q` | the t, tstrata and stochvol t PIT values | Distributions.jl's (56%) | GSL's |
@@ -555,12 +567,12 @@ using IntegratedNestedLaplaceApproximation, INLACompatGPL   # Pkg.add("INLACompa
 | glibc's `qsort`, as METIS's GKlib uses it | METIS's orderings (the order of equal keys) | a sort by key and then value | glibc's, ported |
 | Rmath's `qbeta` | xbinomial's quantile links | SpecialFunctions' (26–43%) | R-INLA's |
 | Rmath's `qgamma` | the gamma's and exppower's quantile links, control.mix's log-gamma ranges | SpecialFunctions' (67–88%) | R-INLA's |
-| Rmath's `pgamma` | exppower's and tweedie's PIT values | Distributions.jl's (69–77%) | R-INLA's |
+| Rmath's `pgamma` | exppower's and tweedie's PIT values, the gamma survival families' censored and truncated observations (their log survival function) | Distributions.jl's (69–77%) | R-INLA's |
 | Rmath's `pt`, `dt` | the robit link | Distributions.jl's (43%, 93%) | R-INLA's |
-| Rmath's `pnorm`, `dnorm` | the sn link's table | Distributions.jl's (46%, 30%) | R-INLA's |
+| Rmath's `pnorm`, `dnorm` | the sn link's table, lognormalsurv's censored and truncated observations (`log(1 - Φ)`) | Distributions.jl's (46%, 30%) | R-INLA's |
 | Rmath's `pbeta` | censored beta observations, the beta's and obeta's PIT values | the package's (24–84%) | R-INLA's |
 | Rmath's `bessel_i` | fmri's density | SpecialFunctions' `besselix` (97%) | R-INLA's |
-| Rmath's `pnchisq` | fmri's distribution function (PIT values, fmrisurv's censored observations) | Distributions.jl's, i.e. R's nmath (2.2%) | R-INLA's |
+| Rmath's `pnchisq` | fmri's distribution function (PIT values) and its log upper tail (fmrisurv's censored and truncated observations) | Distributions.jl's, i.e. R's nmath (2.2%) | R-INLA's |
 | Rmath's `gammafn`, `bessel_k` | dmatern's correlation, the PC prior of the Weibull's shape | SpecialFunctions' | R-INLA's |
 | R's `lgamma` (in R) | the SPDE models' constants | SpecialFunctions' (34%) | R's (`Rmath_jll`) |
 | R's distributions (in R) | inlabru's mapper arithmetic, the sn package's density and quantiles in the summary of a joint approximation | Distributions.jl's | R's (`Rmath_jll`) |

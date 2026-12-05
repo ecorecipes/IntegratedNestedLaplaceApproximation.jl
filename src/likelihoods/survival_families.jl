@@ -22,8 +22,8 @@ family_derivatives(::ExponentialFamily, y, η, θ, aux) = (t = y * exp(η); (1 -
 
 The exponential distribution with rate `λ` as R-INLA evaluates it, used under
 [`INLACompat`](@ref) (`loglikelihood_exp`, inla-likelihood.c): the log
-density `log λ - λy` and the CDF `-expm1(-λy)`, with libamath's `log` and
-`expm1`.
+density `log λ - λy`, the CDF `-expm1(-λy)`, with libamath's `log` and
+`expm1`, and the log survival function `-λy` ([`compat_logccdf`](@ref)).
 """
 struct INLAExponential{T <: Real} <: ContinuousUnivariateDistribution
     λ::T
@@ -31,6 +31,7 @@ end
 
 Distributions.logpdf(d::INLAExponential, y::Real) = y >= 0 ? fma(-d.λ, Float64(y), amath_log(d.λ)) : -Inf
 Distributions.cdf(d::INLAExponential, y::Real) = y > 0 ? -amath_expm1(-(d.λ * y)) : 0.0
+compat_logccdf(d::INLAExponential, y::Real) = -(d.λ * y)
 Base.minimum(::INLAExponential) = 0.0
 Base.maximum(::INLAExponential) = Inf
 Distributions.insupport(::INLAExponential, y::Real) = y >= 0
@@ -79,9 +80,10 @@ The Weibull distribution with shape `α` and cumulative hazard `λy^α`
 (variant 0) or `(λy)^α` (variant 1) as R-INLA evaluates it, used under
 [`INLACompat`](@ref) (`loglikelihood_weibull`, inla-likelihood.c): the log
 density `log λ + log α + (α - 1) log y - λy^α` or
-`log (λy)^α + log α - log y - (λy)^α`, and the CDF `-expm1(-H)`, in the
-rounding of R-INLA's clang build with libamath's `log`, `pow` and `expm1`
-(`amath_log`, `amath_pow`, `amath_expm1`).
+`log (λy)^α + log α - log y - (λy)^α`, the CDF `-expm1(-H)` and the log
+survival function `-H` ([`compat_logccdf`](@ref)), in the rounding of
+R-INLA's clang build with libamath's `log`, `pow` and `expm1` (`amath_log`,
+`amath_pow`, `amath_expm1`).
 """
 struct INLAWeibull{T <: Real} <: ContinuousUnivariateDistribution
     α::T
@@ -105,6 +107,10 @@ function Distributions.cdf(d::INLAWeibull, y::Real)
     y = Float64(y)
     H = d.variant == 0 ? d.λ * amath_pow(y, d.α) : amath_pow(d.λ * y, d.α)
     return -amath_expm1(-H)
+end
+function compat_logccdf(d::INLAWeibull, y::Real)
+    y = Float64(y)
+    return d.variant == 0 ? -(d.λ * amath_pow(y, d.α)) : -amath_pow(d.λ * y, d.α)
 end
 
 Base.minimum(::INLAWeibull) = 0.0
@@ -162,7 +168,8 @@ The log-logistic distribution as R-INLA evaluates it (`loglikelihood_loglogistic
 and `loglikelihood_qloglogistic`, inla-likelihood.c), used under
 [`INLACompat`](@ref) for `loglogistic`, `qloglogistic` and their survival
 versions: the CDF `1/(1 + λy^{-α})` (variant 0) or `1/(1 + (λy)^{-α})`
-(variant 1) and its log density, with R-INLA's λ (the quantile versions'
+(variant 1), its log survival function `-log1p(1/w)` for the CDF `1/(1 + w)`
+([`compat_logccdf`](@ref)) and its log density, with R-INLA's λ (the quantile versions'
 from the quantile `y_q`: `(1/q - 1) y_qᵅ`, or `(1/(1/q - 1))^{1/α}/y_q`),
 libamath's `exp`, `log`, `log1p` and `pow`, and its fused products.
 """
@@ -186,6 +193,11 @@ function Distributions.cdf(d::INLALogLogistic, y::Real)
     y > 0 || return 0.0
     d.variant == 0 && return 1.0 / fma(d.λ, amath_pow(Float64(y), -d.α), 1.0)
     return 1.0 / (1.0 + amath_pow(d.λ * Float64(y), -d.α))
+end
+# log S = -log1p(1/w) for the CDF 1/(1 + w), exact in both tails
+function compat_logccdf(d::INLALogLogistic, y::Real)
+    d.variant == 0 && return -amath_log1p(1.0 / (d.λ * amath_pow(Float64(y), -d.α)))
+    return -amath_log1p(1.0 / amath_pow(d.λ * Float64(y), -d.α))
 end
 Base.minimum(::INLALogLogistic) = 0.0
 Base.maximum(::INLALogLogistic) = Inf

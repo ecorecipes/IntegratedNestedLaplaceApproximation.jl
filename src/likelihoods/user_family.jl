@@ -42,9 +42,12 @@ families, or build its [`Likelihood`](@ref) to change its link or priors.
 * `check(y, aux)`: whether `y` is a valid response (by default, whether it
   is in the distribution's support, or has a finite log-density).
 * `compat`: R-INLA's arithmetic for [`INLACompat`](@ref), as a named tuple
-  of `logpdf(y, η, θ, aux)` and/or `cdf(y, η, θ, aux)` in terms of the
-  linear predictor `η` and the internal θ vector, as R-INLA's C code
-  computes them (for this link); survival responses build on them too.
+  of `logpdf(y, η, θ, aux)`, `cdf(y, η, θ, aux)` and/or
+  `logccdf(y, η, θ, aux)` in terms of the linear predictor `η` and the
+  internal θ vector, as R-INLA's C code computes them (for this link).
+  Survival responses build on them too: their censored and truncated terms
+  on `logccdf`, the log survival function (R-INLA's
+  `fix/126-survival-truncation-precision-loss`), or else on `log1p(-cdf)`.
   Without it, `INLACompat` uses R-INLA's algorithm with the exact
   log-likelihood above.
 * `gaussian`: whether the observations are Gaussian with mean `μ` and a
@@ -98,8 +101,8 @@ function Family(name::AbstractString; link::Link, hyperparameters::NamedTuple = 
     ccdf === nothing || cdf !== nothing || distribution !== nothing ||
         throw(ArgumentError("the family $name has a `ccdf` but no `cdf`"))
     if compat !== nothing
-        compat isa NamedTuple && all(in((:logpdf, :cdf)), keys(compat)) ||
-            throw(ArgumentError("`compat` is a named tuple of `logpdf` and `cdf` functions, got $(repr(compat))"))
+        compat isa NamedTuple && all(in((:logpdf, :cdf, :logccdf)), keys(compat)) ||
+            throw(ArgumentError("`compat` is a named tuple of `logpdf`, `cdf` and `logccdf` functions, got $(repr(compat))"))
     end
     hyper = NamedTuple{keys(hyperparameters)}(map(k -> family_hyperparameter(name, k, hyperparameters[k]),
                                                    keys(hyperparameters)))
@@ -202,6 +205,11 @@ Distributions.logpdf(d::CompatFamilyDistribution, y::Real) =
     haskey(d.family.compat, :logpdf) ? d.family.compat.logpdf(y, d.η, d.θ, d.aux) : logpdf(d.base, y)
 Distributions.cdf(d::CompatFamilyDistribution, y::Real) =
     haskey(d.family.compat, :cdf) ? d.family.compat.cdf(y, d.η, d.θ, d.aux) : cdf(d.base, y)
+function compat_logccdf(d::CompatFamilyDistribution, y::Real)
+    haskey(d.family.compat, :logccdf) && return d.family.compat.logccdf(y, d.η, d.θ, d.aux)
+    haskey(d.family.compat, :cdf) && return log1p(-d.family.compat.cdf(y, d.η, d.θ, d.aux))
+    return survival_logccdf(d.base, y)
+end
 Base.minimum(d::CompatFamilyDistribution) = minimum(d.base)
 Base.maximum(d::CompatFamilyDistribution) = maximum(d.base)
 Distributions.insupport(d::CompatFamilyDistribution, y::Real) = insupport(d.base, y)
