@@ -1,0 +1,459 @@
+---
+title: "Missing responses and covariates with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Data sets often have missing values, and how they went missing decides
+how they can be handled [@little2019statistical]. They are **missing
+completely at random** (MCAR) if the missingness depends on nothing in
+the data, observed or not; **missing at random** (MAR) if it depends only
+on observed values; and **missing not at random** (MNAR) if it depends on
+the missing values themselves. Under MCAR and MAR the missingness
+mechanism can be ignored in a likelihood-based or Bayesian analysis,
+provided the model uses the observed values that it depends on; under
+MNAR it has to be modelled.
+
+Where the values are missing matters too. A missing **response** is just
+another unknown of the model: its posterior predictive distribution
+follows from the fit. A missing **covariate** is different: the model
+says nothing about how covariates arise, and R-INLA, which treats
+covariates as known, drops the term of a missing covariate from that
+observation's linear predictor, as if the covariate were zero. The
+covariate needs a model of its own, an **imputation model**, either
+fitted inside the main model, or used to draw values of the covariate
+over which fits of the main model are averaged.
+
+The vignette follows @gomezrubio2020bayesianinference [ch. 12] and
+@gomezrubio2019missing, on two data sets of the R package mice
+[@vanbuuren2011mice]: the heights and weights of Dutch children
+[@schonbeck2011increase], and the body mass index and cholesterol of 25
+adults [@schafer1997analysis]. The models are fitted with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla], and INLA within
+Metropolis–Hastings with INLABMA [@gomezrubio2018markov;
+@gomezrubio2023inlabma], in R [@rcoreteam2026r], with figures drawn by
+ggplot2 [@wickham2016ggplot2]. The [Julia vignette](../25_missing_data.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+#| message: false
+library(INLA)
+library(INLABMA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The Fifth Dutch Growth Study measured 10,030 children in 2009
+[@schonbeck2011increase]. Their heights and weights, distributed with
+mice as `fdgs`, have a few missing values. As in
+@gomezrubio2020bayesianinference [sec. 12.3], the analysis uses the
+children with a missing height or weight and a random sample of 1,000 of
+the others. mice is distributed under the GNU General Public License, so
+its data are not part of this repository: this vignette writes the sample
+to a CSV file, which the Julia vignette reads (render this vignette
+first), and fits the data as written, so that both vignettes fit the same
+numbers. Sex becomes an indicator, `girl`:
+
+```{r}
+data(fdgs, package = "mice")
+incomplete <- which(is.na(fdgs$hgt) | is.na(fdgs$wgt))
+set.seed(1)
+complete <- sample(setdiff(seq_len(nrow(fdgs)), incomplete), 1000)
+children <- fdgs[c(incomplete, complete), ]
+write.csv(data.frame(id = children$id, age = children$age, girl = as.numeric(children$sex == "girl"),
+                     hgt = children$hgt, wgt = children$wgt), "../fdgs.csv", row.names = FALSE)
+fdgs <- read.csv("../fdgs.csv")
+head(fdgs)
+c(children = nrow(fdgs), missing_height = sum(is.na(fdgs$hgt)), missing_weight = sum(is.na(fdgs$wgt)))
+```
+
+Age is in years, height in cm and weight in kg. Whether a value is
+missing is unlikely to depend on the value itself, so MAR is a reasonable
+assumption.
+
+## Missing responses
+
+A linear model of height on age and sex, with R-INLA's default priors,
+treats the missing heights as unknowns. With
+`control.predictor = list(compute = TRUE)` R-INLA computes the marginals
+of the linear predictor of every row, the missing ones included:
+
+```{r}
+M_hgt <- inla(hgt ~ age + girl, data = fdgs, control.predictor = list(compute = TRUE))
+M_hgt$summary.fixed[, 1:5]
+```
+
+For a row with a missing height, the linear predictor is the child's
+expected height, whose posterior is its fitted value. The posterior
+predictive distribution of the height itself adds the residual variance,
+whose posterior mean follows from the precision's marginal:
+
+```{r}
+missing_height <- which(is.na(fdgs$hgt))
+expected <- M_hgt$summary.fitted.values[missing_height, c("mean", "sd")]
+residual_variance <- inla.emarginal(function(tau) 1 / tau, M_hgt$marginals.hyperpar[[1]])
+head(data.frame(fdgs[missing_height, c("age", "girl")], expected,
+                predictive_sd = sqrt(expected$sd^2 + residual_variance)), 4)
+```
+
+The expected heights have posterior standard deviations under a
+centimetre, but the heights themselves predictive standard deviations of
+about 12 cm: a model of age and sex leaves most of the children's
+variation unexplained.
+
+## Missing covariates
+
+Weight explains height better, but 20 children have no weight. A model
+of weight on age and sex, fitted the same way, is the imputation model:
+
+```{r}
+M_wgt <- inla(wgt ~ age + girl, data = fdgs, control.predictor = list(compute = TRUE),
+              control.compute = list(config = TRUE))
+M_wgt$summary.fixed[, 1:5]
+missing_weight <- which(is.na(fdgs$wgt))
+```
+
+### Ignoring the missing values
+
+R-INLA drops the term of a missing covariate from the observation's
+linear predictor, so fitting height on age, sex and weight as it is
+treats the missing weights as zero, and lets 20 children of real weight
+pull the coefficients. Dropping those children instead, the complete
+cases, is valid under MCAR and here costs little:
+
+```{r}
+M_zero <- inla(hgt ~ age + girl + wgt, data = fdgs)
+M_complete <- inla(hgt ~ age + girl + wgt, data = fdgs[-missing_weight, ])
+```
+
+### Plugging in the imputation model's predictions
+
+The simplest imputation plugs the posterior means of the missing weights'
+expected values into the data [@gomezrubio2020bayesianinference, sec.
+12.4]. It ignores their uncertainty, and the scatter of the children's
+weights around their expected values:
+
+```{r}
+plugged <- fdgs
+plugged$wgt[missing_weight] <- M_wgt$summary.fitted.values[missing_weight, "mean"]
+M_plugin <- inla(hgt ~ age + girl + wgt, data = plugged)
+```
+
+### Imputation inside the model
+
+The imputation model can be part of the model of height
+[@gomezrubio2019missing], as in the joint models of measurement error
+[@muff2015bayesian]. The children's true weights $x_i$ are a latent
+effect with a nearly flat prior (an `iid` effect whose precision is
+fixed at $e^{-15}$). Three likelihoods tie them to the data: the heights,
+whose linear predictor holds a copy of $x_i$ scaled by the coefficient of
+weight $\beta_w$, with a $N(0, 100)$ prior; the imputation model, a
+Gaussian likelihood of zeros,
+$0 = \alpha_0 + \alpha_a \text{age}_i + \alpha_g \text{girl}_i - x_i + e_i$;
+and the observed weights, $\text{wgt}_i = x_i$, through a Gaussian
+likelihood whose precision is fixed at $e^{10}$. The missing weights are
+missing responses of the third likelihood, and so are estimated from the
+imputation model and from the heights:
+
+```{r}
+n <- nrow(fdgs)
+zs <- rep(0, n)
+one <- rep(1, n)
+nas <- rep(NA, n)
+Y <- matrix(NA, 3 * n, 3)
+Y[1:n, 1] <- fdgs$hgt
+Y[n + 1:n, 2] <- 0
+Y[2 * n + 1:n, 3] <- fdgs$wgt
+joint <- list(Y = Y, beta0 = c(one, zs, zs), beta_age = c(fdgs$age, zs, zs), beta_girl = c(fdgs$girl, zs, zs),
+              alpha0 = c(zs, one, zs), alpha_age = c(zs, fdgs$age, zs), alpha_girl = c(zs, fdgs$girl, zs),
+              x_outcome = c(1:n, nas, nas), x = c(nas, 1:n, 1:n), x_weight = c(zs, -one, one))
+flat <- list(prec = list(initial = -15, fixed = TRUE))
+beta_100 <- list(beta = list(param = c(0, 0.01), fixed = FALSE))
+exact <- list(prec = list(initial = 10, fixed = TRUE))
+M_joint <- inla(Y ~ 0 + beta0 + beta_age + beta_girl + alpha0 + alpha_age + alpha_girl +
+                    f(x, x_weight, model = "iid", values = 1:n, hyper = flat) +
+                    f(x_outcome, copy = "x", hyper = beta_100),
+                data = joint, family = c("gaussian", "gaussian", "gaussian"),
+                control.family = list(list(), list(), list(hyper = exact)))
+M_joint$summary.hyperpar[, 1:5]
+```
+
+The imputed weights are the posteriors of the missing children's $x_i$:
+
+```{r}
+head(M_joint$summary.random$x[missing_weight, c("ID", "mean", "sd")], 4)
+```
+
+### Multiple imputation
+
+Instead, the weights can be drawn from the imputation model, the model of
+height fitted to each completed data set, and the fits averaged
+[@gomezrubio2020bayesianinference, sec. 12.4.1]. Each draw takes the
+missing weights' expected values and a precision from the joint posterior
+of the weight model, and adds the children's scatter around them;
+@gomezrubio2020bayesianinference draws the expected values alone. With
+50 draws, the fits are merged with equal weights by `inla.merge()`, whose
+marginals are the mixtures of the fits' marginals (it warns that it is
+experimental):
+
+```{r}
+set.seed(1)
+draws <- inla.posterior.sample(50, M_wgt, seed = 1)
+imputed <- sapply(draws, function(s) {
+    s$latent[missing_weight, 1] + rnorm(length(missing_weight), 0, 1 / sqrt(s$hyperpar[[1]]))
+})
+imputation_fits <- lapply(seq_len(ncol(imputed)), function(k) {
+    completed <- fdgs
+    completed$wgt[missing_weight] <- imputed[, k]
+    inla(hgt ~ age + girl + wgt, data = completed)
+})
+M_mi <- suppressWarnings(inla.merge(imputation_fits, rep(1, length(imputation_fits))))
+```
+
+The coefficient of weight under each approach:
+
+```{r}
+coefficient <- function(table, name) unlist(table[name, c("mean", "sd")])
+rbind(`missing as zero` = coefficient(M_zero$summary.fixed, "wgt"),
+      `complete cases` = coefficient(M_complete$summary.fixed, "wgt"),
+      `plug-in` = coefficient(M_plugin$summary.fixed, "wgt"),
+      `imputation inside the model` = coefficient(M_joint$summary.hyperpar, "Beta for x_outcome"),
+      `multiple imputation` = coefficient(M_mi$summary.fixed, "wgt"))
+```
+
+Treating the missing weights as zero biases the coefficient down, by
+more than a third. The other approaches agree, as they should with 20
+missing values among 1,043 and weights that are MAR: the imputed weights
+add little information, and their uncertainty widens the posterior
+little.
+
+## INLA within Metropolis–Hastings
+
+A small data set shows the uncertainty of imputation better. `nhanes2`
+holds the age group, body mass index (BMI, kg/m²) and cholesterol (mg/dl)
+of 25 adults of the US National Health and Nutrition Examination Survey
+[@schafer1997analysis], 9 of them without a BMI and 10 without a
+cholesterol level. The vignette writes it, with indicators of the two
+older age groups:
+
+```{r}
+data(nhanes2, package = "mice")
+write.csv(data.frame(age40_59 = as.numeric(nhanes2$age == "40-59"), age60_99 = as.numeric(nhanes2$age == "60-99"),
+                     bmi = nhanes2$bmi, chl = nhanes2$chl), "../nhanes2.csv", row.names = FALSE)
+nhanes <- read.csv("../nhanes2.csv")
+summary(nhanes)
+```
+
+Cholesterol depends on BMI and age group. The complete cases, the 16
+adults with a BMI, give a first fit, with the missing cholesterol levels
+as missing responses:
+
+```{r}
+M_nhanes <- inla(chl ~ 1 + bmi + age40_59 + age60_99, data = nhanes[!is.na(nhanes$bmi), ])
+M_nhanes$summary.fixed[, 1:5]
+```
+
+@gomezrubio2018markov treat the missing BMIs $b$ as parameters, and
+sample them by Metropolis–Hastings, with a fit of the model conditional
+on them at each step: a proposal $b'$ is accepted with probability
+$\min\{1, \pi(y \mid b') \pi(b') q(b \mid b') / (\pi(y \mid b) \pi(b) q(b' \mid b))\}$,
+where $\pi(y \mid b)$ is the conditional fit's marginal likelihood. The
+prior of each missing BMI is normal, with the observed BMIs' mean and
+twice their standard deviation, and the proposal a normal random walk of
+variance 10 [@gomezrubio2020bayesianinference, sec. 12.5]. INLABMA's
+`INLAMH()` runs the chain from the observed mean, with a function that
+returns the conditional fit and its log marginal likelihood:
+
+```{r}
+missing_bmi <- which(is.na(nhanes$bmi))
+fit_bmi <- function(data, b) {
+    data$bmi[missing_bmi] <- b
+    fit <- inla(chl ~ 1 + bmi + age40_59 + age60_99, data = data)
+    list(mlik = fit$mlik[1, 1], model = fit)
+}
+proposal_density <- function(b, b_new, log = TRUE) sum(dnorm(b_new, b, sqrt(10), log = TRUE))
+proposal_draw <- function(b) rnorm(length(b), b, sqrt(10))
+bmi_mean <- mean(nhanes$bmi, na.rm = TRUE)
+bmi_sd <- sd(nhanes$bmi, na.rm = TRUE)
+prior_bmi <- function(b, log = TRUE) sum(dnorm(b, bmi_mean, 2 * bmi_sd, log = TRUE))
+set.seed(3)
+chain <- INLAMH(nhanes, fit_bmi, rep(bmi_mean, length(missing_bmi)), proposal_draw, proposal_density, prior_bmi,
+                n.sim = 100, n.burnin = 50, n.thin = 10, verbose = FALSE)
+```
+
+The chain keeps 100 draws, one in 10 of 1,000 steps after 50 of burn-in.
+The draws of the missing BMIs:
+
+```{r}
+#| label: fig-bmi
+#| fig-cap: "Posterior medians and 95% intervals of the nine missing BMIs, from 100 draws of INLA within Metropolis–Hastings, and the prior's 95% interval (shaded)."
+#| fig-height: 3
+bmi_draws <- do.call(rbind, chain$b.sim)
+intervals <- data.frame(adult = factor(missing_bmi, levels = missing_bmi), median = apply(bmi_draws, 2, median),
+                        lower = apply(bmi_draws, 2, quantile, 0.025), upper = apply(bmi_draws, 2, quantile, 0.975))
+prior_interval <- qnorm(c(0.025, 0.975), bmi_mean, 2 * bmi_sd)
+ggplot(intervals, aes(adult, median)) +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = prior_interval[1], ymax = prior_interval[2], alpha = 0.15) +
+    geom_pointrange(aes(ymin = lower, ymax = upper)) + labs(x = "adult", y = "BMI (kg/m²)") + theme_minimal()
+```
+
+They are spread over most of the prior's range: 16 adults tell little
+about the missing BMIs. The posteriors of the coefficients merge the
+fits of the draws:
+
+```{r}
+M_mcmc <- suppressWarnings(inla.merge(lapply(chain$model.sim, function(m) m$model), rep(1, length(chain$model.sim))))
+M_mcmc$summary.fixed[, c("mean", "sd")]
+```
+
+The posteriors are close to the complete cases': only two of the nine
+adults without a BMI have a cholesterol level, so that the imputed BMIs
+add little information about the coefficients.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the deterministic models with the forked
+build, in a separate R process, and names the fix behind each difference.
+The helper `rinla_builds.R` finds the forked build through the
+environment variable `INLA_FORK_LIB` (see the vignettes' README), and
+writes the summaries of both builds' fits for the Julia vignette's
+comparison. The averages over random draws, the multiple imputation and
+INLA within Metropolis–Hastings, are compared with the Julia vignette's
+statistically, through their summaries in another file:
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(height = M_hgt, weight = M_wgt, zero = M_zero, complete = M_complete, plugin = M_plugin,
+                      joint = M_joint, nhanes = M_nhanes)
+write_rinla_results(official_fits, "official")
+## The averaged summaries, with the Monte Carlo standard errors of the means: from the spread of the
+## conditional means over the independent imputations, and by batch means (10 batches) over the chain.
+averaged <- function(fit, se) list(name = I(rownames(fit$summary.fixed)), mean = I(fit$summary.fixed$mean),
+                                   sd = I(fit$summary.fixed$sd), mcse = I(se))
+batch_se <- function(x) sd(colMeans(matrix(x, ncol = 10))) / sqrt(10)
+mi_means <- sapply(imputation_fits, function(fit) fit$summary.fixed$mean)
+mcmc_means <- sapply(chain$model.sim, function(m) m$model$summary.fixed$mean)
+jsonlite::write_json(list(mi = averaged(M_mi, apply(mi_means, 1, sd) / sqrt(ncol(mi_means))),
+                          mcmc = c(averaged(M_mcmc, apply(mcmc_means, 1, batch_se)),
+                                   list(bmi_mean = I(colMeans(bmi_draws)), bmi_sd = I(apply(bmi_draws, 2, sd)),
+                                        bmi_mcse = I(apply(bmi_draws, 2, batch_se))))),
+                     "results_averaged.json", auto_unbox = TRUE, digits = I(17), pretty = TRUE)
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(fdgs, joint, nhanes, missing_weight) {
+    flat <- list(prec = list(initial = -15, fixed = TRUE))
+    beta_100 <- list(beta = list(param = c(0, 0.01), fixed = FALSE))
+    exact <- list(prec = list(initial = 10, fixed = TRUE))
+    weight <- inla(wgt ~ age + girl, data = fdgs, control.predictor = list(compute = TRUE),
+                   control.compute = list(config = TRUE))
+    plugged <- fdgs
+    plugged$wgt[missing_weight] <- weight$summary.fitted.values[missing_weight, "mean"]
+    fits <- list(
+        height = inla(hgt ~ age + girl, data = fdgs, control.predictor = list(compute = TRUE)),
+        weight = weight,
+        zero = inla(hgt ~ age + girl + wgt, data = fdgs),
+        complete = inla(hgt ~ age + girl + wgt, data = fdgs[-missing_weight, ]),
+        plugin = inla(hgt ~ age + girl + wgt, data = plugged),
+        joint = inla(Y ~ 0 + beta0 + beta_age + beta_girl + alpha0 + alpha_age + alpha_girl +
+                         f(x, x_weight, model = "iid", values = 1:nrow(fdgs), hyper = flat) +
+                         f(x_outcome, copy = "x", hyper = beta_100),
+                     data = joint, family = c("gaussian", "gaussian", "gaussian"),
+                     control.family = list(list(), list(), list(hyper = exact))),
+        nhanes = inla(chl ~ 1 + bmi + age40_59 + age60_99, data = nhanes[!is.na(nhanes$bmi), ]))
+    list(fits = fits, build = rinla_build())
+}, fdgs = fdgs, joint = joint, nhanes = nhanes, missing_weight = missing_weight)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and hyperparameters, in units of the
+forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The fits differ by up to 2e-2 posterior standard deviations, and their
+log marginal likelihoods by up to 0.04, through the skewness correction
+of the hyperparameters' standard deviations, which starts the second of
+its two evaluations from the latent field of the first
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
+a refit with the official program plus that fix alone gives the forked
+build's fits exactly.
+
+## Summary
+
+In this vignette we:
+
+1. Wrote a sample of the Dutch growth study and the NHANES subset from
+   mice, at render time.
+2. Computed the posteriors of missing responses, and their predictive
+   distributions.
+3. Saw that R-INLA treats a missing covariate as zero, and compared the
+   complete cases, a plug-in imputation, imputation inside the model
+   with a copied latent effect, and multiple imputation merged with
+   `inla.merge()`.
+4. Sampled missing covariates by INLA within Metropolis–Hastings with
+   INLABMA's `INLAMH()`, and merged the conditional fits.
+5. Refitted the deterministic models with R-INLA's forked build, and
+   named the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::
