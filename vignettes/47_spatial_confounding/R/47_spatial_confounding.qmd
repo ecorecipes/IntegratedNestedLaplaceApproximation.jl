@@ -1,0 +1,583 @@
+---
+title: "Spatial confounding and restricted regression"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Covariates in disease mapping often vary smoothly in space, as spatially
+structured random effects do. When a model has both, they compete to
+explain the same variation, and adding the random effect can move the
+covariates' coefficients, even change their signs, and inflate their
+uncertainty: this is **spatial confounding** [@reich2006effects;
+@hodges2010adding]. **Restricted spatial regression** (RSR) restricts the
+random effect to the space orthogonal to the covariates, so that the
+coefficients keep the values they have in the model without it
+[@reich2006effects]. It can be fitted with orthogonality constraints on
+the random effect, with a reduced-rank random effect built from patterns
+orthogonal to the covariates [@hughes2013dimension], or, as its
+coefficients are linear combinations of the unrestricted model's linear
+predictor, from the unrestricted fit [@adin2023alleviating]. Its
+intervals for the coefficients, though, are those of the model without
+the random effect, which are too narrow when the residual variation is
+spatially correlated [@khan2022restricted].
+
+The vignette follows @adin2023alleviating, who extend restricted
+regression to the space-time interactions of @knorrheld2000bayesian, with
+the data of their analysis: the dowry deaths in the 70 districts of
+Uttar Pradesh, India, from 2001 to 2014, with six covariates. It first
+fits spatial models to the last year, then the spatio-temporal models
+of the paper. The models are fitted with integrated nested Laplace
+approximations [INLA, @rue2009approximate] in R-INLA [@rue2026inla], in
+R [@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2]
+and sf [@pebesma2018simple]. The [Julia vignette](../47_spatial_confounding.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation].
+
+## Setup
+
+```{r}
+library(INLA)
+library(Matrix)
+library(ggplot2)
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations. These settings make its results
+reproducible: by default it runs in parallel and tunes some of its
+routines by timing them, so that the last digits of its results vary from
+run to run, apart from a tuning step at start-up that R-INLA always
+times.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+For each district and year the data have the number of dowry deaths,
+the female population aged 15 to 49, and six covariates: the sex ratio
+(women per 1000 men), the population density, the female literacy rate,
+the per capita income, and the rates of murders and of burglaries
+[@adin2023alleviating]. They come from the repository of the paper, under
+the GPL, so they are downloaded here, with the map of the districts and
+their neighbourhood graph, when the vignette is rendered, and not
+redistributed. For the Julia vignette the district boundaries are
+written, simplified, as one row per vertex, and the pairs of neighbouring
+districts as the edges of a graph:
+
+```{r}
+source_url <- paste0("https://raw.githubusercontent.com/spatialstatisticsupna/Confounding_article/",
+                     "250161d30ac63909f8c4a34438b3c74f0d8250c1/data/")
+shapefile <- paste0("carto_up/carto_up.", c("shp", "shx", "dbf"))
+for (file in c("DowryDeaths_UttarPradesh.txt", "Uttar_Pradesh_nb.graph", shapefile)) {
+    if (!file.exists(file.path("..", file))) {
+        dir.create(dirname(file.path("..", file)), showWarnings = FALSE)
+        download.file(paste0(source_url, file), file.path("..", file), mode = "wb", quiet = TRUE)
+    }
+}
+dowry <- read.table("../DowryDeaths_UttarPradesh.txt", header = TRUE)
+g <- inla.read.graph("../Uttar_Pradesh_nb.graph")
+map <- st_read("../carto_up/carto_up.shp", quiet = TRUE)
+outline <- st_cast(st_simplify(st_geometry(map), dTolerance = 0.01), "MULTIPOLYGON")
+rings <- st_coordinates(outline)
+write.csv(data.frame(district = rings[, "L3"], part = rings[, "L2"], ring = rings[, "L1"], x = rings[, "X"],
+                     y = rings[, "Y"]), "../uttar_pradesh_map.csv", row.names = FALSE)
+map <- st_set_crs(map, 4326)   # longitudes and latitudes, which the shapefile does not declare
+edges <- do.call(rbind, lapply(seq_len(g$n), function(i) {
+    j <- g$nbs[[i]]
+    j <- j[j > i]
+    if (length(j)) data.frame(i = i, j = j)
+}))
+write.csv(edges, "../uttar_pradesh_graph.csv", row.names = FALSE)
+head(dowry)
+c(districts = g$n, years = length(unique(dowry$year)), deaths = sum(dowry$obs), neighbour_pairs = nrow(edges))
+```
+
+The districts are numbered alphabetically, as in the graph and the map.
+As in the paper, the expected number of deaths applies the overall rate
+to each district's population, and the covariates are standardised:
+
+```{r}
+dowry <- dowry[order(dowry$year, dowry$dist), ]
+S <- g$n
+T <- length(unique(dowry$year))
+covariates <- paste0("X", 1:6)
+d <- data.frame(O = dowry$obs, E = dowry$pop_linear * (sum(dowry$obs) / sum(dowry$pop_linear)),
+                ID.area = rep(1:S, T), ID.year = rep(1:T, each = S), ID.area.year = seq_len(S * T))
+d[covariates] <- scale(dowry[, paste0("x", 1:6)])
+d$SMR <- d$O / d$E
+summary(d$SMR)
+```
+
+## The model
+
+### Spatial models
+
+The spatial models use the last year, 2014. The number of deaths $O_i$
+in district $i$ is Poisson with mean $E_i \theta_i$, and the log
+relative risk is
+
+$$
+\log \theta_i = \beta_0 + x_i^\top \beta + \xi_i,
+$$
+
+with $\xi$ an intrinsic conditional autoregression [ICAR,
+@besag1991bayesian], of precision $\tau_\xi (D - W)$, where $W$ is the
+adjacency matrix of the districts and $D$ the diagonal matrix of their
+numbers of neighbours. As in the paper, the standard deviation
+$\tau_\xi^{-1/2}$ has an improper uniform prior. Model S1 has the
+covariates only, and S2 adds $\xi$.
+
+### Restricted regression
+
+The restricted regression constrains $\xi$ to be orthogonal to the
+intercept and the covariates, the columns of $X$:
+$X^\top \Omega\, \xi = 0$, in the inner product weighted by the counts
+expected under S2, $\Omega = \operatorname{diag}(E_i \hat\theta_i)$,
+with $\hat\theta_i$ the posterior modes of S2's relative risks, the
+weights of the Poisson likelihood's information [@adin2023alleviating].
+This is S3. @hughes2013dimension build the spatial effect instead from
+the patterns orthogonal to the covariates that are most spatially
+autocorrelated, the leading eigenvectors of the Moran operator
+$P^\perp W P^\perp$, with $P^\perp = I - X (X^\top X)^{-1} X^\top$. With
+$M$ the first $q$ of them, $\xi = M z$, and $z$ has the precision
+$\tau_\xi M^\top (D - W) M$ that the ICAR implies. This reduced-rank
+model is S4.
+
+### Spatio-temporal models
+
+The spatio-temporal models of @adin2023alleviating have the log relative
+risk
+
+$$
+\log \theta_{it} = \beta_0 + x_{it}^\top \beta + \xi_i + \gamma_t + \delta_{it},
+$$
+
+with $\xi$ an ICAR, $\gamma$ a first-order random walk of structure
+matrix $R_t$, and $\delta$ a type IV interaction of
+@knorrheld2000bayesian, of structure matrix $R_t \otimes R_s$, with
+$R_s = D - W$. Its rank deficiency is $S + T - 1$, for $S$ districts and
+$T$ years, and it sums to zero over the districts in each year and over
+the years in each district [@goicoa2018spatio]. All standard deviations
+have uniform priors. ST1 has the covariates only, and ST2 adds the
+random effects.
+
+The restricted model's coefficients are those of the weighted
+least-squares fit of the covariates to the linear predictor $\eta$ of
+the unrestricted model, with ST2's weights $\Omega$:
+
+$$
+\beta^* = (X^\top \Omega X)^{-1} X^\top \Omega\, \eta,
+$$
+
+a linear combination of $\eta$ [@adin2023alleviating]. ST3 computes them
+from ST2's fit, and ST4 fits the restricted model with orthogonality
+constraints on the three random effects.
+
+## Fitting the model
+
+### Spatial models of 2014
+
+The uniform prior on the standard deviation is written for R-INLA as an
+`expression:` prior on the log precision:
+
+```{r}
+d14 <- d[d$ID.year == T, ]
+Qs <- -inla.graph2matrix(g)
+diag(Qs) <- g$nnbs
+sdunif <- "expression:
+  logdens = -log_precision / 2;
+  return(logdens)"
+hyper <- list(prec = list(prior = sdunif))
+fit <- function(formula, data, ...) {
+    inla(formula, family = "poisson", data = data, E = E, control.predictor = list(compute = TRUE),
+         control.compute = list(dic = TRUE, waic = TRUE), ...)
+}
+formula_s1 <- O ~ X1 + X2 + X3 + X4 + X5 + X6
+formula_s2 <- update(formula_s1, . ~ . + f(ID.area, model = "besag", graph = Qs, hyper = hyper))
+fit_s1 <- fit(formula_s1, d14)
+fit_s2 <- fit(formula_s2, d14)
+fit_s2$summary.hyperpar
+```
+
+### Restricted regression by constraints
+
+The seven constraints of S3 replace the ICAR's sum-to-zero constraint,
+so $\xi$ is a `generic0` effect with the ICAR's structure matrix and a
+rank deficiency of 7:
+
+```{r}
+X14 <- cbind(1, as.matrix(d14[covariates]))
+omega14 <- fit_s2$summary.fitted.values$mode * d14$E
+constraints_s3 <- list(A = t(X14 * omega14), e = rep(0, 7))
+formula_s3 <- update(formula_s1, . ~ . + f(ID.area, model = "generic0", Cmatrix = Qs, rankdef = 7, constr = FALSE,
+                                           extraconstr = constraints_s3, hyper = hyper))
+fit_s3 <- fit(formula_s3, d14)
+```
+
+### A reduced-rank alternative
+
+For S4 the `z` model of R-INLA takes the matrix $M$ of the first
+$q = 10$ of the 70 eigenvectors, and the structure matrix
+$M^\top (D - W) M$ of $z$. The eigenvalues fall off quickly:
+
+```{r}
+adjacency <- inla.graph2matrix(g)
+diag(adjacency) <- 0
+P <- diag(S) - X14 %*% solve(crossprod(X14), t(X14))
+moran <- eigen(P %*% as.matrix(adjacency) %*% P, symmetric = TRUE)
+q <- 10
+M <- moran$vectors[, 1:q]
+round(moran$values[1:(q + 1)], 3)
+structure_s4 <- as.matrix(crossprod(M, Qs %*% M))
+structure_s4 <- (structure_s4 + t(structure_s4)) / 2   # symmetric to the last bit
+formula_s4 <- update(formula_s1, . ~ . + f(ID.area, model = "z", Z = M, Cmatrix = structure_s4, hyper = hyper))
+fit_s4 <- fit(formula_s4, d14)
+```
+
+### Spatio-temporal models
+
+The interaction's constraints are its sums over the years in each
+district and over the districts in each year, with one of each dropped,
+as `constr = TRUE` already makes the total zero:
+
+```{r}
+Rt <- crossprod(diff(diag(T)))
+Rst <- kronecker(Rt, Qs)
+over_years <- kronecker(matrix(1, T, 1), diag(S))   # a district's sum over the years
+over_areas <- kronecker(diag(T), matrix(1, S, 1))   # a year's sum over the districts
+constraints_st2 <- rbind(t(over_years)[-1, ], t(over_areas)[-1, ])
+formula_st1 <- formula_s1
+formula_st2 <- update(formula_st1, . ~ . +
+                          f(ID.area, model = "besag", graph = Qs, hyper = hyper) +
+                          f(ID.year, model = "rw1", hyper = hyper) +
+                          f(ID.area.year, model = "generic0", Cmatrix = Rst, rankdef = S + T - 1, constr = TRUE,
+                            extraconstr = list(A = constraints_st2, e = rep(0, nrow(constraints_st2))),
+                            hyper = hyper))
+fit_st1 <- fit(formula_st1, d)
+fit_st2 <- fit(formula_st2, d)
+fit_st2$summary.hyperpar
+```
+
+### Restricted regression as linear combinations
+
+ST3 refits ST2 with the seven linear combinations $\beta^*$ of the
+predictor, whose posteriors R-INLA computes from the same approximation:
+
+```{r}
+X <- cbind(1, as.matrix(d[covariates]))
+omega <- fit_st2$summary.fitted.values$mode * d$E
+H <- solve(crossprod(X, omega * X), t(omega * X))
+lincombs <- inla.make.lincombs(Predictor = H)
+names(lincombs) <- rownames(fit_st1$summary.fixed)
+fit_st3 <- fit(formula_st2, d, lincomb = lincombs)
+fit_st3$summary.lincomb.derived[, c("mean", "sd", "0.025quant", "0.975quant")]
+```
+
+### Restricted regression by constraints in space and time
+
+ST4 constrains $\xi$ and $\gamma$ to be orthogonal to the intercept and
+the covariates, summed over the years and over the districts:
+$X^\top \Omega (\mathbf 1_T \otimes I_S)\, \xi = 0$ and
+$X^\top \Omega (I_T \otimes \mathbf 1_S)\, \gamma = 0$, seven
+constraints each. It constrains $\delta$ to be orthogonal to the
+covariates, with its weighted sums over the years in each district and
+over the districts in each year zero: 89 constraints, after one
+redundant one is dropped. The effects are `generic0` effects with these
+constraints and rank deficiencies [@adin2023alleviating]:
+
+```{r}
+constraints_st4 <- function(omega) {
+    interaction <- rbind(t(omega * X[, -1]), t(omega * over_years), t(omega * over_areas))
+    list(area = crossprod(X, omega * over_years), year = crossprod(X, omega * over_areas),
+         interaction = interaction[-nrow(interaction), ])
+}
+B <- constraints_st4(omega)
+sapply(B, nrow)
+formula_st4 <- update(formula_st1, . ~ . +
+                          f(ID.area, model = "generic0", Cmatrix = Qs, rankdef = 7, constr = FALSE,
+                            extraconstr = list(A = B$area, e = rep(0, 7)), hyper = hyper) +
+                          f(ID.year, model = "generic0", Cmatrix = Rt, rankdef = 7, constr = FALSE,
+                            extraconstr = list(A = B$year, e = rep(0, 7)), hyper = hyper) +
+                          f(ID.area.year, model = "generic0", Cmatrix = Rst, rankdef = S + T - 1 + 7, constr = FALSE,
+                            extraconstr = list(A = B$interaction, e = rep(0, nrow(B$interaction))),
+                            hyper = hyper))
+fit_st4 <- fit(formula_st4, d)
+fit_st4$summary.hyperpar
+```
+
+## Results
+
+### The fixed effects
+
+The posterior means and standard deviations of the coefficients in the
+spatial models:
+
+```{r}
+fixed_table <- function(fits) {
+    round(do.call(cbind, lapply(fits, function(f) f$summary.fixed[, c("mean", "sd")])), 3)
+}
+fits_s <- list(S1 = fit_s1, S2 = fit_s2, S3 = fit_s3, S4 = fit_s4)
+fixed_table(fits_s)
+```
+
+In 2014, adding the spatial effect (S2) moves the coefficients of the
+sex ratio, from −0.280 to −0.184, and of the population density, from
+−0.053 to −0.018, towards zero, and about doubles every standard
+deviation. The restricted models S3 and S4 bring the coefficients back
+close to S1's, all within one of S1's standard deviations, and with S1's
+standard deviations: the spatial effect no longer competes with the
+covariates.
+
+and in the spatio-temporal models:
+
+```{r}
+restricted <- fit_st3$summary.lincomb.derived[, c("mean", "sd")]
+cbind(fixed_table(list(ST1 = fit_st1, ST2 = fit_st2)), ST3 = round(restricted, 3),
+      fixed_table(list(ST4 = fit_st4)))
+```
+
+Over the 14 years the confounding is stronger. In ST2 the coefficients
+of the sex ratio, from −0.237 to −0.092, of the density, from −0.092 to
+−0.007, and of the income, from −0.066 to −0.020, move towards zero, that
+of literacy changes sign, from 0.099 to −0.048, and the standard
+deviations grow by factors of between 2.6 and 6.6. The restricted models
+ST3 and ST4 agree with each other, and their coefficients of the
+covariates with ST1's, within about one of ST1's standard deviations.
+They also have ST1's standard deviations, those of a model that ignores
+the spatio-temporal dependence, which @khan2022restricted find too
+small.
+
+```{r}
+#| label: fig-fixed
+#| fig-cap: "Posterior means and 95% intervals of the coefficients of the standardised covariates, in the spatial models of 2014 and in the spatio-temporal models."
+#| fig-width: 8
+#| fig-height: 4.8
+summaries <- c(lapply(fits_s, function(f) f$summary.fixed),
+               list(ST1 = fit_st1$summary.fixed, ST2 = fit_st2$summary.fixed,
+                    ST3 = fit_st3$summary.lincomb.derived, ST4 = fit_st4$summary.fixed))
+labels <- c("sex ratio", "density", "literacy", "income", "murder", "burglary")
+kinds <- c("1: no random effects", "2: random effects", "3: restricted (S3 constraints, ST3 combinations)",
+           "4: restricted (S4 reduced rank, ST4 constraints)")
+estimates <- do.call(rbind, lapply(names(summaries), function(k) {
+    s <- summaries[[k]][-1, ]
+    data.frame(model = factor(kinds[as.integer(substring(k, nchar(k)))], kinds),
+               covariate = factor(labels, rev(labels)), mean = s$mean, lower = s$`0.025quant`,
+               upper = s$`0.975quant`,
+               panel = if (startsWith(k, "ST")) "spatio-temporal, 2001-14" else "spatial, 2014")
+}))
+ggplot(estimates, aes(x = mean, y = covariate, colour = model)) +
+    geom_vline(xintercept = 0, colour = "grey") +
+    geom_pointrange(aes(xmin = lower, xmax = upper), position = position_dodge(width = 0.7), size = 0.2) +
+    facet_wrap(~panel) +
+    labs(x = "coefficient", y = NULL, colour = NULL) +
+    guides(colour = guide_legend(ncol = 2)) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+```
+
+### The spatial pattern
+
+```{r}
+#| label: fig-maps
+#| fig-cap: "The log standardised mortality ratios of 2014 (log SMR), the female literacy rate of 2014 and the posterior mean of the spatial effect of S2, each standardised to mean 0 and standard deviation 1."
+#| fig-width: 9
+#| fig-height: 3.2
+#| dev: ragg_png
+#| fig-dpi: 150
+standardise <- function(v) (v - mean(v)) / sd(v)
+panels <- c("log SMR", "female literacy", "spatial effect of S2")
+maps <- st_sf(panel = factor(rep(panels, each = S), panels),
+              value = c(standardise(log(d14$SMR)), standardise(dowry$x3[dowry$year == 2014]),
+                        standardise(fit_s2$summary.random$ID.area$mean)),
+              geometry = rep(st_geometry(map), 3))
+ggplot(maps) +
+    geom_sf(aes(fill = value), colour = "white", linewidth = 0.1) +
+    scale_fill_viridis_c(limits = c(-1, 1) * max(abs(maps$value)), name = "standardised") +
+    facet_wrap(~panel) +
+    theme_void()
+```
+
+The risk and the covariates vary smoothly over the state. The log SMRs
+are high in the west and south-west and low in the east, and the female
+literacy rate is lowest across the north. The spatial effect of S2
+follows the log SMRs closely, and so takes over part of the variation
+that the covariates explain in S1.
+
+### Model comparison
+
+```{r}
+t(sapply(c(fits_s, list(ST1 = fit_st1, ST2 = fit_st2, ST4 = fit_st4)),
+         function(f) c(DIC = f$dic$dic, WAIC = f$waic$waic)))
+```
+
+The random effects improve the fit a great deal: S2's DIC is 117 below
+S1's, and ST2's 2279 below ST1's. S3 fits as well as S2, within 1.3 in
+DIC: its constraints only move the part of the spatial effect that the
+covariates can explain into the fixed effects. S4, with 10 of the 70
+patterns, fits worse, by 44. ST4 fits much worse than ST2, by 524: its
+constraints remove directions of the random effects that the covariates
+cannot take over, as the covariates change from year to year and the
+spatial effect does not. ST3 is ST2's fit, with its criteria.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of its bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build that carries those
+fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment
+variables `INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes'
+README), and writes the summaries of both builds' fits for the Julia
+vignette's comparison. The weights of the restricted models come from
+each build's own fits, and are written as well, so that the Julia
+vignette can impose the same constraints.
+
+```{r}
+source("../../rinla_builds.R")
+results <- list(S1 = fit_s1, S2 = fit_s2, S3 = fit_s3, S4 = fit_s4, ST1 = fit_st1, ST2 = fit_st2, ST3 = fit_st3,
+                ST4 = fit_st4)
+write_rinla_results(results, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(d, d14, Qs, Rt, Rst, M, structure_s4, X14, X, over_years, over_areas, S, T,
+                                   constraints_st2, constraints_st4, formulas, lincomb_names) {
+    sdunif <- "expression:
+      logdens = -log_precision / 2;
+      return(logdens)"
+    hyper <- list(prec = list(prior = sdunif))
+    fit <- function(formula, data, ...) {
+        environment(formula) <- parent.frame()
+        inla(formula, family = "poisson", data = data, E = E, control.predictor = list(compute = TRUE),
+             control.compute = list(dic = TRUE, waic = TRUE), ...)
+    }
+    fits <- list(S1 = fit(formulas$s1, d14), S2 = fit(formulas$s2, d14))
+    omega14 <- fits$S2$summary.fitted.values$mode * d14$E
+    constraints_s3 <- list(A = t(X14 * omega14), e = rep(0, 7))
+    fits$S3 <- fit(formulas$s3, d14)
+    fits$S4 <- fit(formulas$s4, d14)
+    fits$ST1 <- fit(formulas$st1, d)
+    fits$ST2 <- fit(formulas$st2, d)
+    omega <- fits$ST2$summary.fitted.values$mode * d$E
+    lincombs <- inla.make.lincombs(Predictor = solve(crossprod(X, omega * X), t(omega * X)))
+    names(lincombs) <- lincomb_names
+    fits$ST3 <- fit(formulas$st2, d, lincomb = lincombs)
+    environment(constraints_st4) <- environment()
+    B <- constraints_st4(omega)
+    fits$ST4 <- fit(formulas$st4, d)
+    list(fits = fits, build = rinla_build(), omega = omega)
+}, d = d, d14 = d14, Qs = Qs, Rt = Rt, Rst = Rst, M = M, structure_s4 = structure_s4, X14 = X14, X = X,
+   over_years = over_years, over_areas = over_areas, S = S, T = T, constraints_st2 = constraints_st2,
+   constraints_st4 = constraints_st4, lincomb_names = names(lincombs),
+   formulas = list(s1 = formula_s1, s2 = formula_s2, s3 = formula_s3, s4 = formula_s4, st1 = formula_st1,
+                   st2 = formula_st2, st4 = formula_st4))
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+write.csv(data.frame(official = sprintf("%.17g", omega), fixes = sprintf("%.17g", forked$omega)),
+          "../st2_weights.csv", row.names = FALSE, quote = FALSE)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood,
+the largest differences in the posterior means and standard deviations
+of the fixed effects (of the linear combinations, for ST3), of the
+hyperparameters and of the fitted values, in units of the forked build's
+posterior standard deviations, and the differences in the DIC and the
+WAIC:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    keep <- b$sd > 0
+    max(abs(as.matrix(a[keep, c("mean", "sd")]) - as.matrix(b[keep, c("mean", "sd")])) / b$sd[keep])
+}
+differences <- sapply(names(results), function(k) {
+    a <- results[[k]]
+    b <- forked$fits[[k]]
+    fixed <- if (k == "ST3") "summary.lincomb.derived" else "summary.fixed"
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a[[fixed]], b[[fixed]]),
+      "hyperparameters (sd)" = if (is.null(b$summary.hyperpar)) 0 else largest(a$summary.hyperpar, b$summary.hyperpar),
+      "fitted values (sd)" = largest(a$summary.fitted.values, b$summary.fitted.values),
+      "DIC" = a$dic$dic - b$dic$dic, "WAIC" = a$waic$waic - b$waic$waic)
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The unrestricted models' fits differ by at most $7.6 \times 10^{-7}$
+posterior standard deviations. Two fixes explain them, as fits with the
+official program plus each fix show. R-INLA's variational Bayes
+correction of the means [@vanniekerk2024low] adds `FLT_EPSILON` to its
+matrix in the units of the nodes' variances, which damps the correction
+of the fixed effects
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
+and the skewness correction of the hyperparameters' standard deviations
+starts one of its two evaluations from the latent field that the other
+left
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves the hyperparameters and the log marginal likelihoods.
+
+The restricted models differ more, through their weights, the posterior
+modes of the fitted values of S2 and ST2. The official build takes the
+mode of a transformed marginal as the vertex of a parabola through three
+of its quadrature points, and the forked build maximises the transformed
+density instead
+([hrue/r-inla#130](https://github.com/hrue/r-inla/issues/130), item 15):
+the weights differ by up to $3 \times 10^{-5}$ relative. Given the
+forked build's weights, the official build's fits of S3 and ST3 differ
+from the forked build's by at most $1.4 \times 10^{-6}$ posterior
+standard deviations, and its fit of ST4 by $3.4 \times 10^{-4}$, which
+the fix of bug 123 brings down to $4.4 \times 10^{-6}$. With 103
+constraints on weakly identified effects, ST4 amplifies small changes:
+the weights move its hyperparameters by up to $7.1 \times 10^{-3}$
+posterior standard deviations, its DIC by $7.5 \times 10^{-3}$ and its
+WAIC by $2.0 \times 10^{-2}$. All are far smaller than the posterior
+uncertainty.
+
+## Summary
+
+In this vignette we:
+
+1. Prepared the dowry deaths in the districts of Uttar Pradesh, with
+   expected counts and standardised covariates.
+2. Saw a spatial effect confound the covariates' coefficients in a
+   spatial model of one year.
+3. Removed the confounding by restricted regression, with orthogonality
+   constraints and with a reduced-rank effect built from patterns
+   orthogonal to the covariates.
+4. Fitted the spatio-temporal models of @adin2023alleviating, and the
+   restricted regression both as linear combinations of the predictor
+   and with constraints.
+5. Compared the models' coefficients and criteria.
+6. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

@@ -27,9 +27,9 @@ vignettes/
 ```
 
 `Project.toml` lists only what the vignettes use: the package, INLACompatGPL
-and its JLL, CSV, DataFrames, JSON, Plots, Printf, Proj (coordinate reference
-systems, through the package's extension), Random, SparseArrays and
-Statistics. Add a package only when a vignette needs it, and add it to the
+and its JLL, CSV, DataFrames, JSON, LinearAlgebra (eigenvectors, in 47),
+Plots, Printf, Proj (coordinate reference systems, through the package's
+extension), Random, SparseArrays and Statistics. Add a package only when a vignette needs it, and add it to the
 `using` lines of `_warmup.qmd` as well.
 
 ## Front matter (both languages)
