@@ -21,16 +21,17 @@ are checked in so the vignettes can be browsed on GitHub; re-render them
 after changing a `.qmd` or the package. HTML and PDF renders are
 local-only build artifacts.
 
-The vignettes are being rewritten in this form. `44_disease_mapping` is
-the first; the others (below) are the previous vignettes, kept until
-their rewrites replace them.
+The vignettes are being rewritten in this form. One previous vignette,
+listed after the index, is kept until its rewrite replaces it.
 
 ## Rendering
 
 From this directory (requires [Quarto](https://quarto.org), a LaTeX
 installation for PDF with the JuliaMono font (TeX Live's `juliamono`), an
-instantiated Julia environment, and R with R-INLA, Matrix, ggplot2, sf,
-ragg, callr, jsonlite, knitr and rmarkdown):
+instantiated Julia environment, and R with R-INLA, fmesher, inlabru,
+Matrix, ggplot2, sf, spdep, ragg, callr, jsonlite, knitr and rmarkdown,
+and, for some vignettes, survival, lme4, smcure, boot, mgcv and scales;
+`export_data.R` also needs spData):
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
@@ -131,11 +132,26 @@ Julia package.
 | `30_seasonal_time_series/drivers.csv` | R-INLA's `Drivers`: car drivers killed or seriously injured in Great Britain, 1969–1984 (Harvey and Durbin, 1986, *JRSS A* 149, 187–210) | MIT (R-INLA) |
 | `48_multiple_likelihoods/joint.csv` | simulated by `generate_data.jl` | MIT (this repository) |
 | `52_spde_intro/spdetoy.csv` | R-INLA's `SPDEtoy`, simulated for R-INLA's SPDE tutorial (Krainski et al., 2019, section 2.3) | MIT (R-INLA) |
+| `10_cross_validation/temperature.csv` | simulated by `export_data.R`, after the temporal example of Adin et al. (2024, section 3.1) | MIT (this repository) |
+| `15_glmm_counts_binary/nitrofen.csv` | boot's `nitrofen`: live offspring of 50 water fleas in three broods at five concentrations of nitrofen (Bailer and Oris, 1994; Davison and Hinkley, 1997) | Unlimited (boot) |
+| `23_quantile_regression/scotland.csv`, `scotland_graph.csv` | R-INLA's `Scotland` and `demodata/scotland.graph`: lip cancer in the 56 districts of Scotland, 1975–1980 (Clayton and Kaldor, 1987, *Biometrics* 43, 671–681), and the districts' neighbours | MIT (R-INLA) |
+| `29_gp_regression/nonstationary.csv` | simulated by `generate_data.jl` | MIT (this repository) |
+| `38_frailty_recurrent/kidney.csv` | R-INLA's `Kidney`: infections at the catheter insertion site of 38 patients on portable dialysis (McGilchrist and Aisbett, 1991, *Biometrics* 47, 461–466) | MIT (R-INLA) |
+| `41_spatial_survival/leuk.csv`, `nwengland.csv` | R-INLA's `Leuk` and `nwEngland`: survival of 1043 adults with acute myeloid leukaemia in north-west England (Henderson, Shimakura and Gorst, 2002, *JASA* 97, 965–972), and the region's outline | MIT (R-INLA) |
+| `49_multivariate_areal/sids.csv`, `sids_graph.csv`, `nc_map.csv` | spData's `sids.gpkg`: sudden infant deaths in the counties of North Carolina, 1974–78 and 1979–84 (Symons, Grimson and Yuan, 1983; Cressie and Chan, 1989), the counties' neighbours and their boundaries | CC0 (spData) |
+| `53_meshes/spdetoy.csv`, `parana_stations.csv`, `parana_border.csv` | R-INLA's `SPDEtoy`, and its `PRprec` and `PRborder`: the 616 rain gauges of Paraná, Brazil, from Brazil's National Water Agency, and the state's border (Krainski et al., 2019, section 2.8) | MIT (R-INLA) |
+| `55_geostat_rainfall/parana_rain.csv`, `parana_border.csv`, `parana_grid.csv` | R-INLA's `PRprec` and `PRborder`: the gauges' January rainfall and distance to the ocean, the border with its coast, and a grid of the state for prediction | MIT (R-INLA) |
+| `57_spacetime_spde/parana_stations.csv`, `parana_border.csv` | R-INLA's `PRprec` and `PRborder`, as for 53 | MIT (R-INLA) |
+| `57_spacetime_spde/spacetime.csv` | a space-time field simulated at the Paraná gauges by `export_data.R`, after Krainski et al. (2019, section 7.1) | MIT (this repository) |
 
 Each vignette's own `README.md` describes its data in full. The data that
-02, 06, 36, 63 and 64 use (from brinla and inlabru, both GPL) are written
-when their R vignettes are rendered, listed in their `.gitignore` files and
-described in their READMEs.
+02, 06, 14, 15, 29, 36, 37, 38, 39, 63, 64, 66, 67 and 68 take from brinla,
+frailtypack, inlabru, lme4 and smcure (GPL), that 46 and 47 download from
+SpatialEpiApp and the repository of Adin et al. (2023) (GPL), and that 57
+downloads from R-INLA's case study of Cameletti et al. (2013) (no
+licence for redistribution) are written when their R vignettes are
+rendered, listed in their `.gitignore` files and described in their
+READMEs.
 
 ## Index
 
@@ -147,43 +163,41 @@ described in their READMEs.
 | `05_predictor_matrix` | Predictor matrix, a term's own matrix (A-local), `values`, linear combinations, constraints, stacks with factors | Tokyo rainfall; simulated | Gómez-Rubio (2020) §6.2, 6.3, 6.6; Krainski et al. (2019) §1.6.4; R-INLA vignettes on A-local, values and factors in stacks |
 | `06_priors` | Default, informative, PC, half-Cauchy and uniform priors on a variance; two modes under the default prior | Nitrogen in reeds (brinla, downloaded) | Wang, Yue and Faraway (2018) ch. 5; Faraway (2020); Gómez-Rubio (2020) §5.2–5.4; Bakka (2021) |
 | `09_model_criteria` | Marginal likelihood, DIC, WAIC, CPO (failures and refits), PIT; Poisson, Poisson-lognormal and negative binomial | Epil; North Carolina SIDS | Gómez-Rubio (2020) §2.4; Held, Schrödle and Rue (2010); BUGS "Epil" |
+| `10_cross_validation` | LOOCV and CPO; LGOCV with automatic groups (prior and posterior correlations, num.level.sets); groups shared between models; windows of one's own; logarithmic score and MSPE; DIC/WAIC | Simulated AR(1) temperature series (Adin et al. 2024, export_data.R) | Adin et al. (2024), §3.1; Liu, van Niekerk and Rue (2025); Liu (2025), R-INLA vignette |
 | `12_glmm_binomial` | Binomial GLMM: default against PC prior, odds ratios, beta-binomial | Seed germination (Seeds) | BUGS "Seeds"; Breslow and Clayton (1993); Fong, Rue and Wakefield (2010) |
+| `14_longitudinal_mixed` | Correlated random intercepts and slopes (iid2d + copy) with the Wishart prior; standard deviations from precisions; prediction for new children; random slopes as weighted iid effects; DIC/WAIC; comparison with lme4 | Reading scores (brinla), sleepstudy (lme4), both written at render time | Wang, Yue and Faraway (2018), ch. 5; Gómez-Rubio (2020), §4.5; Faraway (2024), worked examples |
+| `15_glmm_counts_binary` | Poisson GLMM with a random effect per unit, multiplicative effects, CPO; an observation-level effect for overdispersion; binary GLMM with random intercepts or AR(1) processes replicated per child; DIC/WAIC | Nitrofen (boot), Ohio wheeze (brinla, written at render time) | Wang, Yue and Faraway (2018), ch. 5; Faraway (2024), worked examples |
+| `23_quantile_regression` | Quantile link for Poisson counts (model-aware quantile regression); BYM2 models of the mean and quartiles; inla.link.invqpoisson; exceedance probabilities from the linear predictor's marginals; DIC/WAIC | Scottish lip cancer (R-INLA) | Padellini and Rue (2018), INLA-quantreg tutorial; Riebler et al. (2016) |
+| `29_gp_regression` | 1-D Matérn fields through the SPDE (IntervalMesh/fm_mesh_1d), B.tau/B.kappa and PC parameterisations, stacks and interpolation, a Matérn effect of age in a Weibull model, a non-stationary GP whose log sd and log range follow B-spline bases (raw_basis, spde2_matern_sd_basis) with credible bands | Fossil and larynx (brinla, written at render time); simulated function (generate_data.jl) | Wang, Yue and Faraway (2018), ch. 8; Faraway (2020), non-stationary smoothing; Gómez-Rubio (2020), §9.4 |
 | `30_seasonal_time_series` | Cyclic RW2 for a binomial series; seasonal + RW2/AR(1) trend + irregular term with an intervention; forecasting with NA responses; DIC/WAIC | Tokyo rainfall, UK drivers (R-INLA) | Wang, Yue and Faraway (2018), ch. 7; Rue and Held (2005); Gómez-Rubio (2020), §3.3.9–3.3.11 |
 | `36_parametric_survival` | Censored survival responses; exponential, Weibull (PH and AFT variants, PC prior on the shape), log-normal, log-logistic and Gompertz likelihoods; survival and hazard curves from posterior samples; survreg; DIC/WAIC | Larynx cancer (brinla, written at render time) | Wang, Yue and Faraway (2018), ch. 6; Alvares et al. (2024), §3; Rustand et al. (2026), §2.2–2.3; Gómez-Rubio (2020), §10.3, §10.5 |
+| `37_cox_models` | The Cox model as a Poisson model on a piecewise-constant baseline (CoxPH, coxph_expansion; family "coxph", control.hazard) with RW1/RW2 random walks and a PC prior; a reference patient's hazard from linear combinations; numbers of intervals; stratified baselines; time-varying covariates by splitting follow-up (truncation); interval-censored log-logistic and Weibull models; comparison with coxph and survreg; DIC/WAIC | ACTG 320 and tooth 24 (brinla, written at render time) | Wang, Yue and Faraway (2018), ch. 6; Rustand et al. (2026), secs 2.2.3, 2.4–2.6; Martino, Akerkar and Rue (2011) |
+| `38_frailty_recurrent` | Shared log-normal frailties in Weibull and Cox models; the patients' frailties; gap times between recurrent events with log-normal and gamma frailties (loggammafrailty/LogGammaFrailty as a second likelihood); a joint frailty model of recurrent events and death sharing a scaled frailty (copy/Copy with fixed = false) | Kidney infections (R-INLA, export_data.R), readmissions after colorectal cancer surgery (frailtypack, written at render time) | Rustand et al. (2026), secs 2.10–2.11; Alvares et al. (2024); Wang, Yue and Faraway (2018), ch. 6; Gómez-Rubio (2020), sec. 10.6 |
+| `39_cure_models` | Mixture cure models: logistic incidence and Weibull latency through the cure covariates of inla.surv/SurvivalTime, vague priors on the cure coefficients, cure fractions and population survival curves from posterior samples, comparison with smcure; a Weibull model without a cure fraction; the defective Gompertz model (dgompertzsurv); two kinds of bone marrow transplant; WAIC | ECOG E1684 and bone marrow transplants (smcure, written at render time) | Rustand et al. (2026), sec. 2.7; Alvares et al. (2024); Gómez-Rubio (2020), sec. 13.5 |
+| `41_spatial_survival` | A Weibull model with an SPDE field of residence (survival responses in a stack), meshes inside non-convex hulls of a region's polygon, the map of the relative risk from the field's marginals; a Cox model with the same field through coxph_expansion/inla.coxph and a stack; comparison with coxph and the number of intervals | Leukaemia survival in north-west England (R-INLA Leuk and nwEngland, export_data.R) | Krainski et al. (2019), sec. 6.1; Krainski (2024), R-INLA vignette; Henderson, Shimakura and Gorst (2002) |
 | `44_disease_mapping` | BYM2 disease mapping: PC priors, relative risks, exceedance probabilities, a smooth effect (the pilot) | Oral cavity cancer in Germany | Moraga (2019) chs 5–6; Gómez-Rubio (2020) §7.2 |
+| `46_spacetime_disease_mapping` | Space-time disease mapping: Bernardinelli's linear trends, an additive model, Knorr-Held's interaction types I–IV with knmodels, type IV by hand (`generic0`, `extraconstr`); DIC/WAIC; risk maps over time | Lung cancer in Ohio, 1968–88 (SpatialEpiApp, downloaded) | Moraga (2019) ch. 7; Blangiardo et al. (2013); Schrödle and Held (2011); Ugarte et al. (2014); Urdangarin et al. (2022) |
+| `47_spatial_confounding` | Spatial confounding; restricted regression by orthogonality constraints (`extraconstr`), by a reduced-rank Moran basis (`ZModel`) and as posterior linear combinations of the predictor; spatial and type IV spatio-temporal models; DIC/WAIC | Dowry deaths in Uttar Pradesh, 2001–14 (Adin et al. 2023, downloaded) | Adin et al. (2023); Reich, Hodges and Zadnik (2006); Hodges and Reich (2010); Hughes and Haran (2013); Khan and Calder (2022) |
 | `48_multiple_likelihoods` | Several likelihoods (response matrix, one family per column); a shared effect scaled by copy; replicate; copying a whole linear predictor with fake zeros; stacks with several responses; DIC/WAIC | Simulated (generate_data.jl) | Gómez-Rubio (2020), §6.4–6.5; Krainski et al. (2019), §1.6.1–1.6.3, §3.3; Martins et al. (2013) |
+| `49_multivariate_areal` | Independent, intrinsic and proper multivariate CAR models and the M-model as user-defined latent models (`UserLatent`; rgeneric); correlation between outcomes; a shared component model with a scaled copy; DIC/WAIC | North Carolina SIDS, 1974–78 and 1979–84 (spData) | Palmí-Perales, Gómez-Rubio and Martinez-Beneito (2021); Knorr-Held and Best (2001); Botella-Rocamora et al. (2015) |
 | `52_spde_intro` | The Matérn field as the solution of an SPDE: mesh, projector matrix, PC-prior Matérn model, data stack, posterior range and variance, maps on a grid, prediction by joint estimation | SPDEtoy (R-INLA) | Krainski et al. (2019), §2.1–2.5; Lindgren and Rue (2015); Moraga (2019), ch. 8 |
+| `53_meshes` | Building and checking meshes: `mesh_2d`'s arguments, non-convex hulls, region and border meshes, holes, projected CRSs, six meshes compared, mesh assessment | SPDEtoy and the Paraná rain gauges (R-INLA) | Krainski et al. (2019) §2.6–2.7; Lindgren (2024), "Basic fmesher use"; Bakka (2017) |
+| `55_geostat_rainfall` | Gamma likelihood with an SPDE field; covariate choice by DIC, WAIC and CPO; the units of a covariate; prediction on a grid; a hurdle model with a shared scaled field | Paraná rainfall (R-INLA) | Krainski et al. (2019) §2.8, §8.5 |
+| `57_spacetime_spde` | Separable SPDE × AR(1) fields; grouped projectors; maps over time; validation; exceedance of a limit; temporal knots | A field simulated at the Paraná gauges (export_data.R); Piemonte PM10 (Cameletti et al. 2013, downloaded) | Krainski et al. (2019) ch. 7; Cameletti et al. (2013); Blangiardo and Cameletti (2015) §7.2 |
 | `63_inlabru_1d` | inlabru components and mappers; Poisson counts and a 1-D LGCP with an SPDE field on a 1-D mesh; predict and generate; expected and realised numbers of points; comparison with a GAM (R) | Poisson2_1D (inlabru, written at render time) | Lindgren (2025), "Random fields in one dimension"; Borchers and Lindgren (2026), "LGCPs – an example in one dimension"; Seaton (2024) |
 | `64_lgcp_2d` | Log-Gaussian Cox process in 2-D with inlabru: samplers and integration points, lgcp, posteriors of the Matérn range and variance, intensity maps on pixels, expected and predicted abundance | Gorilla nests (inlabru, written at render time) | Borchers and Lindgren (2026), "LGCPs – an example in two dimensions"; Simpson et al. (2016); Illian et al. (2012) |
+| `66_plot_sampling` | An LGCP observed in sampled plots (samplers = plots); counts per plot with a log-sum-exp aggregated predictor; intensity surfaces and abundance against the full survey | Gorilla nests and plot sample (inlabru, written at render time) | Borchers and Lindgren (2026), "LGCPs – Plot sampling" |
+| `67_distance_sampling` | Line transects as a thinned LGCP: a half-normal detection function (non-linear predictor, marginal mapper), an SPDE density field, group sizes (negative binomial), abundance of groups and of animals; a per-transect covariate of detectability (simulated) | Spotted dolphins in the Gulf of Mexico (inlabru, written at render time) | Borchers and Lindgren (2026), "LGCPs – Distance sampling"; Lindgren (2026), "LGCPs – Distance sampling and per-transect covariates"; Yuan et al. (2017); Miller et al. (2013) |
+| `68_joint_point_processes` | Two LGCPs sharing an intercept, a common and a difference field, as two observation models and as one LGCP over space × group | Gorilla nests by group (inlabru, written at render time) | Bachl (2025), "LGCPs – Multiple likelihoods" |
 
-### Previous vignettes, to be rewritten
+### Previous vignette, to be rewritten
 
-These are the earlier vignettes and their R companions, which compare
-the Julia fits with R-INLA in detail, through `common.R` and `parity.jl`.
-Rendering them needs the previous version of this directory's
-`Project.toml` (with CairoMakie). Their data's provenance is in
-`README.md` files in their directories (05, 09–20) or below.
+This is the earlier vignette that remains, with its R companion, which
+compares the Julia fits with R-INLA in detail, through `common.R` and
+`parity.jl`. Rendering it needs the previous version of this directory's
+`Project.toml` (with CairoMakie). Its data are simulated by its R
+companion. Wave 4 replaces it with `77_custom_likelihood`.
 
 | Vignette | Models | Data |
 |---|---|---|
-| `04_survival` | Weibull and Cox models with a frailty | Kidney |
-| `06_distance_sampling` | inlabru: distance sampling along transects, a non-linear detection function and an SPDE field | Mexican dolphins |
-| `10_brinla_glmm` | iid with a PC prior, correlated intercepts and slopes (iid2d + copy), Poisson and replicated-AR(1) binomial GLMMs | Reeds, reading, Ohio wheeze (brinla, downloaded); nitrofen |
-| `11_brinla_gp` | 1-D SPDE Gaussian processes with `INLAStack`: spde2.matern, pcmatern, interpolation, a field in a Weibull model | Fossil strontium, larynx (brinla, downloaded) |
-| `12_spacetime_interactions` | Besag + RW1 with type I–IV space-time interactions (`generic0`, `extraconstr`), uniform priors on sds | Spanish breast cancer (downloaded) |
-| `13_quantile_regression` | BYM2 Poisson mean and quantile-link regression, exceedance probabilities | Scotland |
-| `14_group_cv` | Leave-one-out and leave-group-out cross-validation (`control.gcpo`) of a regression and an AR(1) model | Simulated temperature |
-| `15_multivariate_areal` | Multivariate CAR models as user-defined (`rgeneric`) latent effects | North Carolina SIDS |
-| `16_spatial_confounding` | Spatio-temporal model and restricted regression by orthogonality constraints | Uttar Pradesh dowry deaths (downloaded) |
-| `17_spde_book` | SPDE book: Gamma rainfall model, Weibull survival with a field, space-time AR(1) groups | Paraná rainfall, leukaemia (NW England), simulated |
-| `18_piemonte_pm10` | Space-time SPDE with AR(1) groups, covariates, validation and prediction | Piemonte PM10 (downloaded) |
-| `19_inlabru_multilikelihood` | inlabru: two Cox processes sharing fields, the same over space × group, and log-sum-exp plot counts | Gorillas (written at render time) |
 | `21_custom_likelihood` | A likelihood R-INLA lacks, the Conway–Maxwell–Poisson, as a `Family` and as R-INLA's `cloglike` in C (compiled at render time); a built-in family re-expressed | Simulated (written by the R companion) |
-
-The classic R-INLA datasets of 01, 02, 04, 05 and 08 are exported by
-`export_data.R` under R-INLA's MIT licence: `Seeds` (Crowder, 1978;
-WinBUGS/OpenBUGS Examples, Vol. I), `Tokyo` and `Drivers` (Rue and Held,
-2005), `Kidney` (McGilchrist and Aisbett, 1991, *Biometrics* 47,
-461–466), `SPDEtoy` (R-INLA's SPDE tutorial) and `Epil` (Thall and Vail,
-1990; WinBUGS/OpenBUGS Examples, Vol. I). inlabru's datasets (GPL ≥ 2) of
-06, 07 and 19 are written to CSV by their R companions when rendered.

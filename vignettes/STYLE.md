@@ -179,6 +179,16 @@ Modern Mono lacks) for every vignette.
   `expression(P(theta > 1.2))`. R's PDF device cannot draw a Unicode θ (it
   prints a dot). In Julia, Unicode in labels is fine.
 * Colour scales: viridis in both languages, as in the pilot.
+* Several Julia maps sharing one colour scale: draw the scale in a panel of
+  its own, a `scatter` of two points of size 0 outside its `xlims` and
+  `ylims` with `colorbar = true` (as `47_spatial_confounding`), and give
+  that panel at least about 130 pixels, such as `widths = [0.28, 0.28, 0.28,
+  0.16]` for three maps in a plot 1000 wide. A narrower panel leaves GR an
+  invalid viewport: it warns "Rectangle definition is invalid" (outside the
+  `.md`) and draws a stray mark at the panel's corner. For a single heatmap,
+  `right_margin = 8Plots.mm` keeps the colour bar's tick labels in the
+  figure, and a `colorbar_title` would overlap long tick labels: say what
+  the colours show in the caption instead.
 * Line styles in Julia: dashed (`linestyle = :dash`) rather than dotted. At
   the figures' size GR closes up the dots of `:dot`, which then looks solid in
   the SVG.
