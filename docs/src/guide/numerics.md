@@ -27,14 +27,16 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   where they end. (`INLACompat` keeps R-INLA's restart with a trust region,
   which damps the steps towards zero.)
 * Nothing that fails is silent. Where the Laplace approximation fails at θ,
-  or its value is not finite, the θ optimiser backs off; at a point of the
-  skewness correction, its direction keeps the Hessian's symmetric scales;
-  a point of the integration design is left out, and the others' weights
-  normalised without it; each with a warning, once per fit. Where a value
-  is needed (the mode, a point of a finite-difference Hessian or gradient),
-  it is an error that names θ. The VB correction of the mean warns where it
-  stops short of its fixed point or gives up. (`INLACompat` stops, with an
-  error, where R-INLA's program stops.)
+  or its value is not finite, the θ optimiser backs off, and a
+  finite-difference gradient takes the one-sided difference from the other
+  neighbour; at a point of the skewness correction, its direction keeps the
+  Hessian's symmetric scales; a point of the integration design is left
+  out, and the others' weights normalised without it; each with a warning,
+  once per fit. Where a value is needed (the mode, a point of the
+  finite-difference Hessian at the mode), it is an error that names θ. The
+  VB correction of the mean warns where it stops short of its fixed point
+  or gives up. (`INLACompat` stops, with an error, where R-INLA's program
+  stops.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a

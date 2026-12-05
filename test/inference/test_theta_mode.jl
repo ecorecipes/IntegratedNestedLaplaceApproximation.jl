@@ -102,13 +102,15 @@ end
 end
 
 # Where the Laplace approximation fails, or its value is not finite (here the
-# iid effect's precision e^θ overflows from θ = 710 and vanishes below
-# θ = -745), nothing is silent. The skewness correction keeps the Hessian's
+# iid effect's precision e^θ overflows from θ = 709.8 and vanishes at very
+# negative θ), nothing is silent. The skewness correction keeps the Hessian's
 # symmetric scales with a warning under ExactNumerics (its scales were NaN),
 # and stops, as R-INLA's program does, under INLACompat; the finite-difference
-# Hessian and gradient name the point (the gradient was NaN), unless the
-# gradient's own θ fails, where the optimiser backs off; and the design's
-# failed points are left out with a warning (their weights were NaN).
+# Hessian at the mode names the point; the finite-difference gradient, which
+# the optimiser takes as it explores, takes the one-sided difference where
+# one neighbour fails, with a warning (it was NaN), and is NaN where both
+# fail, so that the optimiser backs off; and the design's failed points are
+# left out with a warning (their weights were NaN).
 @testset "Failed Laplace approximations are not silent" begin
     INLA = IntegratedNestedLaplaceApproximation
     n = 8
@@ -121,8 +123,9 @@ end
     @test_throws r"skewness correction's point" skewness_scales(LogPosterior(model; numerics = INLACompat(fallbacks = true)),
                                                                 mode)
     @test_throws r"finite-difference Hessian .* at θ = \[709.5\]" negative_hessian(lp, [709.5]; step = 1.0)
-    @test_throws r"finite-difference gradient .* at θ = \[709.5\]" INLA.gradient(INLA.FiniteDifferenceGradient(step = 1.0),
-                                                                                lp, [709.5])
+    one_sided = @test_logs (:warn, r"one-sided difference") INLA.gradient(INLA.FiniteDifferenceGradient(step = 1.0),
+                                                                          lp, [709.5])
+    @test one_sided ≈ [log_posterior(lp, [709.5]) - log_posterior(lp, [708.5])] rtol = 1e-10
     @test all(isnan, INLA.gradient(INLA.FiniteDifferenceGradient(), lp, [800.0]))
     design = UserDesign(reshape([0.0, 1.0, 800.0], 3, 1), ones(3))
     kept = @test_logs (:warn, r"1 of the 3 points of the integration design") INLA.explore_design(LogPosterior(model), mode,

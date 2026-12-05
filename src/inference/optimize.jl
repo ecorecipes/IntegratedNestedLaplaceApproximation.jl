@@ -147,10 +147,11 @@ end
 """
     required_log_posterior(lp, θ, context; x0 = lp.best_mode)
 
-`log π̃(θ | y)` where a value is needed (the mode, a point of a
-finite-difference gradient or Hessian): where the Laplace approximation
-fails (after the Newton iterations' recovery), or its value is not finite,
-an error that names `θ` and the `context`, rather than `-Inf`.
+`log π̃(θ | y)` where a value is needed (the mode, a point of the
+finite-difference Hessian at the mode, under INLACompat a point of the
+skewness correction): where the Laplace approximation fails (after the
+Newton iterations' recovery), or its value is not finite, an error that
+names `θ` and the `context`, rather than `-Inf`.
 """
 function required_log_posterior(lp::LogPosterior, θ::AbstractVector, context::AbstractString; x0 = lp.best_mode)
     ℓ = try
@@ -173,20 +174,36 @@ end
 """
     gradient(method, lp, θ)
 
-Gradient of `log π̃(θ | y)` at `θ`: `NaN` where `log π̃` cannot be evaluated
-at `θ` itself, whose value `-Inf` makes optimisers back off. A point of the
-finite differences around a `θ` that can be evaluated must be evaluated too:
-otherwise an error names it.
+Gradient of `log π̃(θ | y)` at `θ`, as the optimiser explores. With finite
+differences, where `log π̃` cannot be evaluated at one of the neighbours
+`θ ± h eₖ`, the component is the one-sided difference from the other
+neighbour and `θ`, with a warning (once per fit); where it cannot be
+evaluated at both neighbours, or at `θ` for a one-sided difference, `NaN`,
+as `log π̃ = -Inf` makes the optimiser back off. (R-INLA's optimiser, which
+INLACompat follows, takes its own differences: [`INLAOptimizer`](@ref).)
 """
 function gradient(method::FiniteDifferenceGradient, lp::LogPosterior, θ::AbstractVector)
-    laplace_at(lp, θ) === nothing && return fill(NaN, length(θ))
     h = method.step
-    context = "a point of the finite-difference gradient of log π̃(θ | y) at θ = $θ"
     return map(eachindex(θ)) do k
         e = zeros(length(θ))
         e[k] = h
-        (required_log_posterior(lp, θ .+ e, context) - required_log_posterior(lp, θ .- e, context)) / (2h)
+        forward, backward = log_posterior(lp, θ .+ e), log_posterior(lp, θ .- e)
+        isfinite(forward) && isfinite(backward) && return (forward - backward) / (2h)
+        isfinite(forward) || isfinite(backward) || return NaN
+        r = laplace_at(lp, θ)
+        (r === nothing || !isfinite(r.log_posterior)) && return NaN
+        warn_one_sided_gradient(θ, k)
+        return isfinite(forward) ? (forward - r.log_posterior) / h : (r.log_posterior - backward) / h
     end
+end
+
+# A neighbour of the finite-difference gradient's θ where log π̃ cannot be
+# evaluated (gradient).
+function warn_one_sided_gradient(θ, k)
+    first_warning(:one_sided_gradient) || return nothing
+    @warn "log π̃(θ | y) could not be evaluated on one side of θ = $θ along θ[$k]: the finite-difference " *
+          "gradient there is the one-sided difference from the other side (said once per fit)"
+    return nothing
 end
 
 """
