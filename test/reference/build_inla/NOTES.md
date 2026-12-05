@@ -409,8 +409,8 @@ test/reference/build_inla/build.sh install check
   (a script that starts a fit during the renaming fails). Other work (the
   vignettes' sections on R-INLA with the fixes) runs `Version_26.11.21-fixes`
   too: run experimental or instrumented builds by their own paths
-  (`INLA_CALL`, `INLA_REFERENCE_BINARY`), and announce a change of the
-  shared name before making it.
+  (`INLA_FIXES_CALL` for goldens, with the fixes' R package; `INLA_CALL`
+  elsewhere), and announce a change of the shared name before making it.
 * **The R package.** `rinla/` of the same commit with its symlinks resolved
   (`cp -RL`; `package/` is upstream's symlink-free copy, which the fixes do
   not update), `Version` and `Config/INLA/BinaryVersion` of its DESCRIPTION
