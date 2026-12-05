@@ -363,6 +363,11 @@ const STANDALONE_FLAT = Dict(
     # boundary (ρ → 1), with and without R-INLA's stupid search
     "group_rw2diid" => (theta = 1.0, log_posterior = 0.4, deviance = 10.0),          # 0.35, 0.13; DIC 3.3, WAIC 1.0
     "control_inla_nostupid" => (theta = 1.0, deviance = 10.0),                       # 0.35; DIC 3.3, WAIC 1.0
+    # INLAjoint's joint models: the baselines' precisions, flat (their sds on
+    # the user's scale), and with them a baseline's quantiles and the
+    # selection's means
+    "joint_multi" => (hyper = 20.0, summary = 1.5, mlik = 0.6),                      # 6.7, 0.49, 0.19
+    "joint_cv_cs" => (hyper = 1.2,),                                                 # 0.39
 )
 standalone_tolerances(name) = get(STANDALONE_FLAT, name, (;))
 

@@ -107,12 +107,15 @@ function compat_prior_rows(pre::CompatPreopt, prior_values::AbstractVector{Float
     return sparse(I, J, V, n, n)
 end
 
-# The latent prior's mean (GMRFLib_prior_mean_get).
+# The latent prior's mean (GMRFLib_prior_mean_get), repeated over a term's
+# groups and replicates (MAPIDX).
 function compat_prior_mean(model::LatentGaussianModel, full)
     μ = zeros(nlatent(model))
     nobs = length(model.observations)
     for (k, t) in enumerate(model.terms)
-        has_prior_mean(t.model) && (μ[model.ranges[k]] .= prior_mean(t.model, full[nobs + k], INLACompat()))
+        has_prior_mean(t.model) || continue
+        θm, _ = split_theta(t, full[nobs + k])
+        μ[model.ranges[k]] .= repeat(prior_mean(t.model, θm, INLACompat()), ngroup(t) * t.nrep)
     end
     μ[model.ranges[end]] .= model.fixed.mean
     return μ

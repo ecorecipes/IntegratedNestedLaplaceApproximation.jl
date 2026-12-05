@@ -263,6 +263,8 @@ include("frontend/joint_marginal.jl")
 include("frontend/inla.jl")
 include("frontend/marginals.jl")
 include("frontend/coxph.jl")
+# INLAjoint's joint models of longitudinal and time-to-event data.
+include("frontend/joint_models.jl")
 include("spde/frontend.jl")
 # R-INLA's inla.spde.make.A, .make.index and .make.block.A as methods of basis.
 include("spde/spde_basis.jl")
@@ -290,6 +292,8 @@ include("frontend/inla_rerun.jl")
 # control.compute's graph and q, and R-INLA's helpers of fits.
 include("frontend/latent_graph.jl")
 include("frontend/result_helpers.jl")
+# Bayesian model averaging and INLA within Metropolis–Hastings (R's INLABMA).
+include("frontend/model_averaging.jl")
 
 include("frontend/expressions.jl")
 include("frontend/formula.jl")
@@ -424,6 +428,7 @@ export Gompertz, CensoredPoisson, MeanZeroInflated, StochVol, PCGevTail
 export GeneralizedPareto, NormalInverseGaussian, SkewNormal, PCSkewNormal, Tweedie, CumulativeOrdinal, DirichletCutpoints,
     BlendedGEV
 export CoxPH, coxph, coxph_expansion
+export JointModel, Longitudinal, TimeToEvent
 
 # M16: probability links and their priors.
 export SSLogitLink, PowerLogitLink, SkewNormalLink, GEVitLink, CGEVitLink, LogaLink, PCEgpTail, LinkSNIntercept
@@ -472,6 +477,8 @@ export qinv, qsolve, qsample, qreordering, scale_model
 # R-INLA's inla.cpo, control.update and inla.cut.
 export ThetaUpdatePrior
 export latent_graph, priors_used, scopy_summary, nmix_lambda_fitted, iidkd_sample, MergedFits, agaussian
+# R's INLABMA: Bayesian model averaging and INLA within Metropolis–Hastings.
+export AveragedFits, MetropolisFits, GridMarginal
 # R-INLA's barrier model.
 export barrier_pcmatern, barrier_fem, barrier_q, barrier_polygon, BarrierFEM
 # R-INLA's inla.knmodels and inla.knmodels.sample.

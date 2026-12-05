@@ -1,0 +1,255 @@
+# Joint models of longitudinal and time-to-event data, competing risks,
+# multi-state and joint frailty models, as INLAjoint builds them
+# (test/reference/R/joint_models.R). The builder's expanded model against
+# INLAjoint's (joint(..., run = FALSE)): its data, responses and terms; and
+# the fits against R-INLA's of INLAjoint's model, bit for bit under
+# INLACompat, and ExactNumerics within JOINT_EXACT of R-INLA's posterior sds.
+using DataFrames: DataFrame, nrow
+using Random: Xoshiro
+using IntegratedNestedLaplaceApproximation: compile, coxph_cutpoints, coxph_recurrent_rows, coxph_rows
+using StatsModels: @formula
+
+# A golden's data frame: its numeric columns, with R's NA missing.
+function joint_frame(columns)
+    DataFrame([Symbol(k) => [x == "NA" ? missing : Float64(x) for x in v] for (k, v) in pairs(columns)])
+end
+
+# The column of a golden's expanded data, with R's NA missing.
+joint_golden_column(v) = Union{Missing, Float64}[x == "NA" ? missing : Float64(x) for x in v]
+
+joint_survival(t, e; truncation = nothing) =
+    [SurvivalTime(ti, Int(ei); truncation = truncation === nothing ? 0.0 : truncation[i])
+     for (i, (ti, ei)) in enumerate(zip(t, e))]
+
+# The joint models of the goldens, built in Julia as R called INLAjoint.
+const JOINT_CASES = (
+    sre_ind = function (g)
+        L, S = joint_frame(g.inputs.long), joint_frame(g.inputs.surv)
+        S.event = joint_survival(S.eventTimes, S.eventIndic)
+        JointModel(Longitudinal(@formula(Y ~ time * trt + (1 + time | id)), L), TimeToEvent(@formula(event ~ trt), S);
+                   id = :id, time = :time, association = :SRE_ind)
+    end,
+    cv_cs = function (g)
+        L, S = joint_frame(g.inputs.long), joint_frame(g.inputs.surv)
+        S.event = joint_survival(S.eventTimes, S.eventIndic)
+        JointModel(Longitudinal(@formula(Y ~ time * trt + (1 + time | id)), L),
+                   TimeToEvent(@formula(event ~ trt), S; baseline = :rw2); id = :id, time = :time, association = :CV_CS,
+                   intervals = 10)
+    end,
+    sre_weibull = function (g)
+        L, S = joint_frame(g.inputs.long), joint_frame(g.inputs.surv)
+        S.event = joint_survival(S.eventTimes, S.eventIndic)
+        JointModel(Longitudinal(@formula(Y ~ time + trt + (1 + time | id)), L),
+                   TimeToEvent(@formula(event ~ trt), S; baseline = :weibull); id = :id, time = :time,
+                   association = :SRE, intervals = 8)
+    end,
+    multi = function (g)
+        L, S = joint_frame(g.inputs.long), joint_frame(g.inputs.surv)
+        S.event1 = joint_survival(S.eventTimes, S.eventIndic)
+        S.event2 = joint_survival(S.eventTimes, S.eventIndic2)
+        JointModel(Longitudinal(@formula(Y1 ~ time + trt + (1 | id)), L),
+                   Longitudinal(@formula(Y2 ~ time + trt + (1 | id)), L; family = Poisson()),
+                   TimeToEvent(@formula(event1 ~ 0), S), TimeToEvent(@formula(event2 ~ trt), S);
+                   id = :id, time = :time, correlated_markers = true, association = [:CV :SRE_ind; :CV :none],
+                   intervals = 8)
+    end,
+    competing = function (g)
+        S = joint_frame(g.inputs.surv)
+        S.event1 = joint_survival(S.eventTimes, S.eventIndic1)
+        S.event2 = joint_survival(S.eventTimes, S.eventIndic2)
+        JointModel(TimeToEvent(@formula(event1 ~ trt), S; baseline = :rw2),
+                   TimeToEvent(@formula(event2 ~ trt), S; baseline = :rw2))
+    end,
+    illness_death = function (g)
+        d1, d2, d3 = (joint_frame(d) for d in g.inputs.surv)
+        d1.event = joint_survival(d1.eventTimes1, d1.eventIndic1)
+        d2.event = joint_survival(d2.eventTimes2, d2.eventIndic2)
+        d3.event = joint_survival(d3.eventTimes3, d3.eventIndic3; truncation = d3.eventStart3)
+        # R's seq(0, 8, len = 21)
+        JointModel((TimeToEvent(@formula(event ~ trt), d) for d in (d1, d2, d3))...;
+                   cutpoints = coxph_cutpoints(8.0, 20))
+    end,
+    frailty = function (g)
+        R, D = (joint_frame(d) for d in g.inputs.surv)
+        R.event = joint_survival(R.eventTimes, R.eventIndic)
+        D.event = joint_survival(D.eventTimes2, D.eventIndic2)
+        JointModel(TimeToEvent(@formula(event ~ trt + (1 | id)), R; subject = :id), TimeToEvent(@formula(event ~ trt), D);
+                   id = :id, frailty_association = true)
+    end,
+    two_part = function (g)
+        L = joint_frame(g.inputs.long)
+        JointModel(Longitudinal(@formula(B ~ time * trt + (1 | id)), L; family = Binomial()),
+                   Longitudinal(@formula(Y ~ time * trt + (1 | id)), L; family = LogNormal);
+                   id = :id, time = :time, correlated_markers = true)
+    end)
+
+# The f() terms of INLAjoint's formula, in order, and its fixed effects.
+function golden_terms(built)
+    labels = String.(built.term_labels)
+    random = [match(r"^f\(([^,]+),", l).captures[1] for l in labels if startswith(l, "f(")]
+    fixed = [l for l in labels if !startswith(l, "f(")]
+    removed = something(get(built.control_fixed, Symbol("remove.names"), nothing), String[])
+    return random, setdiff(fixed, String.(removed))
+end
+
+@testset "joint models: the Cox expansion's rows" begin
+    # R-INLA's inla.get.poisson.data.1 and .2 (expand.dataframe.R), by hand.
+    y = [SurvivalTime(2.5, 1), SurvivalTime(4.2, 1; truncation = 3.6), SurvivalTime(6.0, 0; truncation = 1.0),
+         SurvivalTime(7.7, 1; truncation = 7.1)]
+    r = coxph_rows(y, [0.0, 2, 4, 6, 8])
+    @test r.subject == [1, 1, 2, 2, 3, 3, 3, 4]
+    @test r.interval == [1, 2, 2, 3, 1, 2, 3, 4]
+    @test r.E ≈ [2.0, 0.5, 0.4, 0.2, 1.0, 2.0, 2.0, 0.6]
+    @test r.y == [0, 1, 0, 1, 0, 0, 0, 1]
+    # Recurrent events: every interval of each subject, its events counted,
+    # time at risk up to the subject's last time.
+    visits = [SurvivalTime(1.0, 1), SurvivalTime(2.5, 0), SurvivalTime(3.0, 0), SurvivalTime(0.5, 1),
+              SurvivalTime(1.5, 1), SurvivalTime(2.0, 1)]
+    r = coxph_recurrent_rows(visits, [1, 1, 2, 3, 3, 3], [0.0, 1, 2, 3])
+    @test r.subject == repeat(1:3; inner = 3) && r.interval == repeat(1:3, 3)
+    @test r.E == [1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+    @test r.y == [1, 0, 0, 0, 0, 0, 1, 2, 0]
+end
+
+@testset "joint models: the builder's checks" begin
+    L = DataFrame(id = [1, 1, 2], time = [0.0, 1, 0], y = [1.0, 2, 3], x = [0.1, 0.2, 0.3])
+    S = DataFrame(id = [1, 2], event = [SurvivalTime(2.0, 1), SurvivalTime(3.0, 0)])
+    long = Longitudinal(@formula(y ~ time + (1 | id)), L)
+    @test_throws ArgumentError TimeToEvent(@formula(event ~ 1), S; baseline = :gompertz)
+    @test_throws ArgumentError JointModel(long, TimeToEvent(@formula(event ~ 1), S); id = :id, association = :CV)
+    @test_throws DimensionMismatch JointModel(long, TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time,
+                                              association = [:CV, :CS])
+    @test_throws ArgumentError JointModel(long, TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time,
+                                          association = :XY)
+    # A covariate of the marker that varies within a subject and is not in the
+    # event's data has no value at the shared times.
+    @test_throws ArgumentError JointModel(Longitudinal(@formula(y ~ time + x + (1 | id)), L),
+                                          TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time,
+                                          association = :CV, intervals = 2)
+    # Nor has a covariate of the marker, constant within subjects, for a
+    # subject without measurements, if the event's data lacks it.
+    S3 = DataFrame(id = [1, 2, 3], event = [SurvivalTime(2.0, 1), SurvivalTime(3.0, 0), SurvivalTime(1.0, 1)])
+    L3 = DataFrame(id = [1, 1, 2], time = [0.0, 1, 0], y = [1.0, 2, 3], z = [0.1, 0.1, 0.3])
+    @test_throws ArgumentError JointModel(Longitudinal(@formula(y ~ time + z + (1 | id)), L3),
+                                          TimeToEvent(@formula(event ~ 1), S3); id = :id, time = :time,
+                                          association = :CV, intervals = 2)
+    m = JointModel(long, TimeToEvent(@formula(event ~ 1), S); id = :id, time = :time, association = :CV, intervals = 2)
+    @test size(m.association) == (1, 1) && m.cutpoints == [[0.0, 1.5, 3.0]]
+    @test [t.name for t in m.random] == ["baseline1.hazard", "IDIntercept_L1", "uv1", "CV_L1_S1"]
+    # Markers of other families: the classes of an ordinal marker come from
+    # its responses, and a censored marker takes its family's survival version.
+    rng = Xoshiro(20261204)
+    n = 30
+    O = DataFrame(id = repeat(1:n, inner = 4), time = repeat(0.0:3.0, n))
+    b = randn(rng, n)
+    O.grade = [clamp(round(Int, 2 + 0.3t + b[i] + 0.5randn(rng)), 1, 4) for (i, t) in zip(O.id, O.time)]
+    O.level = [SurvivalTime(max(exp(1 + 0.2t + b[i]), 1.5), exp(1 + 0.2t + b[i]) > 1.5 ? 1 : 2) for (i, t) in zip(O.id, O.time)]
+    ordinal = JointModel(Longitudinal(@formula(grade ~ 0 + time + (1 | id)), O; family = CumulativeOrdinal); id = :id)
+    @test only(ordinal.family).family.classes == 4
+    fit = inla(ordinal)
+    @test nrow(fit.summary_hyperpar) == 4 && fit.summary_fixed.name == ["time_L1"]
+    censored = JointModel(Longitudinal(@formula(level ~ time + (1 | id)), O; family = LogNormal); id = :id)
+    @test IntegratedNestedLaplaceApproximation.family_name(only(censored.family).family) == "lognormalsurv"
+end
+
+# ExactNumerics' Newton iterations stop at the rounding floor of the joint
+# model's ill-conditioned precision (rounding_floor): along the current
+# slope's scale, 1.5 from R-INLA's mode, they otherwise end in the damped
+# recovery, 1942 below R-INLA's log π̃.
+@testset "joint models: ExactNumerics' Newton iterations at the rounding floor" begin
+    g = load_golden("joint_cv_cs")
+    model = JOINT_CASES[:cv_cs](g)
+    θ = gvec(g.output.mode.theta)
+    θ[7] += 1.5
+    options = (random = model.random, family = model.family, E = model.E, control_fixed = model.control_fixed)
+    lp(numerics) = IntegratedNestedLaplaceApproximation.laplace(compile(model.formula, model.data; options...,
+                                                                        numerics).model, θ; numerics, cmin = 0.0)
+    exact, compat = lp(ExactNumerics()), lp(INLACompat())
+    @test exact.log_posterior ≈ compat.log_posterior atol = 1e-3
+end
+
+# ExactNumerics against R-INLA, in R-INLA's posterior sds: the fixed effects,
+# the hyperparameters on their internal scale, and the terms but the copies
+# (whose nodes, coupled with precision 10⁸, R-INLA tabulates with sd 0 in
+# places). The largest gaps measured (2026-12-04): fixed effects 0.12, θ 0.86
+# and terms 0.59, all in `multi`, whose baselines' precisions are flat; 0.05,
+# 0.23 and 0.12 in the others.
+const JOINT_EXACT = (fixed = 0.4, theta = 0.75, terms = 0.4)
+const JOINT_EXACT_FLAT = Dict(:multi => (fixed = 0.4, theta = 2.6, terms = 1.8))
+
+@testset "joint models: $name" for name in keys(JOINT_CASES)
+    g = load_golden("joint_$name")
+    o, built = g.output, g.inputs.built
+    model = JOINT_CASES[name](g)
+
+    # The expanded model: INLAjoint's terms in its order, and every column
+    # that the model uses, value for value (weights where their IDs are).
+    random, fixed = golden_terms(built)
+    @test [t.name for t in model.random] == random
+    @test [string(t) for t in model.formula.rhs[2:end]] == fixed
+    columns = keys(model.data)
+    used = Set{Symbol}([Symbol.(fixed); [t.column for t in model.random];
+                        [t.weights for t in model.random if t.weights isa Symbol]])
+    for name in used
+        @test name in columns
+        haskey(built.columns, name) || (@test false; continue)
+        ours, theirs = model.data[name], joint_golden_column(built.columns[name])
+        if startswith(String(name), "W")
+            id = Symbol("ID" * String(name)[2:end])
+            rows = findall(!ismissing, model.data[id])
+            @test isequal(ours[rows], theirs[rows])
+        else
+            @test isequal(ours, theirs)
+        end
+    end
+    # The responses of each likelihood, and E where R-INLA's is given.
+    Y = model.data.Yjoint
+    @test size(Y, 2) == length(built.family) == length(model.family)
+    for (j, y) in enumerate(built.response)
+        if y isa AbstractDict
+            ours = Y[:, j]
+            rows = findall(v -> v isa SurvivalTime, ours)
+            event = gvec(y[:event])
+            @test rows == findall(!isnan, gvec(y[:time]))
+            @test [v.event for v in ours[rows]] == event[rows]
+            @test [v.event == 1 ? v.time : v.lower for v in ours[rows]] ==
+                  [e == 1 ? t : l for (t, l, e) in zip(gvec(y[:time])[rows], gvec(y[:lower])[rows], event[rows])]
+            @test [v.truncation for v in ours[rows]] == gvec(y[:truncation])[rows]
+        else
+            @test isequal(Union{Missing, Float64}[ismissing(v) ? missing : Float64(v) for v in Y[:, j]],
+                          joint_golden_column(y))
+        end
+    end
+    if built.E !== nothing && model.E !== nothing
+        E = joint_golden_column(built.E)
+        rows = findall(!ismissing, E)
+        @test model.E[rows] == E[rows]
+    end
+    # The baselines' cut-points.
+    for (m, c) in enumerate(model.cutpoints)
+        key = Symbol("baseline$m.hazard.values")
+        haskey(built.values, key) && @test c == gvec(built.values[key])
+    end
+
+    r = inla(model; numerics = INLACompat())
+    # Without the companion, the copies' nodes are left out: coupled with
+    # precision 10⁸, some of their marginals are degenerate (R-INLA tabulates
+    # them with sd 0), and the MIT fallbacks' differ from them by up to 10⁸ in
+    # kld.
+    copies = Set(t.name for t in model.random if t.model isa Copy)
+    compared = standalone_run() ?
+        (; r.summary_fixed, summary_random = Dict(k => v for (k, v) in r.summary_random if !(k in copies)),
+         r.summary_hyperpar, r.internal_summary_hyperpar, r.theta, r.mlik) : r
+    test_bit_for_bit(compared, o; name = "joint_$name")
+    @test r.summary_hyperpar.name == String.(o.summary_hyperpar.rownames)
+    @test parity_close(r.selection.mean, gvec(o.selection.mean);
+                       tol = get(standalone_tolerances("joint_$name"), :summary, STANDALONE_FIT.summary),
+                       scale = sqrt.(diag(r.selection.covariance)), what = "selection mean")
+    e = inla(model)
+    tol = get(JOINT_EXACT_FLAT, name, JOINT_EXACT)
+    @test table_gaps(e.summary_fixed, o.summary_fixed).gap < tol.fixed
+    @test table_gaps(e.internal_summary_hyperpar, o.internal_summary_hyperpar).gap < tol.theta
+    for (term, df) in e.summary_random
+        term in copies || @test table_gaps(df, o.summary_random[Symbol(term)]).gap < tol.terms
+    end
+end

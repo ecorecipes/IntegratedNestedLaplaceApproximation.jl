@@ -51,11 +51,13 @@ function reconstruction_error(name, likelihood, terms_of, fixed_names; aux_of = 
              log_normalizing_constant(fixed)
         j = nlik + 1
         for t in terms
-            nh = length(hyperparameters(t))
-            θt = θ[j:(j + nh - 1)]
-            Eθ += sum(logdensity(h.prior, v) for (h, v) in zip(hyperparameters(t), θt)) +
-                  log_normalizing_constant(t, θt)
-            j += nh
+            # The term's free hyperparameters take R-INLA's θ, the fixed ones their values.
+            hs = hyperparameters(t)
+            free = findall(h -> !h.fixed, hs)
+            θt = [h.initial for h in hs]
+            θt[free] = θ[j:(j + length(free) - 1)]
+            Eθ += sum(logdensity(hs[i].prior, θt[i]) for i in free) + log_normalizing_constant(t, θt)
+            j += length(free)
         end
         Q, Qprior, x̂ = gsparse(k.Q), gsparse(k.Qprior), gvec(k.mean)
         η = A * x̂

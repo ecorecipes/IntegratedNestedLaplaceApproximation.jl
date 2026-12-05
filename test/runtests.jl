@@ -125,6 +125,8 @@ include("impact/include_test.jl")
         include_test("frontend/test_families_gaps_inla.jl")
         # UserLatent with a mean (rgeneric's mu)
         include_test("latent/test_user_latent_mean.jl")
+        # ar1's mean hyperparameter, free and fixed, end to end
+        include_test("latent/test_ar1_mean.jl")
         # UserLikelihood: R-INLA's cloglike
         include_test("frontend/test_user_likelihood.jl")
         # R-INLA's families re-expressed with Family(...): parity with the built-ins and R-INLA
@@ -151,10 +153,14 @@ include("impact/include_test.jl")
         include_test("frontend/test_smaller_options.jl")
         # R-INLA's helpers of fits: priors.used, merge, scopy.summary, nmix.lambda.fitted, iidkd.sample, agaussian
         include_test("frontend/test_result_helpers.jl")
+        # Bayesian model averaging and INLA within Metropolis–Hastings (R's INLABMA)
+        include_test("frontend/test_model_averaging.jl")
         # inla.knmodels: Knorr-Held's space-time interactions
         include_test("frontend/test_knmodels.jl")
         # R-INLA's small helpers: inla.stack.LHS/RHS and inla.link.invqpoisson
         include_test("frontend/test_rinla_helpers.jl")
+        # INLAjoint's joint models of longitudinal and time-to-event data
+        include_test("frontend/test_joint_models.jl")
     end
     @testset "model criteria" begin
         include_test("criteria/test_criteria.jl")

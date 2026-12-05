@@ -88,9 +88,28 @@ transform's Jacobian ([`UserScalePrior`](@ref)):
 f(t, RW1(; precision = PCPrecision(1, 0.01), scale_model = true))
 f(g, IID(; precision = (prior = LogGamma(1, 5e-5), initial = 4.0)))
 f(t, AR1(; rho = (value = 0.9, fixed = true)))
+f(t, AR1(; mean = (fixed = false,)))                  # the AR(1)'s mean free, as below
 f(g, IID(; precision = Gamma(1, 1)))                  # a Gamma(1, 1) prior on the precision itself
 f(t, AR(2; pacf = PCPacf(2, 1.0)))                    # a joint prior of the partial autocorrelations (pc.ar)
 ```
+
+`AR1`'s third hyperparameter is R-INLA's `mean`, the level `μ` around
+which the process varies (`xₜ - μ` an AR(1)), fixed at 0 by default. Freed
+(R-INLA's `hyper = list(mean = list(fixed = FALSE))`), it is, for instance,
+the level of the log volatility of a stochastic volatility model fitted
+without an intercept, as Ravishanker, Raman and Soyer (2022, chapter 10) fit
+it:
+
+```julia
+inla(@inlaformula(ret ~ 0 + f(time, AR1(; precision = LogGamma(1, 1e-4), mean = (fixed = false,)))), df;
+     family = StochVol(Normal))
+```
+
+Its prior is R-INLA's, `GaussianPrior(0, 1)` on `μ` itself. Under
+[`INLACompat`](@ref) such fits are R-INLA's bit for bit, as the goldens of
+`test/reference/R/ar1_mean.R` check: the mean free in that model and, with
+another prior and initial value, on replicated Poisson counts, and fixed at
+another value.
 
 A multivariate distribution of several hyperparameters on their own scale
 is their joint prior ([`JointUserScalePrior`](@ref)), as for `AR`'s partial
@@ -295,6 +314,13 @@ helpers](@ref)):
 | `inla.iidkd.sample` | [`iidkd_sample`](@ref): draws of an `IIDKD` term's covariance matrix |
 | `inla.agaussian` | [`agaussian`](@ref): the statistics of grouped Gaussian data that `AGaussian` takes |
 | `control.compute = list(graph = TRUE, q = TRUE)` | [`latent_graph`](@ref): the graph of the latent field's precision |
+
+R's INLABMA package, which combines fits conditional on some parameters
+into the posterior of the whole model, has its counterparts too:
+[`AveragedFits`](@ref) for its `INLABMA` (Bayesian model averaging over a
+grid of a parameter) and [`MetropolisFits`](@ref) for its `INLAMH` (INLA
+within Metropolis–Hastings); see [Model averaging and INLA within
+MCMC](@ref).
 
 ## Marginals
 

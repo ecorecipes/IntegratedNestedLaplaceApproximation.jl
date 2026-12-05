@@ -51,11 +51,30 @@ Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["frontend/inla_cpo.jl", "frontend/control_update.jl", "frontend/inla_cut.jl", "frontend/inla_rerun.jl"]
 ```
 
+## Joint models of longitudinal and time-to-event data
+
+INLAjoint's joint models (see [Joint models](@ref)).
+
+```@autodocs
+Modules = [IntegratedNestedLaplaceApproximation]
+Pages = ["frontend/joint_models.jl"]
+```
+
 ## Result helpers
 
 ```@autodocs
 Modules = [IntegratedNestedLaplaceApproximation]
 Pages = ["frontend/latent_graph.jl", "frontend/result_helpers.jl"]
+```
+
+## Bayesian model averaging and INLA within MCMC
+
+Fits conditional on some parameters combined into the posterior of the
+whole model (R's INLABMA; see [Model averaging and INLA within MCMC](@ref)).
+
+```@autodocs
+Modules = [IntegratedNestedLaplaceApproximation]
+Pages = ["frontend/model_averaging.jl"]
 ```
 
 ## StatsAPI's methods for fits
