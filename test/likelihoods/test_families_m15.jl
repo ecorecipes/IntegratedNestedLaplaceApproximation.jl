@@ -256,6 +256,12 @@ end
     # Truncation conditions the uncured only, as in R-INLA.
     @test loglik(ℓ, SurvivalTime(1.2, 0; truncation = 0.5, cure = z), 0.3, θ, (;)) ≈
           log(pc + (1 - pc) * ccdf(d, 1.2) / ccdf(d, 0.5))
+    # Where the rate overflows, as the search for the saturated log-likelihood
+    # of DIC can take the predictor (vignette 39's E1684 model), a censored
+    # time's likelihood is the cure probability and an event's is not finite
+    # (the Weibull distribution's argument check threw a DomainError).
+    @test loglik(ℓ, SurvivalTime(1.2, 0; cure = z), 800.0, θ, (;)) ≈ log(pc)
+    @test !isfinite(loglik(ℓ, SurvivalTime(1.2, 1; cure = z), 800.0, θ, (;)))
     @test_throws ArgumentError Likelihood(TDist; survival = true, cure = 1)
     @test_throws DimensionMismatch loglik(ℓ, SurvivalTime(1.2, 0; cure = [1.0]), 0.3, θ, (;))
     # The front end counts the cure covariates.
