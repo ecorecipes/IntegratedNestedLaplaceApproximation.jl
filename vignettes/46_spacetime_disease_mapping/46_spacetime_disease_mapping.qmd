@@ -1,0 +1,374 @@
+---
+title: "Spatio-temporal disease mapping"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Disease mapping over time estimates the relative risk $\theta_{it}$ of a
+disease in each area $i$ and period $t$ from the observed counts
+$Y_{it}$ and the counts $E_{it}$ expected from the population at risk:
+
+$$
+Y_{it} \sim \text{Poisson}(E_{it}\, \theta_{it}).
+$$
+
+The models differ in how $\log \theta_{it}$ combines space and time. The
+model of @bernardinelli1995bayesian gives each area a linear trend,
+
+$$
+\log \theta_{it} = \beta_0 + u_i + (\beta + \delta_i)\, t,
+$$
+
+with $u$ a spatial effect and $\delta_i$ the area's departure from the
+overall trend $\beta$. An additive model has a spatial effect and a
+temporal one, $\log \theta_{it} = \beta_0 + u_i + \gamma_t + \phi_t$,
+with $\gamma$ a random walk and $\phi$ unstructured. @knorrheld2000bayesian
+adds a space-time **interaction** $\delta_{it}$ with a Gaussian prior of
+precision $\tau_\delta R_\delta$, where $R_\delta$ is one of four
+structures built from the structure matrices of the random walk, $R_t$,
+and of the intrinsic conditional autoregression (ICAR) of the areas,
+$R_s$ [@besag1991bayesian]:
+
+| Type | $R_\delta$ | The interaction | Constraints |
+|:--|:--|:--|:--|
+| I | $I_T \otimes I_S$ | unstructured | none |
+| II | $R_t \otimes I_S$ | a random walk in each area, independent across areas | zero mean over time in each area |
+| III | $I_T \otimes R_s$ | an ICAR in each period, independent across periods | zero mean over the areas in each period |
+| IV | $R_t \otimes R_s$ | both | both |
+
+The interactions of types II–IV are intrinsic: their structures have
+null spaces that overlap those of the main effects, and the constraints
+remove them, so that the model is identifiable [@goicoa2018spatio].
+
+The vignette follows @moraga2019geospatial [ch. 7] for the data and the
+model of @bernardinelli1995bayesian, @blangiardo2013spatial for the
+additive model, and @schrodle2011spatio, @ugarte2014fitting and
+@urdangarin2022space for the interactions. The data are the lung cancer
+cases in the counties of Ohio from 1968 to 1988 [@waller1997hierarchical],
+as distributed with SpatialEpiApp [@moraga2017spatialepiapp]. The models
+are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2026inla], with figures drawn by
+Plots.jl [@christ2023plots]. The [R vignette](R/46_spacetime_disease_mapping.qmd)
+fits the same models with R-INLA.
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps use it, as their many polygons would make large SVG
+files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, SparseArrays, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+The data are the numbers of lung cancer cases and of people in each of
+the 88 counties of Ohio, by sex and race, in each year from 1968 to 1988
+[@waller1997hierarchical]. They come from SpatialEpiApp
+[@moraga2017spatialepiapp], under the GPL, so they are not redistributed:
+the R vignette downloads them when it is rendered, with the map of the
+counties, and writes the counties' boundaries, simplified, and the pairs
+of neighbouring counties, which share a border, the edges of a graph:
+
+```{julia}
+ohio = CSV.read("dataohiocomplete.csv", DataFrame)
+edges = CSV.read("ohio_graph.csv", DataFrame)
+W = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, 88, 88)
+first(ohio, 5)
+```
+
+```{julia}
+(counties = length(unique(ohio.NAME)), years = length(unique(ohio.year)), cases = sum(ohio.y),
+ neighbour_pairs = nrow(edges))
+```
+
+The observed count of a county in a year is the sum over the four strata
+of sex and race. The expected count comes from **indirect
+standardisation**: the rate of each stratum over all counties and years,
+applied to the county's population in that stratum and year
+[@moraga2019geospatial, sec. 7.2]. The ratio of the two is the
+**standardised incidence ratio** (SIR):
+
+```{julia}
+sort!(ohio, [:county, :year, :gender, :race])
+strata = combine(groupby(ohio, [:gender, :race]), :y => sum => :cases, :n => sum => :people)
+strata.rate = strata.cases ./ strata.people
+ohio = leftjoin(ohio, strata[:, [:gender, :race, :rate]]; on = [:gender, :race], order = :left)
+ohio.expected = ohio.n .* ohio.rate
+d = combine(groupby(ohio, [:county, :year]), :y => sum => :Y, :expected => (e -> foldl(+, e)) => :E)
+sort!(d, [:year, :county])
+d.SIR = d.Y ./ d.E
+d.time = d.year .- 1967
+describe(d[:, [:Y, :E, :SIR]], :min, :median, :mean, :max)
+```
+
+To map the counties, the map's rings become polygons, and the four years
+are drawn side by side, on a common colour scale:
+
+```{julia}
+boundaries = CSV.read("ohio_map.csv", DataFrame)
+rings = collect(groupby(boundaries, [:county, :part, :ring]))
+shapes = [Shape(r.x, r.y) for r in rings]
+owner = [first(r.county) for r in rings]
+years = [1968, 1975, 1982, 1988]
+function county_maps(values, title; clims = extrema(values[in.(d.year, Ref(years))]))
+    panels = map(years) do year
+        v = values[d.year .== year]
+        plot(shapes; fill_z = permutedims(v[owner]), color = :viridis, clims, linecolor = :white, linewidth = 0.1,
+             aspect_ratio = 1 / cosd(40.2), axis = false, ticks = false, legend = false, colorbar = false,
+             title = string(year), titlefontsize = 9)
+    end
+    # a panel with the colour scale alone
+    scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0, xlims = (1, 2),
+                    framestyle = :none, label = "", colorbar = true, colorbar_title = title)
+    return png_figure(plot(panels..., scale; layout = grid(1, 5; widths = [0.22, 0.22, 0.22, 0.22, 0.12]),
+                           size = (1000, 300)))
+end
+nothing
+```
+
+```{julia}
+#| label: fig-sir
+#| fig-cap: "Standardised incidence ratios of lung cancer in the counties of Ohio in four years."
+county_maps(d.SIR, "SIR")
+```
+
+The SIRs vary much from county to county and year to year, more than
+the risks themselves: most counties have few cases, and their ratios are
+noisy.
+
+## The model of Bernardinelli
+
+The area-specific linear trends of @bernardinelli1995bayesian have, here,
+a BYM2 spatial effect $u$ [@riebler2016intuitive] with penalised
+complexity (PC) priors [@simpson2017penalising], $P(\sigma_u > 1) =
+0.01$ and $P(\phi < 0.5) = 2/3$, and an i.i.d. differential trend
+$\delta_i$ with a PC prior $P(\sigma_\delta > 1) = 0.01$; time $t$ runs
+from 1 to 21 [@moraga2019geospatial, sec. 7.3]. A second copy of the
+county's index carries $\delta_i$, with `time` as its weight:
+
+```{julia}
+pc = PCPrecision(1, 0.01)
+bym2 = BYM2(W; precision = pc, phi = PCBYM2Phi(0.5, 2 / 3))
+d.county2 = d.county
+formula_bern = @inlaformula(Y ~ 1 + time + f(county, bym2) + f(county2, IID(; precision = pc); weights = time))
+fit_bern = inla(formula_bern, d; family = Poisson(), E = :E, dic = true, waic = true)
+```
+
+The overall trend $\beta$ is the change in log risk per year:
+
+```{julia}
+β = fit_bern.marginals_fixed["time"]
+(mean = exp(fit_bern.summary_fixed.mean[2]), lower = exp(quantile(β, 0.025)), upper = exp(quantile(β, 0.975)))
+```
+
+Over Ohio, the risk of lung cancer rose by about 3.8% a year, with a 95%
+credible interval from 3.6% to 3.9%: over the 21 years it about doubled.
+The counties' trends differ little from this: the differential trends
+$\delta_i$ have a precision of about 60 000, a standard deviation of
+about 0.004 [@moraga2019geospatial, sec. 7.4].
+
+```{julia}
+#| label: fig-trends
+#| fig-cap: 'Posterior mean of the change in relative risk per year in each county, $\exp(\beta + \delta_i)$.'
+trend = exp.(fit_bern.summary_fixed.mean[2] .+ fit_bern.summary_random["county2"].mean)
+png_figure(plot(shapes; fill_z = permutedims(trend[owner]), color = :viridis, linecolor = :white, linewidth = 0.1,
+                aspect_ratio = 1 / cosd(40.2), axis = false, ticks = false, legend = false, colorbar = true,
+                colorbar_title = "per year", size = (560, 600)))
+```
+
+```{julia}
+extrema(trend)
+```
+
+The counties' rates of increase range from 3.1% to 4.3% a year, higher in
+the north-east of the state and lower in its south-western corner.
+
+## An additive model
+
+The additive model has the BYM2 effect of the counties, a first-order
+random walk $\gamma_t$ over the years, scaled, and an i.i.d. effect
+$\phi_t$ of the years, each with a PC prior $P(\sigma > 1) = 0.01$
+[@blangiardo2013spatial]:
+
+```{julia}
+d.time2 = d.time
+formula_add = @inlaformula(Y ~ 1 + f(county, bym2) + f(time, RW1(; scale_model = true, precision = pc)) +
+                           f(time2, IID(; precision = pc)))
+fit_add = inla(formula_add, d; family = Poisson(), E = :E, dic = true, waic = true)
+fit_add.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-time
+#| fig-cap: 'The structured temporal effect of the additive model, $\exp(\gamma_t)$: posterior mean and 95% credible interval.'
+temporal = fit_add.summary_random["time"]
+plot(temporal.ID .+ 1967, exp.(temporal.mean);
+     ribbon = (exp.(temporal.mean) .- exp.(temporal[!, "0.025quant"]), exp.(temporal[!, "0.975quant"]) .- exp.(temporal.mean)),
+     fillalpha = 0.25, linewidth = 2, label = "", xlabel = "year", ylabel = "relative risk", size = (600, 330))
+```
+
+The structured temporal effect rises steadily and about doubles the risk
+over the period, as the linear trend of the model of Bernardinelli
+assumed. The unstructured effect of the years is negligible: the
+posterior median of its precision is about 14 000, a standard deviation
+of less than 0.01.
+
+## Space-time interactions
+
+### The four types
+
+`knmodels` (R-INLA's `inla.knmodels`) fits a model with each of the
+interactions of @knorrheld2000bayesian. It adds an `f()` term of the
+space-time index to the formula, an i.i.d. effect for type I and a
+`Generic0` effect with the structure matrix $R_\delta$ for types II–IV,
+the structures of the random walk and the ICAR scaled, and the
+constraints of the table in the Overview as `extraconstr`
+[@ugarte2014fitting]. The rows must be ordered by year and then by
+county, and the space-time index is the row:
+
+```{julia}
+d.spacetime = 1:nrow(d)
+fits_kn = knmodels(formula_add, d; family = Poisson(), E = :E, dic = true, waic = true,
+                   control_st = (time = :time, space = :county, spacetime = :spacetime, graph = W,
+                                 type = ["1", "2", "3", "4"]))
+collect(keys(fits_kn))
+```
+
+The criteria prefer the interactions to the additive model, and among
+them:
+
+```{julia}
+criteria(f) = (DIC = f.dic.dic, WAIC = f.waic.waic, p_eff = f.dic.p_eff)
+DataFrame([(model = name, criteria(f)...) for (name, f) in ["additive" => fit_add; ["type $k" => f for (k, f) in fits_kn]]])
+```
+
+All four interactions improve on the additive model, by between 31 and 69
+in DIC. Type IV, a random walk in each county smoothed across
+neighbouring counties, is the best by both DIC and WAIC, then type II:
+the space-time variation is mostly in temporal trends that differ
+between counties, and are similar in neighbouring ones.
+
+### Type IV by hand
+
+The interaction of type IV is a `Generic0` effect whose structure is the
+Kronecker product of the random walk's and the ICAR's, each scaled
+[@sorbye2014scaling]. `knmodels` constrains it with `extraconstr`: each
+row of $M_2$ averages the interaction over the years of a county, and
+each row of $M_3$ over the counties of a year. One of these $S + T$
+constraints follows from the others, as both sets sum to the overall
+mean, so it is left out [@goicoa2018spatio; @urdangarin2022space]:
+
+```{julia}
+n_area, n_time = 88, 21
+R_s = scale_model(spdiagm(0 => vec(sum(W; dims = 2))) - W; constr = (A = ones(1, n_area), e = [0.0]))
+D = spdiagm(n_time - 1, n_time, 0 => -ones(n_time - 1), 1 => ones(n_time - 1))
+R_t = scale_model(sparse(D' * D); constr = (A = ones(1, n_time), e = [0.0]))
+M2 = kron(fill(1 / n_time, 1, n_time), spdiagm(0 => ones(n_area)))
+M3 = kron(spdiagm(0 => ones(n_time)), fill(1 / n_area, 1, n_area))
+A_constr = Matrix([M2; M3][2:end, :])
+formula_iv = @inlaformula(Y ~ 1 + f(county, bym2) + f(time, RW1(; scale_model = true, precision = pc)) +
+                          f(time2, IID(; precision = pc)) +
+                          f(spacetime, Generic0(kron(R_t, R_s)); constr = false,
+                            extraconstr = (A = A_constr, e = zeros(size(A_constr, 1)))))
+fit_iv = inla(formula_iv, d; family = Poisson(), E = :E, dic = true, waic = true)
+DataFrame([(model = name, constraints = size(A_constr, 1), criteria(f)...) for (name, f) in
+           ("knmodels" => fits_kn["4"], "by hand" => fit_iv)])
+```
+
+The fit by hand is that of `knmodels`, with its 108 constraints.
+
+### The relative risks
+
+The relative risks of type IV, $\exp(\eta_{it})$, in the four years:
+
+```{julia}
+#| label: fig-risk
+#| fig-cap: "Posterior mean of the relative risk of lung cancer in the counties of Ohio in four years, with the interaction of type IV."
+county_maps(fits_kn["4"].summary_fitted_values.mean, "risk")
+```
+
+The relative risk rose everywhere, from below 0.75 in most counties in
+1968 to above 1 in most in 1988, when it was highest along the state's
+eastern border and in the south, along the Ohio river.
+
+## Comparison with R-INLA
+
+The [R vignette](R/46_spacetime_disease_mapping.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the model of
+Bernardinelli and the interaction of type IV are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+fit_bern_compat = inla(formula_bern, d; family = Poisson(), E = :E, dic = true, waic = true, numerics = compat)
+comparison_table(fit_bern, fit_bern_compat, "bernardinelli")
+```
+
+```{julia}
+fits_kn_compat = knmodels(formula_add, d; family = Poisson(), E = :E, dic = true, waic = true, numerics = compat,
+                          control_st = (time = :time, space = :county, spacetime = :spacetime, graph = W,
+                                        type = ["4"]))
+comparison_table(fits_kn["4"], fits_kn_compat, "type4")
+```
+
+`INLACompat()` reproduces the forked build's fit of the model of
+Bernardinelli bit for bit, as it does those of the additive model and of
+the interactions of types I and III. Those of types II and IV differ, by
+up to $2.6 \times 10^{-3}$ posterior standard deviations for type IV, in
+the precision of the unstructured effect of the years, whose posterior
+is very flat: they have 90 and 110 linear constraints, more than the 32
+up to which the package reproduces the blocking of the dense kernels
+with which R-INLA's build solves its constrained systems, so that their
+last bits differ, and R-INLA's optimiser amplifies them. The official
+build's log marginal likelihoods are 80 higher, through its normalising
+constant of the BYM2 model, and its coefficient of time differs by
+$3.2 \times 10^{-3}$ posterior standard deviations, through the units of
+its variational Bayes correction, as the R vignette's section "Official
+and forked R-INLA" explains. The default numerics agree with R-INLA to
+about $2 \times 10^{-3}$ posterior standard deviations, apart from the
+precision of the unstructured effect of the years, the standard
+deviation of whose flat and skewed posterior they find a quarter larger,
+and their log marginal likelihoods differ from R-INLA's by its
+design-dependent offset (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Computed expected counts by indirect standardisation and the
+   standardised incidence ratios of lung cancer in Ohio.
+2. Fitted the model of Bernardinelli, with a linear trend in each county.
+3. Fitted an additive model of space and time.
+4. Fitted the four space-time interactions of Knorr-Held with
+   `knmodels`, and compared them.
+5. Built the interaction of type IV by hand, as a `Generic0` effect with
+   a Kronecker structure and constraints.
+6. Mapped the relative risks over time.
+7. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
