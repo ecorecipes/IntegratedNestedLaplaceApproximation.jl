@@ -70,6 +70,19 @@ const generators = Dict{String, Function}(
         y = round.(f .+ 0.2 .* randn(rng, length(x)); digits = 4)
         out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "29_gp_regression", "nonstationary.csv")
     end,
+    # A covariate measured with heteroscedastic classical error, after the
+    # simulation of Wang, Ryan and Faraway (ch. 10): x ~ N(0, 1), observed as
+    # w = x + u with u ~ N(0, 1/d) and d uniform on [0.5, 1.5], and a
+    # response y = 1 + 5x + ε with ε ~ N(0, 1).
+    "24_measurement_error" => function ()
+        rng = Xoshiro(20261205)
+        n = 100
+        x = round.(randn(rng, n); digits = 4)
+        d = round.(0.5 .+ rand(rng, n); digits = 4)
+        w = round.(x .+ randn(rng, n) ./ sqrt.(d); digits = 4)
+        y = round.(1 .+ 5 .* x .+ randn(rng, n); digits = 4)
+        out(DataFrame(y = y, w = w, d = d, x = x), "24_measurement_error", "simulated.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
