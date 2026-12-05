@@ -1148,3 +1148,12 @@ test/reference/build_inla/build.sh install check
     With 126 alone, lognormalsurv's approximate tails enter the late
     entries in full: the precision is 10.3 (sd 0.10) where it is 2.49 (sd
     0.52) with 127 (b745bff's: 2.75), so 126 and 127 belong together.
+
+  The package's INLACompat follows both: `compat_survival_loglik` takes each
+  family's `compat_logccdf` (minus the cumulative hazard, `-log1p(1/w)`, or
+  Rmath's log upper tail through the companion), with the program's order
+  of operations, its `log1mexp` (the branch at `-log 2`, the floor at `ε`)
+  and its bound at `-floatmax`. With the companion, the five new goldens
+  and the 18 written again agree bit for bit where their tests compare bit
+  for bit; ExactNumerics agrees with them within 0.004 sd, and fits the
+  late entries in days and in years alike.
