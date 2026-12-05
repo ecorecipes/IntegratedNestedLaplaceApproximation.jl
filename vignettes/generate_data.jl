@@ -5,7 +5,7 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Poisson
+using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial
 using CSV, DataFrames, Random
 
 function out(df, dir, file)
@@ -82,6 +82,28 @@ const generators = Dict{String, Function}(
         w = round.(x .+ randn(rng, n) ./ sqrt.(d); digits = 4)
         y = round.(1 .+ 5 .* x .+ randn(rng, n); digits = 4)
         out(DataFrame(y = y, w = w, d = d, x = x), "24_measurement_error", "simulated.csv")
+    end,
+    # Repeated counts of a population with imperfect detection, after the
+    # design of Meehan, Michel and Rue (2020): 72 sites counted three times
+    # in each of 9 years. The abundance N is negative binomial with mean
+    # λ = exp(2 + 2x1 - 3x2 + x3) and size 3, for site covariates x1 and x2
+    # and a year covariate x3, and each count is Binomial(N, p) with
+    # logit p = 1 - 2x1 + x4, for a covariate x4 of the site and year.
+    "26_nmixture_occupancy" => function ()
+        rng = Xoshiro(20261206)
+        sites, years = 72, 9
+        centred(v) = v .- sum(v) / length(v)
+        x1 = round.(centred(rand(rng, sites) .- 0.5); digits = 4)
+        x2 = round.(centred(rand(rng, sites) .- 0.5); digits = 4)
+        x3 = (collect(1:years) .- 5) ./ 8
+        x4 = round.(centred(rand(rng, sites * years) .- 0.5); digits = 4)
+        site, year = repeat(1:sites, years), repeat(1:years; inner = sites)
+        λ = exp.(2 .+ 2 .* x1[site] .- 3 .* x2[site] .+ x3[year])
+        N = [rand(rng, NegativeBinomial(3, 3 / (3 + l))) for l in λ]
+        p = 1 ./ (1 .+ exp.(-(1 .- 2 .* x1[site] .+ x4)))
+        y = [rand(rng, Binomial(n, q)) for (n, q) in zip(N, p), _ in 1:3]
+        out(DataFrame(site = site, year = year, y1 = y[:, 1], y2 = y[:, 2], y3 = y[:, 3], x1 = x1[site],
+                      x2 = x2[site], x3 = x3[year], x4 = x4, N = N), "26_nmixture_occupancy", "simulated.csv")
     end,
 )
 

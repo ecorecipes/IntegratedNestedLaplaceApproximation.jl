@@ -1,0 +1,460 @@
+---
+title: "Abundance and occupancy from repeated counts in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Counts of animals miss some of the animals that are there. If a site is
+visited several times while its population stays the same, the counts of
+the visits vary only through **detection**, and their variation tells how
+many animals are missed. The **N-mixture model** [@royle2004nmixture]
+makes this precise: site $i$ holds $N_i$ animals, a Poisson or negative
+binomial number with mean $\lambda_i$, and each of the $J$ visits counts
+each animal independently with probability $p_i$,
+
+$$
+N_i \sim \text{NegBin}(\lambda_i, \phi), \qquad
+y_{ij} \mid N_i \sim \text{Binomial}(N_i, p_i), \quad j = 1, \dots, J,
+$$
+
+with $\log \lambda_i = \mathbf{x}_i^\top \boldsymbol{\beta}$ and
+$\text{logit}\, p_i = \mathbf{z}_i^\top \boldsymbol{\alpha}$. The negative
+binomial has variance $\lambda_i(1 + \phi \lambda_i)$, and $\phi = 0$ gives
+the Poisson.
+
+When only detection or non-detection is recorded, the **site-occupancy
+model** [@mackenzie2002estimating] asks whether a species is present:
+site $i$ is occupied ($z_i = 1$) with probability $\psi_i$, and a visit to
+an occupied site detects the species with probability $p_{ij}$,
+
+$$
+z_i \sim \text{Bernoulli}(\psi_i), \qquad
+y_{ij} \mid z_i \sim \text{Bernoulli}(z_i\, p_{ij}).
+$$
+
+R-INLA fits both models as likelihoods of a site's repeated observations
+[@meehan2020estimating]. Its linear predictor models one part, and the
+coefficients of the other are hyperparameters of the likelihood, whose
+covariates are given with the observations in `inla.mdata`:
+
+| Family | Linear predictor | Hyperparameters | Response |
+|:--|:--|:--|:--|
+| `nmix`, `nmixnb` | detection, $\text{logit}\, p_i$ | abundance $\boldsymbol\beta$ (and $\phi$) | `inla.mdata(counts, 1, x1, ...)` |
+| `occupancy` | occupancy, $\text{logit}\, \psi_i$ | detection coefficients | `inla.mdata(detections, X)` |
+
+So in the N-mixture families the detection covariates are those of the
+site, while in the occupancy family each visit has its own.
+
+The vignette follows @meehan2020estimating: counts simulated with their
+design, and the counts of mallards of @kery2005modeling, distributed with
+the R package unmarked [@fiske2011unmarked]. The models are fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+R-INLA [@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../26_nmixture_occupancy.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run.
+
+```{r}
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The simulated data follow the design of @meehan2020estimating: 72 sites,
+each counted three times in each of 9 years. The abundance $N$ of a site
+in a year is negative binomial with mean
+$\lambda = \exp(2 + 2 x_1 - 3 x_2 + x_3)$ and size 3 ($\phi = 1/3$), for
+site covariates $x_1$ and $x_2$ and a year covariate $x_3$, and each count
+is $\text{Binomial}(N, p)$ with $\text{logit}\, p = 1 - 2 x_1 + x_4$, for a
+covariate $x_4$ of the site and year, such as the weather. The covariate
+$x_1$ raises abundance but lowers detection. The file `simulated.csv`,
+written by the vignettes' `generate_data.jl`, also keeps the true
+abundances.
+
+```{r}
+simulated <- read.csv("../simulated.csv")
+head(simulated, 3)
+counts <- as.matrix(simulated[, c("y1", "y2", "y3")])
+c(site_years = nrow(simulated), mean_N = mean(simulated$N), mean_count = mean(counts),
+  mean_largest_count = mean(apply(counts, 1, max)))
+```
+
+The counts see about two thirds of the animals, and even the largest of
+three counts misses some.
+
+The mallard data are distributed with unmarked under the GNU General
+Public License, so they are not part of this repository: this vignette
+reads them from unmarked's repository, at a fixed commit, and writes the
+CSV file that the Julia vignette reads (render this vignette first), with
+doubles to 17 significant digits. Four of the 239 quadrats were never
+surveyed, and we keep the other 235.
+
+```{r}
+unmarked <- "https://raw.githubusercontent.com/cran/unmarked/fc0c7119d86c53c9e48a4db10ff2170819cd245f"
+load(url(paste0(unmarked, "/data/mallard.RData")))
+mallard <- data.frame(y1 = mallard.y[, 1], y2 = mallard.y[, 2], y3 = mallard.y[, 3], mallard.site,
+                      ivel1 = mallard.obs$ivel[, 1], ivel2 = mallard.obs$ivel[, 2], ivel3 = mallard.obs$ivel[, 3],
+                      date1 = mallard.obs$date[, 1], date2 = mallard.obs$date[, 2], date3 = mallard.obs$date[, 3])
+mallard <- mallard[rowSums(!is.na(mallard.y)) > 0, ]
+mallard$ivel <- rowMeans(mallard[, c("ivel1", "ivel2", "ivel3")], na.rm = TRUE)
+mallard$date <- rowMeans(mallard[, c("date1", "date2", "date3")], na.rm = TRUE)
+write_csv17 <- function(df, file) {
+    df[] <- lapply(df, function(v) if (is.double(v)) ifelse(is.na(v), "", sprintf("%.17g", v)) else v)
+    write.csv(df, file, row.names = FALSE, quote = FALSE, na = "")
+}
+write_csv17(mallard, "../mallard.csv")
+head(mallard[, 1:6], 3)
+```
+
+The quadrats are 1-km² squares of Switzerland's breeding bird survey,
+each surveyed up to three times in a breeding season along a route
+[@kery2005modeling]. `length`, `elev` and `forest` are the route's
+length and the quadrat's elevation and forest cover, and `ivel` and `date`
+the effort (time per unit of route) and the date of each survey, all
+standardised; `ivel` and `date` without a number are their means over the
+surveys. Mallards are rare: most quadrats never record one.
+
+```{r}
+c(quadrats = nrow(mallard), with_a_mallard = sum(rowSums(mallard[, 1:3] > 0, na.rm = TRUE) > 0),
+  largest_count = max(mallard[, 1:3], na.rm = TRUE))
+```
+
+## The model
+
+For the simulated data, the abundance follows the simulation's model,
+
+$$
+\log \lambda_i = \beta_1 + \beta_2 x_{1i} + \beta_3 x_{2i} + \beta_4 x_{3i},
+\qquad
+\text{logit}\, p_i = \alpha_0 + \alpha_1 x_{1i} + \alpha_2 x_{4i} ,
+$$
+
+with a negative binomial abundance (`nmixnb`). As @meehan2020estimating,
+we give all the coefficients vague $N(0, 100)$ priors and the log
+overdispersion $\log \phi$ a flat prior; R-INLA's default priors on the
+abundance coefficients are $N(0, 1)$, too narrow here.
+
+## Fitting the model
+
+The response holds the three counts of each site and year, a 1 for the
+intercept of $\log \lambda$, and the abundance covariates:
+
+```{r}
+sim_data <- list(Y = inla.mdata(counts, 1, simulated$x1, simulated$x2, simulated$x3),
+                 x1 = simulated$x1, x4 = simulated$x4)
+vague <- list(prior = "normal", param = c(0, 0.01))
+vague_fixed <- list(prec.intercept = 0.01, prec = 0.01)
+nb_hyper <- list(beta1 = vague, beta2 = vague, beta3 = vague, beta4 = vague,
+                 overdispersion = list(prior = "flat", param = numeric()))
+fit_nb <- inla(Y ~ 1 + x1 + x4, data = sim_data, family = "nmixnb", control.fixed = vague_fixed,
+               control.family = list(hyper = nb_hyper), control.compute = list(dic = TRUE, waic = TRUE))
+summary(fit_nb)
+```
+
+## Results
+
+### Detection
+
+The fixed effects are the coefficients of the logit of the detection
+probability, close to the values of the simulation:
+
+```{r}
+cbind(fit_nb$summary.fixed[, 1:5], true = c(1, -2, 1))
+```
+
+### Abundance
+
+The hyperparameters `beta[1]` to `beta[4]` are the coefficients of
+$\log \lambda$, and the overdispersion is $\phi$:
+
+```{r}
+cbind(fit_nb$summary.hyperpar[, 1:5], true = c(2, 2, -3, 1, 1 / 3))
+```
+
+### Abundance over the years
+
+The mean abundance of a site in year $t$ is the average of $\lambda_i$
+over the sites. Samples from the posterior of the hyperparameters give
+its posterior (@fig-years), which we set beside the true mean abundance
+and the mean of the largest of the three counts, a common index of
+abundance that ignores detection:
+
+```{r}
+#| label: fig-years
+#| fig-cap: "Mean abundance of a site in each year: posterior mean and 95% interval (line and band), the true mean of the simulated abundances (points) and the mean of the largest count (triangles)."
+set.seed(26)
+beta <- inla.hyperpar.sample(1000, fit_nb)[, 1:4]
+sites <- simulated[simulated$year == 1, c("x1", "x2")]
+years <- unique(simulated[, c("year", "x3")])
+lambda <- sapply(years$x3, function(x3) {
+    rowMeans(exp(beta[, 1] + outer(beta[, 2], sites$x1) + outer(beta[, 3], sites$x2) + beta[, 4] * x3))
+})
+by_year <- data.frame(year = years$year, mean = colMeans(lambda),
+                      lower = apply(lambda, 2, quantile, 0.025), upper = apply(lambda, 2, quantile, 0.975),
+                      true = tapply(simulated$N, simulated$year, mean),
+                      largest_count = tapply(apply(counts, 1, max), simulated$year, mean))
+ggplot(by_year, aes(year)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), fill = "grey80") +
+    geom_line(aes(y = mean)) +
+    geom_point(aes(y = true)) +
+    geom_point(aes(y = largest_count), shape = 2) +
+    scale_x_continuous(breaks = years$year) +
+    labs(x = "year", y = "mean abundance of a site") +
+    theme_minimal()
+```
+
+The model recovers the trend and the level of abundance, while the
+largest count falls short of it in every year.
+
+## Detection against abundance
+
+The expected count is $\lambda_i p_i$, so a regression of the counts
+alone estimates the sum of a covariate's effects on $\log \lambda$ and on
+$\log p$. A negative binomial regression of all the counts on the four
+covariates:
+
+```{r}
+long <- data.frame(y = c(counts), x1 = simulated$x1, x2 = simulated$x2, x3 = simulated$x3, x4 = simulated$x4)
+fit_glm <- inla(y ~ x1 + x2 + x3 + x4, family = "nbinomial", data = long)
+fit_glm$summary.fixed[, 1:5]
+```
+
+Its coefficient of $x_1$ is the net effect of more animals that are harder
+to see, smaller than either. The N-mixture model separates the two
+through the binomial variation of the repeated counts of the same
+animals [@royle2004nmixture]: an abundance coefficient near 2 and a
+detection coefficient near $-2$. This rests on its assumptions, a closed
+population between the visits and independent detections, and on the
+form of the abundance distribution [@meehan2020estimating]. With a
+Poisson abundance (`nmix`), the model cannot absorb the extra variation
+of the abundances, its abundance coefficients are biased, and DIC and
+WAIC strongly prefer the negative binomial:
+
+```{r}
+fit_poisson <- inla(Y ~ 1 + x1 + x4, data = sim_data, family = "nmix", control.fixed = vague_fixed,
+                    control.family = list(hyper = nb_hyper[1:4]), control.compute = list(dic = TRUE, waic = TRUE))
+fit_poisson$summary.hyperpar[, 1:5]
+rbind(Poisson = c(DIC = fit_poisson$dic$dic, WAIC = fit_poisson$waic$waic),
+      "negative binomial" = c(DIC = fit_nb$dic$dic, WAIC = fit_nb$waic$waic))
+```
+
+## Mallards
+
+For the mallards, as @meehan2020estimating, the abundance depends on the
+route's length and the quadrat's elevation and forest cover, and the
+detection on the quadrat's mean survey effort and date, with a quadratic
+term in the date:
+
+```{r}
+mallard_counts <- as.matrix(mallard[, c("y1", "y2", "y3")])
+mallard_data <- list(Y = inla.mdata(mallard_counts, 1, mallard$length, mallard$elev, mallard$forest),
+                     ivel = mallard$ivel, date = mallard$date, date2 = mallard$date^2)
+fit_mallard <- inla(Y ~ 1 + ivel + date + date2, data = mallard_data, family = "nmixnb",
+                    control.fixed = vague_fixed, control.family = list(hyper = nb_hyper))
+summary(fit_mallard)
+```
+
+Mallards are fewer at higher elevations (`beta[3]`) and in more forested
+quadrats (`beta[4]`), while the route's length (`beta[2]`) has no clear
+effect. At average covariates, a quadrat holds about
+$e^{-1.4} \approx 0.25$ mallards, and a survey detects each with a
+probability of about $\text{logit}^{-1}(-0.5) \approx 0.4$, which tends
+to fall as the season advances. The large overdispersion says that the
+mallards are concentrated in a few quadrats.
+
+## Site occupancy
+
+Recording only whether a survey saw a mallard turns the counts into
+detection histories. In the occupancy family, the linear predictor is the
+logit of the probability $\psi_i$ that a quadrat is occupied, here a
+function of its elevation, forest cover and route length, and the
+detection probability of each survey has its own covariates: an
+intercept, the date and the effort, three columns per survey in the
+matrix `X`. A survey that did not take place has no detection, and its
+covariates, set to 0, are not used.
+
+```{r}
+detections <- 1 * (mallard_counts > 0)
+X <- cbind(1, mallard$date1, mallard$ivel1, 1, mallard$date2, mallard$ivel2, 1, mallard$date3, mallard$ivel3)
+X[is.na(X)] <- 0
+occupancy_data <- list(Y = inla.mdata(detections, X), elev = mallard$elev, forest = mallard$forest,
+                       length = mallard$length)
+fit_occupancy <- inla(Y ~ 1 + elev + forest + length, data = occupancy_data, family = "occupancy",
+                      control.fixed = vague_fixed,
+                      control.family = list(hyper = list(beta1 = vague, beta2 = vague, beta3 = vague)),
+                      control.predictor = list(compute = TRUE, link = 1))
+summary(fit_occupancy)
+```
+
+A quadrat with average elevation, forest cover and route length is
+occupied with probability about $\text{logit}^{-1}(-2.2) \approx 0.10$,
+and occupancy falls with elevation and forest cover (@fig-occupancy). A
+survey on an average date and with average effort detects mallards in an
+occupied quadrat with probability about
+$\text{logit}^{-1}(0.56) \approx 0.64$, so three surveys miss them with
+probability $(1 - 0.64)^3 \approx 0.05$. Detection is therefore nearly
+certain, and the estimated proportion of occupied quadrats is only a
+little above the proportion with a detection:
+
+```{r}
+mallard$occupancy <- fit_occupancy$summary.fitted.values$mean
+c(with_a_detection = mean(rowSums(detections, na.rm = TRUE) > 0), occupied = mean(mallard$occupancy))
+```
+
+```{r}
+#| label: fig-occupancy
+#| fig-cap: "Posterior mean probability that a quadrat is occupied by mallards, against its standardised elevation, coloured by its standardised forest cover."
+ggplot(mallard, aes(elev, occupancy, colour = forest)) +
+    geom_point() +
+    scale_colour_viridis_c() +
+    labs(x = "elevation (standardised)", y = "probability of occupancy", colour = "forest") +
+    theme_minimal()
+```
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(nmixnb = fit_nb, glm = fit_glm, nmix = fit_poisson, mallard = fit_mallard,
+                      occupancy = fit_occupancy)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(sim_data, long, mallard_data, occupancy_data) {
+    vague <- list(prior = "normal", param = c(0, 0.01))
+    vague_fixed <- list(prec.intercept = 0.01, prec = 0.01)
+    nb_hyper <- list(beta1 = vague, beta2 = vague, beta3 = vague, beta4 = vague,
+                     overdispersion = list(prior = "flat", param = numeric()))
+    criteria <- list(dic = TRUE, waic = TRUE)
+    fits <- list(
+        nmixnb = inla(Y ~ 1 + x1 + x4, data = sim_data, family = "nmixnb", control.fixed = vague_fixed,
+                      control.family = list(hyper = nb_hyper), control.compute = criteria),
+        glm = inla(y ~ x1 + x2 + x3 + x4, family = "nbinomial", data = long),
+        nmix = inla(Y ~ 1 + x1 + x4, data = sim_data, family = "nmix", control.fixed = vague_fixed,
+                    control.family = list(hyper = nb_hyper[1:4]), control.compute = criteria),
+        mallard = inla(Y ~ 1 + ivel + date + date2, data = mallard_data, family = "nmixnb",
+                       control.fixed = vague_fixed, control.family = list(hyper = nb_hyper)),
+        occupancy = inla(Y ~ 1 + elev + forest + length, data = occupancy_data, family = "occupancy",
+                         control.fixed = vague_fixed,
+                         control.family = list(hyper = list(beta1 = vague, beta2 = vague, beta3 = vague)),
+                         control.predictor = list(compute = TRUE, link = 1)))
+    list(fits = fits, build = rinla_build())
+}, sim_data = sim_data, long = long, mallard_data = mallard_data, occupancy_data = occupancy_data)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(b) || nrow(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences)))),
+             align = "r")
+```
+
+The N-mixture models differ by up to 8e-2 posterior standard deviations,
+and their log marginal likelihoods by up to 0.3. Refits with the official
+program plus one fix show that two related fixes explain them. With
+R-INLA's default `cmin = -Inf`, no bound on the curvature of the
+likelihood, the official build for macOS takes the adaptive steps of the
+likelihood's finite differences that other builds take only for
+`cmin = Inf`
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)).
+That fix alone accounts for the differences of the simulated
+negative binomial model. Without the bound, however, the Newton
+iterations of the Poisson model and of the mallards' model reach points
+where the precision matrix is not positive definite, and R-INLA aborts
+([R-INLA bug 125](https://github.com/ecorecipes/r-inla/tree/fix/125-unbounded-curvature-newton-abort)):
+the official program with fix 054 alone fails on the mallards, and
+recovers from the Poisson model's failure only by restarting from other
+initial values. The forked build carries both fixes. The other
+differences are tiny: the fixes of the skewness correction of the
+hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+and of the units of the variational Bayes correction of the means
+[@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+account for those of the regression of the counts and of the occupancy
+model.
+
+## Summary
+
+In this vignette we:
+
+1. Simulated repeated counts of populations with imperfect detection, and
+   a covariate that raises abundance but lowers detection.
+2. Fitted a negative binomial N-mixture model, with the counts and the
+   abundance covariates in `inla.mdata`, the detection model in the
+   linear predictor and the abundance coefficients as hyperparameters,
+   and recovered the simulation's values and the trend in abundance.
+3. Saw that a regression of the counts estimates only the net effect of a
+   covariate on abundance and detection, and that a Poisson abundance
+   fits worse and biases the estimates.
+4. Estimated the abundance and detection of mallards in Switzerland.
+5. Fitted a site-occupancy model to the mallards' detection histories,
+   with detection covariates for each survey.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
