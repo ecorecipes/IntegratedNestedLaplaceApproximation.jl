@@ -57,19 +57,21 @@ local({
 ## 26.11.21 with the fixes of the `fixes` branch of ecorecipes/r-inla, the
 ## bugs that the package fixes under both numerics; its program, installed
 ## beside the official bundle as Version_26.11.21-fixes by
-## test/reference/build_inla/build.sh, and its R package, from INLA_FIXES_RLIB
+## test/reference/build_inla/build.sh, or the inla.run that INLA_FIXES_CALL
+## names (another build of the fixes, by its own path, such as an
+## instrumented one), and its R package, from INLA_FIXES_RLIB
 ## [the reference directory's Rlib-fixes]; see test/reference/build_inla/NOTES.md),
 ## "official" (the binary and R package the setup script names), "rmathjl"
 ## (R-INLA 26.11.21 built from source with Julia's Rmath_jll for Rmath,
 ## installed beside the official bundle by build.sh), or the path of another
-## inla.run.
+## inla.run (with the setup script's R package).
 golden_binary <- Sys.getenv("INLA_REFERENCE_BINARY", "fixes")
 local({
     if (golden_binary == "official") return(invisible())
     bundles <- dirname(dirname(dirname(INLA::inla.getOption("inla.call"))))
     run <- switch(golden_binary,
                   rmathjl = file.path(bundles, "Version_26.11.21-rmathjl", "bin", "inla.run"),
-                  fixes = file.path(bundles, "Version_26.11.21-fixes", "bin", "inla.run"),
+                  fixes = Sys.getenv("INLA_FIXES_CALL", file.path(bundles, "Version_26.11.21-fixes", "bin", "inla.run")),
                   golden_binary)
     if (!file.exists(run)) stop("no inla.run at ", run, " (INLA_REFERENCE_BINARY = ", golden_binary, ")")
     if (golden_binary == "fixes") {

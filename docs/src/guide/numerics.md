@@ -24,8 +24,8 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   meets a precision that is not positive definite), Levenberg–Marquardt
   steps centred on the current point, each kept only if it increases the
   log density of `(x, y)`, take over until Newton's method converges from
-  where they end. (R-INLA's restart with a trust region, which `INLACompat`
-  keeps, damps the steps towards zero and keeps the damped approximation.)
+  where they end. (`INLACompat` keeps R-INLA's restart with a trust region,
+  which damps the steps towards zero.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -154,11 +154,13 @@ which glibc's `isinf` gives for `Inf` only and Apple's for `-Inf` too, so this
 is a portability bug of the macOS build.
 
 The package follows the Linux build, the intended behaviour, under both
-numerics, as R-INLA with the fixes does. There, without a bound, R-INLA's
-program aborts when its Newton iterations meet a precision whose first
-diagonal element is negative (a Student-t regression from R-INLA's initial
-values), and `INLACompat` stops at the same point with a
-`NegativePrecisionAbort`; `ExactNumerics` fits. One golden keeps the official macOS
+numerics, as R-INLA with the fixes does. Without a bound, R-INLA's Newton
+iterations can meet a precision that is not positive definite (a Student-t
+regression from R-INLA's initial values), where its program aborts; R-INLA
+with the fixes (fix/125-unbounded-curvature-newton-abort) then takes that
+step with the curvature bounded at 0, halved until the log density of the
+latent field and the data rises, and `INLACompat` does the same, bit for bit
+(`ExactNumerics` bounds such steps too). One golden keeps the official macOS
 program's behaviour, which the test suite reproduces by fitting with
 `cmin = Inf` where R-INLA had `-Inf` (`rinla_cmin`, `test/rinla_bugs.jl`), as
 the macOS build reads `cmin` nowhere else, and compares up to the θ mode:
@@ -367,7 +369,12 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   evaluations R-INLA starts from the latent field that the previous one left,
   from which they can fail without a warning
   (`fix/123-skewness-correction-stale-start`; see
-  [`skewness_scales`](@ref IntegratedNestedLaplaceApproximation.skewness_scales)).
+  [`skewness_scales`](@ref IntegratedNestedLaplaceApproximation.skewness_scales));
+* the Newton iterations without a bound on the likelihood's curvature
+  (`cmin = -Inf`), which R-INLA aborts where a precision is not positive
+  definite, and whose trust region it can end with the damped approximation
+  as the posterior's (`fix/125-unbounded-curvature-newton-abort`; see
+  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace)).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that

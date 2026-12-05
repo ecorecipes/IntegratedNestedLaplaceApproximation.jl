@@ -30,6 +30,7 @@ INLAjoint's `joint(..., run = FALSE)` returns, observed by running it.
 | `control = list(priorFixed, priorAssoc, priorSRE_ind, priorRandom, priorFrailty, priorRW, assocInit)` | `priors = (fixed, association, sre_ind, random, frailty, baseline, association_initial)` |
 | `run = FALSE` (the model before the fit) | the [`JointModel`](@ref)'s fields: `formula`, `data`, `random`, `family`, `E`, … |
 | `summary(fit)` | the fit's summaries: `summary_fixed`, `summary_hyperpar`, … |
+| `predict(fit, newData, horizon, ...)` | `predict(model, fit, newdata; horizon, ...)` (see [Predictions](@ref joint-predictions)) |
 
 ## A marker and an event
 
@@ -147,6 +148,92 @@ left-censored marker below a detection limit (`SurvivalTime(limit, 2)`)
 with `family = LogNormal` is R-INLA's `lognormalsurv`, as RVKR fit it by
 editing INLAjoint's model.
 
+## [Predictions](@id joint-predictions)
+
+`predict(model, fit, newdata; horizon)` is INLAjoint's `predict`: the
+markers' trajectories and the events' hazards, survival and cumulative
+incidence functions of new subjects, each given its own data in `newdata`
+(RVKR, sections 1.5.5, 2.3, 2.8 and 4.3). A subject's measurements, up to a
+landmark time, inform its random effects; its predictions run to the
+horizon, the dynamic predictions of joint models:
+
+```julia
+new = DataFrame(id = [1, 1, 1], time = [0.0, 1, 2], trt = 0, Y = [1.5, 0.6, -0.2])
+p = predict(model, fit, new; horizon = 6)
+p.longitudinal       # the marker's linear predictor over time: mean, sd, q0.025, q0.5, q0.975
+p.hazard             # the event's hazard, 0 before the last measurement
+p.survival           # the probability of no event since the last measurement (time 2)
+```
+
+A subject without measurements (or with them all `missing`) is a
+scenario: its predictions average over the random effects, as for the
+treatment groups of a competing risks model, whose cumulative incidence
+functions `cif = true` adds:
+
+```julia
+p = predict(model, fit, DataFrame(id = [1, 2], trt = [0, 1]); horizon = 4, cif = true)
+p.cif                # cause S_1 and S_2's cumulative incidences, given treatment
+```
+
+With `samples = true` the tables hold the draws instead of their summaries,
+from which, say, a multi-state model's transition probabilities follow
+(RVKR, section 2.9).
+
+| INLAjoint (R) | Julia |
+|:--|:--|
+| `newData`, `id` | `newdata`, `id` (by default the model's) |
+| `horizon`, `NtimePoints`, `timePoints`, `startTime` | `horizon`, `ntimes`, `times`, `from` |
+| `Csurv` (default: the last measurement) | `landmark` (the same default) |
+| `NsampleHY × NsampleFE`, `NsampleRE` | `n` (400), `n_random` (50) |
+| `survival = TRUE`, `CIF = TRUE` | always `survival`; `cif = true` |
+| `inv.link = TRUE`, `resErrLong = TRUE` | `scale = :response`, `residual = true` |
+| `return.samples = TRUE` | `samples = true` |
+| `PredL`, `PredS` | `longitudinal`; `hazard`, `survival` and `cif` |
+
+The draws are `n` joint draws of the hyperparameters and the latent field
+from the fit's posterior ([`posterior_sample`](@ref): the fixed effects, the
+baselines, the association scales, the random effects' covariance), and for
+each, `n_random` draws of each subject's random effects from the Gaussian
+approximation, at its mode, of their posterior given the subject's
+measurements and its survival from 0 to the landmark (in the intervals of
+the event's expansion, as in the model's likelihood). As INLAjoint does,
+the hazards are 0 before the landmark (INLAjoint's `Csurv`, by default the
+last measurement), a random-walk baseline's log hazard is interpolated
+linearly between the cut-points and constant beyond the last, and the
+survival and cumulative incidences are sums over the times after the
+landmark: `S(t) = exp(-Σ h(tⱼ)(tⱼ - tⱼ₋₁))` and `Σ hₘ(tⱼ) S̄(tⱼ)(tⱼ - tⱼ₋₁)`,
+with `S̄` the survival from all events, so that many times give accurate
+curves. The landmark is added to each subject's times.
+
+A new subject's predictions agree with the model's own posterior for it:
+the model fitted again with the subject in its data (its measurements, its
+survival to the landmark, and missing responses at the prediction times,
+the alternative to `predict` that RVKR mention) gives the posterior of its
+markers at those times, and in the tests the predictions' means are within
+0.15 of its sds, and their sds within 6%, for the current value and slope
+model, the shared deviation model with a Weibull baseline and the
+two-marker model. The predictions of scenarios of the competing risks,
+illness-death and joint frailty models agree with INLAjoint's within Monte
+Carlo error (the means and medians within 0.3 posterior sds, as two
+INLAjoint runs differ by up to 0.2); their tails differ near the ends of
+the follow-up, where the random-walk baselines are least informed and
+INLAjoint draws them otherwise.
+
+INLAjoint's `predict` differs elsewhere, as running it shows:
+
+* its draws of a new subject's random effects do not depend on the draw of
+  the fixed effects they are added to (their posterior is taken given each
+  draw of the hyperparameters only), so that the fixed effects' uncertainty
+  counts twice: for a subject measured five times, INLAjoint's sd of its
+  marker at time 0 is 0.47, where the model's posterior (and the package's
+  prediction) is 0.32;
+* it leaves out the covariates of the second and later events (competing
+  risks, multi-state models), and applies the second event's to the first in
+  the joint frailty model;
+* it gives the survival's sd before the landmark as 1 (the package 0), its
+  `inv.link` fails for Gaussian markers, and it fails for a survival model
+  with a Weibull baseline alone.
+
 ## Parity with INLAjoint
 
 The builder reproduces INLAjoint's expanded model: its data value for value,
@@ -189,14 +276,14 @@ Where the package differs from INLAjoint:
   of their sorted ids; INLAjoint renumbers unsorted data otherwise;
 * the intercepts take the intercept's prior of `priors.fixed`.
 
-Not ported: INLAjoint's predictions (`predict`: dynamic predictions,
-survival curves and cumulative incidence functions, from samples of the
-posterior; [`posterior_sample`](@ref) gives the samples), its summaries of
-the random effects' variances and correlations (from [`iidkd_sample`](@ref)),
-its plots, and the non-linear, linear-in-time and cumulative associations
-and stratified baselines (which RVKR fit by editing INLAjoint's model; the
-expanded model in a [`JointModel`](@ref)'s fields can be edited and fitted by
-`inla(formula, data; random, family, ...)` in the same way).
+Not ported: INLAjoint's summaries of the random effects' variances and
+correlations (from [`iidkd_sample`](@ref)), its plots, the non-linear,
+linear-in-time and cumulative associations and stratified baselines (which
+RVKR fit by editing INLAjoint's model; the expanded model in a
+[`JointModel`](@ref)'s fields can be edited and fitted by
+`inla(formula, data; random, family, ...)` in the same way), and
+`predict`'s `newDataSurv`, `FEonly`, `set.samples`, `return.RE` and spline
+baselines.
 
 ## References
 

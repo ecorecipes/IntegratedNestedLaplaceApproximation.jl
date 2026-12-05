@@ -246,30 +246,6 @@ function gmrflib_step_rms(xnew::AbstractVector{Float64}, x::AbstractVector{Float
 end
 
 """
-    NegativePrecisionAbort(θ, value)
-
-INLACompat stops where R-INLA's program aborts: GMRFLib tabulates the
-precision of each Newton iteration and asserts that its first diagonal
-element is not negative (`Assert(arg->Q->a[0] >= 0.0)` in
-`gmrflib/tabulate-Qfunc.c`). It can be, away from the mode, where the
-curvature of a likelihood that is not log-concave (Student-t's) is negative
-and `cmin = -Inf` does not floor it. R-INLA's Linux program, and its macOS
-program with the fixes, then abort; its official macOS program reads
-`cmin = -Inf` as `Inf` and does not. `cmin = 0`, or ExactNumerics, fits such
-models.
-"""
-struct NegativePrecisionAbort <: Exception
-    θ::Vector{Float64}
-    value::Float64
-end
-
-Base.showerror(io::IO, e::NegativePrecisionAbort) =
-    print(io, "NegativePrecisionAbort: at θ = ", e.θ, " the precision's first diagonal element is ", e.value,
-          ", where R-INLA's program aborts (its assertion in gmrflib/tabulate-Qfunc.c), which INLACompat ",
-          "follows. The likelihood's curvature is negative there and cmin = -Inf does not floor it: fit with ",
-          "cmin = 0, or with ExactNumerics.")
-
-"""
     compat_newton_mode(setting, pre, x0, step_factor, max_iterations, damping)
 
 [`newton_mode`](@ref) as `GMRFLib_init_GMRF_approximation_store` computes it,
@@ -277,6 +253,16 @@ on the model's [`CompatPreopt`](@ref): the linear predictor, the
 likelihood's expansion, the precision and linear term, the factorisation
 and the constrained mean of each iteration in R-INLA's order, and
 `log π̃(θ | y)` from the last iteration's Gaussian approximation.
+
+Where an iteration's precision is not positive definite (its first diagonal
+element negative, which R-INLA's tabulation tests, or its factorisation
+failing), `cmin < 0` and the data are not all Gaussian, the iteration is
+taken again with the curvature bounded at 0, as `cmin = 0` expands, and its
+step is halved until the log density of the latent field and the data
+([`CompatNewtonLogDensity`](@ref)) rises, as R-INLA with the fixes does
+(fix/125-unbounded-curvature-newton-abort; R-INLA aborts, or restarts in its
+trust region). Such a bounded iteration neither converges nor diverges, and
+the next one is not compared with it.
 """
 function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::AbstractVector, step_factor::Real,
                             max_iterations::Integer, damping)
@@ -287,43 +273,51 @@ function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::Abstr
     x = Vector{Float64}(x0)
     err_previous = Inf
     diagonal = zeros(N)
+    # GMRFLib_Qfunc_wrapper adds control.inla's diagonal (or the trust
+    # region's damping, which replaces it) to Qfunc's diagonal.
+    adds = added_diagonal(setting, damping, N)
+    log_density = nothing
     for iteration in 1:max_iterations
         η = compat_likelihood_predictor(pre, x)
-        a, b, c = zeros(npred), zeros(npred), zeros(npred)
-        for (k, block) in enumerate(model.observations)
-            r = block.rows
-            ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
-                                          scale = observation_scales(model, setting.full, k))
-            a[r] .= ak
-            b[r] .= bk
-            c[r] .= ck
-        end
-        Q = compat_precision(pre, setting.prior_values, c)
-        diagonal = [Q[i, i] for i in 1:N]
-        Qexpansion = Q
-        # GMRFLib_Qfunc_wrapper adds control.inla's diagonal (or the trust
-        # region's damping, which replaces it) to Qfunc's diagonal.
-        adds = added_diagonal(setting, damping, N)
-        if adds !== nothing
-            Q = copy(Q)
-            for i in 1:N
-                Q[i, i] += adds[i]
+        local a, b, Q, Qexpansion, problem
+        floored = false
+        for bounded in (false, true)
+            cmin = bounded ? 0.0 : setting.cmin
+            a, b, c = zeros(npred), zeros(npred), zeros(npred)
+            for (k, block) in enumerate(model.observations)
+                r = block.rows
+                ak, bk, ck = newton_expansion(block, η[r], model.offset[r], setting.full[k], setting;
+                                              scale = observation_scales(model, setting.full, k), cmin)
+                a[r] .= ak
+                b[r] .= bk
+                c[r] .= ck
             end
-        end
-        Q[1, 1] >= 0 || throw(NegativePrecisionAbort(copy(setting.θ), Q[1, 1]))
-        problem = try
-            gmrflib_problem(pre.symbolic, Q, compat_linear_term(pre, b, setting.bp), pre.constraint;
-                            diagonal = setting.δ)
-        catch e
-            e isa PosDefException || rethrow()
-            return nothing, diagonal
+            Q = compat_precision(pre, setting.prior_values, c)
+            diagonal = [Q[i, i] for i in 1:N]
+            Qexpansion = Q
+            if adds !== nothing
+                Q = copy(Q)
+                for i in 1:N
+                    Q[i, i] += adds[i]
+                end
+            end
+            problem = compat_problem(pre, Q, b, setting)
+            if problem !== nothing
+                floored = bounded
+                break
+            end
+            (bounded || !(setting.cmin < 0) || setting.gaussian_data) && return nothing, diagonal
         end
         x̂ = problem.mean_constr
         err = gmrflib_step_rms(x̂, x)
         isfinite(err) || return nothing, diagonal
-        converged = setting.gaussian_data || err < setting.tolerance
-        !converged && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
+        converged = !floored && (setting.gaussian_data || err < setting.tolerance)
+        !converged && !floored && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
+        if floored
+            log_density === nothing && (log_density = CompatNewtonLogDensity(setting, pre, adds))
+            step = compat_uphill_step(log_density, x, x̂, step)
+        end
         newton_update!(x, step, x̂, setting.numerics)
         if converged
             setting.gaussian_data && (a = compat_gaussian_data_constants(setting, pre, x))
@@ -340,9 +334,124 @@ function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::Abstr
             return LaplaceResult(setting.θ, copy(x̂), g, setting.Qp, lp, iteration,
                                  GMRFLibApproximation(problem, Qexpansion, setting.diagonal)), diagonal
         end
-        err_previous = err
+        # A bounded iteration's error is not comparable with the next one's.
+        err_previous = floored ? Inf : err
     end
     return nothing, diagonal
+end
+
+# GMRFLib_init_problem_store's problem for the precision Q, or `nothing` where
+# R-INLA's returns GMRFLib_EPOSDEF: its tabulation of Q finds a first diagonal
+# element that is negative (or NaN), or TAUCS's factorisation fails.
+function compat_problem(pre::CompatPreopt, Q::SparseMatrixCSC{Float64, Int}, b::AbstractVector{Float64},
+                        setting::NewtonSetting)
+    Q[1, 1] >= 0 || return nothing
+    return try
+        gmrflib_problem(pre.symbolic, Q, compat_linear_term(pre, b, setting.bp), pre.constraint;
+                        diagonal = setting.δ)
+    catch e
+        e isa PosDefException || rethrow()
+        nothing
+    end
+end
+
+"""
+    CompatNewtonLogDensity(setting, pre, adds)
+
+The log density of the latent field and the data whose Newton steps R-INLA
+with the fixes halves where it bounds the curvature
+(`GMRFLib_newton_log_density`, fix/125-unbounded-curvature-newton-abort):
+
+    F(x) = Σᵢ dᵢ log π(yᵢ | ηᵢ(x)) - ½ xᵀ(Q_prior + diag(c))x + bᵀx,
+
+called on `x`, with `c` the diagonal added to the precision (control.inla's,
+or the trust region's damping) and `b` the prior's linear term. As the
+program computes it: the log-likelihood of each observation at its
+predictor, in the order of the predictor, accumulated as `fma(dᵢ, vᵢ, L)`;
+for each node `i`, `v = (Qᵢᵢ + cᵢ)xᵢ` and `v = fma(Qᵢⱼ, xⱼ, v)` over its
+neighbours `j` in R-INLA's graph (ascending), `q = fma(xᵢ, v, q)` and
+`l = fma(bᵢ, xᵢ, l)`; then `fma(-0.5, q, L + l)`.
+"""
+struct CompatNewtonLogDensity{S <: NewtonSetting}
+    setting::S
+    pre::CompatPreopt
+    rows::Vector{Tuple{Int, Int, Int}}
+    prior_diagonal::Vector{Float64}
+    neighbours::Vector{Vector{Int}}
+    prior_values::Vector{Vector{Float64}}
+    c::Vector{Float64}
+end
+
+function CompatNewtonLogDensity(setting::NewtonSetting, pre::CompatPreopt, adds)
+    model = setting.model
+    # the observations (block k, its i-th) by their row of the predictor, without those of weight 0 (d_idx)
+    rows = sort!([(row, k, i) for (k, block) in enumerate(model.observations)
+                  for (i, row) in enumerate(block.rows) if block.weights[i] != 0])
+    # GMRFLib_preopt_Qfunc_prior on R-INLA's graph: the prior's value of each pair, 0 where only the likelihood links it
+    P = pre.pattern
+    n = size(P, 1)
+    prior_diagonal = zeros(n)
+    neighbours = [Int[] for _ in 1:n]
+    prior_values = [Float64[] for _ in 1:n]
+    for j in 1:n, q in nzrange(P, j)
+        i = rowvals(P)[q]
+        p = pre.latent[q]
+        v = p > 0 ? setting.prior_values[p] : 0.0
+        if i == j
+            prior_diagonal[i] = v
+        else
+            push!(neighbours[j], i)
+            push!(prior_values[j], v)
+            push!(neighbours[i], j)
+            push!(prior_values[i], v)
+        end
+    end
+    c = adds === nothing ? zeros(n) : Vector{Float64}(adds)
+    return CompatNewtonLogDensity(setting, pre, rows, prior_diagonal, neighbours, prior_values, c)
+end
+
+function (F::CompatNewtonLogDensity)(x::AbstractVector{Float64})
+    setting, model = F.setting, F.setting.model
+    η = compat_likelihood_predictor(F.pre, x)
+    L = 0.0
+    for (row, k, i) in F.rows
+        block = model.observations[k]
+        aux = observation_aux(block.aux, i)
+        o = model.offset[row]
+        scales = observation_scales(model, setting.full, k)
+        θ = setting.full[k]
+        v = try
+            scales === nothing ? loglik(block.likelihood, block.y[i], o + η[row], θ, aux, setting.numerics) :
+            lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], η[row], θ, aux, setting.numerics)
+        catch e
+            e isa DomainError || rethrow()
+            NaN                                  # a trial point far out
+        end
+        L = fma(block.weights[i], v, L)
+    end
+    q = l = 0.0
+    b = setting.bp
+    for i in eachindex(x)
+        v = (F.prior_diagonal[i] + F.c[i]) * x[i]
+        for (j, Qij) in zip(F.neighbours[i], F.prior_values[i])
+            v = fma(Qij, x[j], v)
+        end
+        q = fma(x[i], v, q)
+        l = fma(b[i], x[i], l)
+    end
+    return fma(-0.5, q, L + l)
+end
+
+# The step of a bounded iteration: halved, at most 60 times, until the log
+# density rises (the last halving is taken untested), the trial points
+# computed as the update is.
+function compat_uphill_step(F::CompatNewtonLogDensity, x, x̂, step)
+    F0 = F(x)
+    for _ in 1:60
+        F(fma.(step, x̂ .- x, x)) > F0 && break
+        step *= 0.5
+    end
+    return step
 end
 
 # gaussian_data_constants on the compat predictor of the new point.

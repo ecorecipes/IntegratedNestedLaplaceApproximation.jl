@@ -307,9 +307,13 @@ models$two_part <- function() {
                  "two-part model: binomial and log-normal parts with correlated random intercepts")
 }
 
-selected <- commandArgs(trailingOnly = TRUE)
-if (length(selected) == 0) selected <- names(models)
-for (name in selected) {
-    message("== ", name)
-    models[[name]]()
+## Run as a script (Rscript); sourced (as by joint_predict.R), it only
+## defines the models.
+if (sys.nframe() == 0L) {
+    selected <- commandArgs(trailingOnly = TRUE)
+    if (length(selected) == 0) selected <- names(models)
+    for (name in selected) {
+        message("== ", name)
+        models[[name]]()
+    }
 }

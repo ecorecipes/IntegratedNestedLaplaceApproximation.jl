@@ -111,12 +111,26 @@ Under [`INLACompat`](@ref) it is R-INLA's
 * each damped mode starts the next `λ`, until `λ ≤ 10⁻⁶`. If a `λ` fails,
   the previous one is repeated and kept.
 
-The final approximation then keeps its damping, as in R-INLA. This
-happens where the posterior precision is nearly singular, for example a
+R-INLA's final approximation then keeps its damping. This happens
+where the posterior precision is nearly singular, for example a
 long-range SPDE field next to an intercept. There the rounding noise in
 the mode stays above the tolerance. R-INLA replaces `d` by the damping
 instead, a bug (fix/119-expert-diagonal-dropped) that R-INLA with the fixes and the package do
-not have.
+not have. Where a `λ` above `10⁻⁶` is kept, [`INLACompat`](@ref) continues
+from its mode without the damping, with the same step factor and
+iterations, and keeps the damped approximation only where that fails too,
+with a warning (once per fit), as R-INLA with the fixes does
+(fix/125-unbounded-curvature-newton-abort; R-INLA returned the damped
+approximation).
+
+Where the precision of an iteration is not positive definite (a likelihood
+that is not log-concave, as Student-t's far from the data, with `cmin < 0`),
+the iteration takes the step of the curvature bounded at 0, as `cmin = 0`
+does, halved until the log density of the latent field and the data rises
+(it overshoots where the likelihood is convex), and the approximation is
+taken at the mode with `cmin`'s curvature: as R-INLA with the fixes does
+under INLACompat (fix/125-unbounded-curvature-newton-abort; R-INLA aborts
+there), and likewise under ExactNumerics.
 
 The log posterior is computed at the mode with the exact log-likelihood under
 [`ExactNumerics`](@ref). Under [`INLACompat`](@ref) it uses R-INLA's formula
@@ -148,7 +162,7 @@ function laplace_newton(model, θ, numerics, x0, cmin, tolerance, max_iterations
         result, diagonal = newton_mode(setting, x, step_factor, max_iterations,
                                        trust_region(λ, diagonal, setting.diagonal))
         success = result !== nothing
-        stop && success && return result
+        stop && success && return undamped_mode(setting, result, step_factor, max_iterations)
         λ < 1e6 || error("Newton iterations for the latent mode failed at θ = $θ")
         success && λ <= 1e-6 && return result
         if success
@@ -160,6 +174,27 @@ function laplace_newton(model, θ, numerics, x0, cmin, tolerance, max_iterations
         end
     end
     error("Newton iterations for the latent mode failed at θ = $θ")
+end
+
+# Where the trust region ends above λ = 10⁻⁶, R-INLA with the fixes continues
+# from its damped mode without the damping (the halved step factor and
+# doubled iterations), and keeps the damped approximation, with a warning,
+# only where that fails too (fix/125-unbounded-curvature-newton-abort).
+function undamped_mode(setting, damped, step_factor, max_iterations)
+    result, _ = newton_mode(setting, damped.mode, step_factor, max_iterations, nothing)
+    result === nothing || return result
+    warn_damped_newton(setting.θ)
+    return damped
+end
+
+# R-INLA's program warns at each θ where it keeps a damped approximation; a fit
+# says so once (FIT_DAMPED_WARNED), a Laplace approximation outside a fit each time.
+function warn_damped_newton(θ)
+    warned = FIT_DAMPED_WARNED[]
+    warned === nothing || !Threads.atomic_xchg!(warned, true) || return nothing
+    @warn "The Newton iterations at θ = $θ converged only for a damped precision, whose approximation is kept, as " *
+          "R-INLA does (said once per fit)"
+    return nothing
 end
 
 # The diagonal of the trust region (which replaces control.inla's diagonal d)
@@ -319,8 +354,9 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         # mode: the step then floors it at zero, as cmin = 0 does, is halved
         # until it goes uphill (it overshoots where the likelihood is convex),
         # and the approximation is only taken where the precision with the
-        # curvature (cmin's) is positive definite.
-        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data && !(setting.numerics isa INLACompat)
+        # curvature (cmin's) is positive definite. (INLACompat on R-INLA's
+        # TAUCS engine takes R-INLA's halving: compat_newton_mode.)
+        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data
         if floored
             a, b, values = expand(η, 0.0)
             diagonal = values[s.diagonal_positions]
