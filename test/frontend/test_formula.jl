@@ -69,6 +69,20 @@ end
     @test_throws ArgumentError inla(@inlaformula(y ~ slope(x)), observation(@inlaformula(y ~ slope), df))
 end
 
+# A random walk bound to its own positions takes them as its locations, as
+# `values` gives them, and the data's values index them (the unobserved 7.0
+# too); before, the term rebound it to the data's distinct values.
+@testset "A random walk at its own positions" begin
+    c = [0.0, 1.0, 2.5, 4.0, 7.0]
+    df = DataFrame(y = [1.2, 3.1, 2.4, 5.0, 4.2, 2.2, 0.9], x = [0.0, 1.0, 1.0, 2.5, 4.0, 2.5, 0.0])
+    own = inla(@inlaformula(y ~ 1 + f(x, RW1(c))), df).summary_random["x"]
+    @test own == inla(@inlaformula(y ~ 1 + f(x, RW1(); values = c)), df).summary_random["x"]
+    @test size(own, 1) == 5
+    trend(model; kwargs...) = bru([Component("Intercept", 1), Component("trend", :x; model, kwargs...)],
+                                  observation(:y; data = df)).summary_random["trend"]
+    @test trend(RW1(c)) == trend(RW1(); values = c)
+end
+
 @testset "Predictions of R-INLA's models" begin
     g = load_golden("frontend")
     d = g.inputs.data
