@@ -1,0 +1,364 @@
+---
+title: "Random intercepts and slopes for longitudinal data"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Longitudinal data follow subjects over time: a child's reading score at
+several ages, a person's reaction time over days without enough sleep.
+The measurements of one subject resemble each other more than those of
+different subjects, and each subject may change at its own rate. A
+**linear mixed model** gives each subject its own intercept and slope
+around the population's,
+
+$$
+y_{ij} = \beta_0 + \beta_1 t_{ij} + a_i + b_i t_{ij} + \varepsilon_{ij}, \qquad
+\begin{pmatrix} a_i \\ b_i \end{pmatrix} \sim N_2(0, \Sigma), \qquad
+\varepsilon_{ij} \sim N(0, \sigma_\varepsilon^2),
+$$
+
+for the $j$-th measurement of subject $i$ at time $t_{ij}$. The intercepts
+and slopes may be correlated, through the covariance matrix $\Sigma$, to
+which R-INLA, and the package, give a Wishart prior on its inverse,
+$\Sigma^{-1} \sim \text{Wishart}(r, R^{-1})$.
+
+| Term | Meaning |
+|:--|:--|
+| $y_{ij}$ | the $j$-th measurement of subject $i$ |
+| $t_{ij}$ | its time: the child's age, centred, or the days without sleep |
+| $\beta_0$, $\beta_1$ | the population's intercept and slope |
+| $a_i$, $b_i$ | subject $i$'s departures from them |
+| $\Sigma$ | their covariance matrix: standard deviations $\sigma_a$, $\sigma_b$ and correlation $\rho$ |
+| $\sigma_\varepsilon$ | the standard deviation of the measurement error |
+
+The vignette follows the reading example of @wang2018bayesian [ch. 5]:
+the scores of 89 children at three ages [@singer2003applied], with
+correlated random intercepts and slopes, and the prediction of a new
+child's score. It then follows @gomezrubio2020bayesianinference [sec.
+4.5], and @faraway2024worked, in fitting the reaction times of 18 sleep
+deprived subjects [@belenky2003patterns] with random slopes given as
+weights, and compares the fits with lme4's [@bates2015fitting]. The
+models are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/14_longitudinal_mixed.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, JSON, Plots, Statistics
+```
+
+## Data
+
+The reading scores are distributed with brinla, and the reaction times
+with lme4, both under the GNU General Public License, so they are not
+part of this repository: the [R vignette](R/14_longitudinal_mixed.qmd)
+writes them to the CSV files read here (render it first).
+
+```{julia}
+reading = CSV.read("reading.csv", DataFrame)
+sleepstudy = CSV.read("sleepstudy.csv", DataFrame)
+first(reading, 3)
+```
+
+The reading scores `piat` (Peabody Individual Achievement Test) of 89
+children were recorded at ages 6.5, 8.5 and 10.5 (`agegrp`). Each child's
+scores rise with age, at rates that differ from child to child:
+
+```{julia}
+#| label: fig-reading
+#| fig-cap: "Reading scores of the 89 children against their age."
+p = plot(; xlabel = "age", ylabel = "PIAT score", legend = false, size = (650, 350))
+for child in groupby(reading, :id)
+    plot!(p, child.agegrp, child.piat; color = :grey50, linewidth = 0.5)
+end
+p
+```
+
+## The model
+
+### Correlated random intercepts and slopes
+
+With age centred at 8.5, the intercepts are the children's scores at that
+age. `IID2D`, R-INLA's `iid2d` model, holds the $n$ pairs $(a_i, b_i)$ as
+one vector of length $2n$: the intercepts first, then the slopes. The
+intercept of child $i$ is node $i$ of it, and its slope node $n + i$,
+which enters the predictor through a `Copy`, weighted by the centred age
+[@wang2018bayesian, ch. 5]:
+
+```{julia}
+reading.cagegrp = reading.agegrp .- 8.5
+n_children = maximum(reading.id)
+reading.numid = reading.id
+reading.slopeid = reading.id .+ n_children
+formula_reading = @inlaformula(piat ~ cagegrp + f(numid, IID2D(2n_children)) +
+                               f(slopeid, Copy(:numid); weights = cagegrp))
+```
+
+### The Wishart prior
+
+The prior of $\Sigma^{-1}$ is R-INLA's default, a Wishart distribution
+with $r = 4$ degrees of freedom and scale matrix $R^{-1} = I$, for which
+the prior mean of $\Sigma^{-1}$ is $4 I$:
+
+```{julia}
+IID2D(2n_children).hyper[1].prior
+```
+
+## Fitting the model
+
+```{julia}
+fit_reading = inla(formula_reading, reading; dic = true, waic = true)
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit_reading.summary_fixed
+```
+
+### Hyperparameters
+
+```{julia}
+fit_reading.summary_hyperpar
+```
+
+The precisions are easier to read as standard deviations, whose
+posterior means come from the precisions' marginals:
+
+```{julia}
+posterior_sd(marginal) = expectation(x -> 1 / sqrt(x), marginal)
+precisions = fit_reading.summary_hyperpar.name[1:3]
+DataFrame(precision = precisions, sd = [posterior_sd(fit_reading.marginals_hyperpar[k]) for k in precisions])
+```
+
+The children's intercepts vary with a standard deviation of about 5.7
+points, and their slopes with one of about 1.9 points a year, around the
+population's 31.2 points at age 8.5 and 5.0 points a year; the
+measurement error's standard deviation is about 5.5 points. The
+correlation of the intercepts and the slopes is high, about 0.95, with a
+95% credible interval from 0.82 to 0.99: the children who read better at
+8.5 also improve faster.
+
+### The children's lines
+
+```{julia}
+#| label: fig-lines
+#| fig-cap: "Each child's line: the posterior means of the intercept and slope, the population's plus the child's, over the scores (grey)."
+effects = reshape(fit_reading.summary_random["numid"].mean, n_children, 2)
+intercepts = fit_reading.summary_fixed.mean[1] .+ effects[:, 1]
+slopes = fit_reading.summary_fixed.mean[2] .+ effects[:, 2]
+p = plot(; xlabel = "age minus 8.5", ylabel = "PIAT score", legend = false, size = (650, 350))
+for child in groupby(reading, :id)
+    plot!(p, child.cagegrp, child.piat; color = :grey80, linewidth = 0.5)
+end
+for (a, b) in zip(intercepts, slopes)
+    plot!(p, [-2, 2], a .+ b .* [-2, 2]; color = :black, linewidth = 0.4)
+end
+p
+```
+
+The lines fan out with age: with the correlation so high, the children
+with the highest intercepts also have the steepest slopes.
+
+## Prediction for a new child
+
+A new child (90) scored 18 and 25 at ages 6.5 and 8.5, and its score at
+10.5 is missing; of another (91) nothing is known. With them added, and
+their unknown scores `missing`, the fitted values of their rows are the
+posteriors of their mean scores at each age:
+
+```{julia}
+new_children = DataFrame(id = [90, 90, 90, 91, 91, 91], agegrp = [6.5, 8.5, 10.5, 6.5, 8.5, 10.5],
+                         piat = [18, 25, missing, missing, missing, missing])
+extended = vcat(reading[:, [:id, :agegrp, :piat]], new_children)
+extended.cagegrp = extended.agegrp .- 8.5
+n_extended = maximum(extended.id)
+extended.numid = extended.id
+extended.slopeid = extended.id .+ n_extended
+formula_extended = @inlaformula(piat ~ cagegrp + f(numid, IID2D(2n_extended)) +
+                                f(slopeid, Copy(:numid); weights = cagegrp))
+fit_extended = inla(formula_extended, extended)
+new_rows = extended.id .> 89
+predicted = hcat(extended[new_rows, [:id, :agegrp, :piat]],
+                 fit_extended.summary_fitted_values[new_rows, ["mean", "sd", "0.025quant", "0.975quant"]])
+```
+
+```{julia}
+#| label: fig-prediction
+#| fig-cap: "Posterior means and 95% credible intervals of the mean scores of child 90, who scored 18 and 25 (points), and of child 91, of whom nothing is known."
+p = plot(; xlabel = "age", ylabel = "PIAT score", legend = :topleft, size = (650, 350))
+for (child, style) in ((90, :solid), (91, :dash))
+    rows = predicted.id .== child
+    m = predicted.mean[rows]
+    plot!(p, predicted.agegrp[rows], m;
+          ribbon = (m .- predicted[rows, "0.025quant"], predicted[rows, "0.975quant"] .- m), fillalpha = 0.15,
+          color = :black, linestyle = style, label = "child $child")
+end
+scatter!(p, [6.5, 8.5], [18, 25]; color = :black, label = "")
+```
+
+Child 90 scored less than the average child at 6.5 and 8.5, and its
+predicted mean score at 10.5, about 35.5, is lower than child 91's, about
+41.2, which is the population's line. Its two scores narrow the 95%
+interval at 10.5, from about 38 points wide to about 26. At the ages with
+scores, child 90's posterior means lie between its scores and the
+population's line, shrunk towards it.
+
+## Random slopes as weights
+
+The reaction times of 18 subjects were measured on each of 10 days of
+sleep deprivation [@belenky2003patterns]. As in
+@gomezrubio2020bayesianinference [sec. 4.5], they are rescaled to
+seconds:
+
+```{julia}
+sleepstudy.Reaction = sleepstudy.Reaction ./ 1000
+describe(sleepstudy, :min, :median, :mean, :max)
+```
+
+A random slope can also be given as a weighted `IID` effect: in
+`f(Subject, IID(); weights = Days)` the weights multiply each subject's
+effect, which is then the slope of its line. With a random intercept as
+well, the index is repeated under another name, as two `f()` terms cannot
+share one [@faraway2024worked]. Here the intercepts and the slopes are
+independent:
+
+```{julia}
+sleepstudy.Subject_slope = sleepstudy.Subject
+fit_intercepts = inla(@inlaformula(Reaction ~ 1 + Days + f(Subject, IID())), sleepstudy; dic = true, waic = true)
+fit_slopes = inla(@inlaformula(Reaction ~ 1 + f(Subject, IID(); weights = Days)), sleepstudy; dic = true,
+                  waic = true)
+fit_both = inla(@inlaformula(Reaction ~ 1 + Days + f(Subject, IID()) + f(Subject_slope, IID(); weights = Days)),
+                sleepstudy; dic = true, waic = true)
+sleep_fits = ["random intercepts" => fit_intercepts, "random slopes" => fit_slopes, "both" => fit_both]
+DataFrame(model = first.(sleep_fits), DIC = [last(f).dic.dic for f in sleep_fits],
+          WAIC = [last(f).waic.waic for f in sleep_fits])
+```
+
+DIC and WAIC prefer the model with both random intercepts and random
+slopes, by more than 30 over the model with random slopes alone, which
+@gomezrubio2020bayesianinference fits, and by about 50 or more over the
+model with random intercepts alone. With both, the reaction time rises
+by about 10.5 ms a day of sleep deprivation, with a 95% credible interval
+from 7.2 to 13.8 ms, and the subjects' slopes vary around it with a
+standard deviation of about 6 ms a day:
+
+```{julia}
+fit_both.summary_fixed
+```
+
+```{julia}
+DataFrame(precision = fit_both.summary_hyperpar.name,
+          sd = [posterior_sd(fit_both.marginals_hyperpar[k]) for k in fit_both.summary_hyperpar.name])
+```
+
+## Comparison with lme4
+
+The [R vignette](R/14_longitudinal_mixed.qmd) fits the same models with
+lme4, by restricted maximum likelihood (REML) [@bates2015fitting], and
+writes its estimates to `R/results_lme4.json`. Here they are beside the
+posterior means of the same quantities:
+
+```{julia}
+lme4 = JSON.parsefile("R/results_lme4.json")
+names_reading = fit_reading.summary_hyperpar.name
+inla_reading = [fit_reading.summary_fixed.mean; [posterior_sd(fit_reading.marginals_hyperpar[k]) for k in names_reading[2:3]];
+                fit_reading.summary_hyperpar.mean[4]; posterior_sd(fit_reading.marginals_hyperpar[names_reading[1]])]
+names_sleep = fit_both.summary_hyperpar.name
+inla_sleep = [fit_both.summary_fixed.mean; [posterior_sd(fit_both.marginals_hyperpar[k]) for k in names_sleep[[2, 3, 1]]]]
+quantities_reading = ["intercept", "slope", "sd of intercepts", "sd of slopes", "correlation", "sd of errors"]
+quantities_sleep = ["intercept", "slope", "sd of intercepts", "sd of slopes", "sd of errors"]
+vcat(DataFrame(data = "reading", quantity = quantities_reading, lme4 = [lme4["reading"][q] for q in quantities_reading],
+               INLA = inla_reading),
+     DataFrame(data = "sleep", quantity = quantities_sleep, lme4 = [lme4["sleep"][q] for q in quantities_sleep],
+               INLA = inla_sleep))
+```
+
+The fixed effects agree closely with lme4's, and for the sleep data to
+the digits shown: every subject was measured on the same days, and then
+the estimates of the fixed effects do not depend on the variances. The
+posterior means of the standard deviations differ from lme4's estimates
+by less than 10%. The correlation of the reading data differs more:
+three scores per child say little about it, and its posterior, from 0.82
+to 0.99, leans on the Wishart prior; lme4's estimate, 0.83, is at its
+lower end.
+
+## Comparison with R-INLA
+
+The [R vignette](R/14_longitudinal_mixed.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+fit_reading_compat = inla(formula_reading, reading; dic = true, waic = true, numerics = compat)
+comparison_table(fit_reading, fit_reading_compat, "reading")
+```
+
+```{julia}
+fit_both_compat = inla(@inlaformula(Reaction ~ 1 + Days + f(Subject, IID()) +
+                                    f(Subject_slope, IID(); weights = Days)),
+                       sleepstudy; dic = true, waic = true, numerics = compat)
+comparison_table(fit_both, fit_both_compat, "both")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, with their
+DIC and WAIC. The official build differs from the forked one by up to
+3.4e-4 posterior standard deviations, through a fix that the R vignette's
+section "Official and forked R-INLA" names. The default numerics differ
+from R-INLA by up to 0.06 posterior standard deviations, in the quantiles
+of the hyperparameters, apart from the fit with the two new children:
+there R-INLA's marginal of the correlation is lighter in its lower tail
+(its 2.5% quantile is 0.84, against 0.82 in the fit without them),
+whereas the default numerics give the two fits nearly the same marginal.
+Their log marginal likelihoods are 1.3 above R-INLA's for the sleep
+data's model, with three hyperparameters, and 2.2 above for the reading
+model, with four, as R-INLA's estimate includes an offset that depends on
+its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the reading scores of 89 children and the reaction times of 18
+   sleep-deprived subjects.
+2. Gave each child a correlated random intercept and slope, through an
+   `IID2D` effect and a copy, with R-INLA's Wishart prior on their
+   precision matrix.
+3. Turned the precisions into standard deviations, and drew each child's
+   line.
+4. Predicted the scores of a new child from two of its scores, and of a
+   child of whom nothing is known.
+5. Gave random slopes as weighted `IID` effects, and compared models with
+   random intercepts, slopes or both by DIC and WAIC.
+6. Compared the fits with lme4's, and with R-INLA's official and forked
+   builds.
+
+## References
+
+::: {#refs}
+:::
