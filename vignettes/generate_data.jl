@@ -110,6 +110,36 @@ const generators = Dict{String, Function}(
         out(DataFrame(; id, time = t, trt, y_gauss, y_count, y_binary, y_zip, positive, level, y_cens, censored, y_ord),
             "42_longitudinal_markers", "markers.csv")
     end,
+    # Competing risks and an illness-death model, after the simulations of
+    # Rustand, van Niekerk, Krainski and Rue (2026, secs 2.8 and 2.9), with
+    # constant hazards. Competing risks: 300 subjects, half of them treated,
+    # two causes of hazards 0.5 exp(0.5 trt) and 0.3 exp(-0.5 trt), followed
+    # for 4 years. Illness-death: 500 subjects, half of them treated, falling
+    # ill at rate 0.5 exp(1.2 trt) and dying healthy at rate 0.3 exp(-0.2 trt)
+    # within 4 years, and the ill dying at rate 0.1 exp(-1.5 trt), followed for
+    # 4 years after falling ill. Times in years, to 4 decimals.
+    "40_competing_risks_multistate" => function ()
+        dir = "40_competing_risks_multistate"
+        rng = Xoshiro(20261240)
+        times(rate) = round.(randexp(rng, length(rate)) ./ rate; digits = 4)
+        half(n) = shuffle(rng, [ones(Int, n ÷ 2); zeros(Int, n - n ÷ 2)])
+        n = 300
+        trt = half(n)
+        t1, t2 = times(0.5 .* exp.(0.5 .* trt)), times(0.3 .* exp.(-0.5 .* trt))
+        time = min.(t1, t2, 4.0)
+        out(DataFrame(id = 1:n, trt = trt, time = time, event1 = Int.(t1 .== time .< 4),
+                      event2 = Int.(t2 .== time .< 4)), dir, "competing.csv")
+        n = 500
+        trt = half(n)
+        t12, t13 = times(0.5 .* exp.(1.2 .* trt)), times(0.3 .* exp.(-0.2 .* trt))
+        time1 = min.(t12, t13, 4.0)
+        ill = Int.(t12 .== time1 .< 4)
+        t23 = time1 .+ times(0.1 .* exp.(-1.5 .* trt))
+        time2 = [i == 1 ? round(min(t, s + 4); digits = 4) : missing for (i, t, s) in zip(ill, t23, time1)]
+        dead2 = [i == 1 ? Int(t < s + 4) : missing for (i, t, s) in zip(ill, t23, time1)]
+        out(DataFrame(id = 1:n, trt = trt, time1 = time1, ill = ill, dead1 = Int.(t13 .== time1 .< 4),
+                      time2 = time2, dead2 = dead2), dir, "illness_death.csv")
+    end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
     # observed with noise of sd 0.2.
