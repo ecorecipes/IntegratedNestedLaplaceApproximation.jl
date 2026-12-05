@@ -94,8 +94,8 @@ domain <- cbind(c(0, 1, 1, 0.7, 0), c(0, 0, 0.7, 1, 1))
 mesh_case("vignette05_spdetoy", loc.domain = domain, max.edge = c(0.092, 0.2))
 
 ## Vignette 17: the spde book's meshes (rainfall, leukaemia, space-time).
-v17 <- file.path("vignettes", "17_spde_book")
-parana <- read.csv(file.path(v17, "parana.csv"))
+v57 <- file.path("vignettes", "57_spacetime_spde")   # old 17's parana.csv coordinates, as text, row for row
+parana <- read.csv(file.path(v57, "parana_stations.csv"))
 coords <- cbind(parana$longitude, parana$latitude)
 mesh_case("vignette17_rain", loc = coords, max.edge = c(0.3, 1), offset = c(1e-5, 1.5), cutoff = 0.1,
           boundary = fm_nonconvex_hull(coords, convex = 0.3, concave = 0.3, format = "fm"))
