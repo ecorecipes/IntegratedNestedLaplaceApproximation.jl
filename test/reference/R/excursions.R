@@ -5,7 +5,8 @@
 ##   field on a 20 x 20 lattice mesh observed at 100 random locations under
 ##   Gaussian noise of known variance, whose Gaussian posterior (mean and
 ##   sparse precision) excursions() (also with the quantile correction),
-##   contourmap() and gaussint() analyse;
+##   contourmap() and gaussint() analyse, and whose sets continuous() puts
+##   on the mesh (the paper's Section 3.3);
 ## * the example of excursions.inla's documentation: an AR(1) process with a
 ##   covariate, observed at 50 of its 100 times, fitted by R-INLA with a
 ##   stack of observations and predictions, its "pred" rows analysed by every
@@ -33,13 +34,15 @@ Y <- as.vector(A %*% field + rnorm(100) * sqrt(sigma2.e))
 Q.post <- Q + (t(A) %*% A) / sigma2.e
 mu.post <- as.vector(solve(Q.post, (t(A) %*% Y) / sigma2.e))
 
-exc <- function(type) {
-    r <- excursions(mu = mu.post, Q = Q.post, alpha = 0.1, type = type, u = 0, F.limit = 1, n.iter = n_iter,
-                    seed = 1, max.threads = 1)
+exc_objects <- lapply(c(above = ">", below = "<", avoiding = "!=", contour = "="), function(type) {
+    excursions(mu = mu.post, Q = Q.post, alpha = 0.1, type = type, u = 0, F.limit = 1, n.iter = n_iter, seed = 1,
+               max.threads = 1)
+})
+exc <- function(r) {
     list(F = golden_vec(r$F), F_error = golden_vec(r$meta$Fe), E = golden_vec(r$E), M = golden_vec(r$M),
          G = golden_vec(r$G), rho = golden_vec(r$rho), vars = golden_vec(r$vars))
 }
-excursion_sets <- list(above = exc(">"), below = exc("<"), avoiding = exc("!="), contour = exc("="))
+excursion_sets <- lapply(exc_objects, exc)
 ## The quantile correction, for marginals with heavier tails than the Gaussian's.
 rho.qc <- pnorm(mu.post / sqrt(1.5 * excursion_sets$above$vars))
 r.qc <- excursions(mu = mu.post, Q = Q.post, alpha = 0.1, type = ">", u = 0, F.limit = 1, n.iter = n_iter, seed = 1,
@@ -62,6 +65,31 @@ P2 <- lapply(1:4, function(k) {
 
 gi <- gaussint(mu = mu.post, Q = Q.post, a = mu.post - 1, b = mu.post + 1, n.iter = n_iter, seed = 1,
                max.threads = 1)
+
+## The sets on the mesh (the paper's continuous(res.exc, mesh, alpha = 0.1)):
+## the area of each set (sp's polygons, holes subtracted), for each type of
+## region and the contour map, each interpolation; for the contour map P0
+## with 0 to 3 subdivisions (the log interpolation's depends on them); and
+## the interpolated functions with one subdivision.
+set_areas <- function(sp) {
+    lapply(setNames(names(sp), names(sp)), function(k) {
+        sum(sapply(sp[k]@polygons[[1]]@Polygons, function(p) if (p@hole) -p@area else p@area))
+    })
+}
+interpolate <- function(object, method, subdivisions = 1) {
+    continuous(object, mesh, alpha = 0.1, method = method, subdivisions = subdivisions, output = "sp")
+}
+continuous_sets <- lapply(c(exc_objects, list(contourmap = cm)), function(object) {
+    lapply(c(log = "log", linear = "linear", step = "step"), function(method) {
+        s <- interpolate(object, method)
+        out <- list(areas = set_areas(s$M))
+        if (!is.null(s$P0)) out$P0 <- sapply(0:3, function(k) interpolate(object, method, k)$P0)
+        out
+    })
+})
+fine <- interpolate(cm, "log")
+continuous_function <- list(loc = golden_matrix(fine$F.geometry$loc[, 1:2]), contourmap = golden_vec(fine$F),
+                            contourmap_G = golden_vec(fine$G), contour = golden_vec(interpolate(exc_objects$contour, "log")$F))
 
 ## --- excursions.inla's example: an AR(1) process with a covariate.
 set.seed(20261205)
@@ -118,13 +146,15 @@ e.rw <- excursions.inla(r.rw, name = "t", u = 0, type = ">", method = "EB", alph
 write_golden("excursions",
              inputs = list(n_iter = n_iter,
                            jss = list(mu_post = golden_vec(mu.post), Q_post = golden_sparse(Q.post),
-                                      rho_qc = golden_vec(rho.qc)),
+                                      rho_qc = golden_vec(rho.qc), mesh_loc = golden_matrix(mesh$loc[, 1:2]),
+                                      mesh_tv = golden_matrix(mesh$graph$tv)),
                            ar1 = list(y_obs = Y.obs, obs_loc = obs.loc, mu = mu, n = n),
                            rw1 = list(y = y.rw)),
              output = list(jss = list(excursions = excursion_sets, contourmap = contour_map, P2_levels = P2,
-                                      gaussint = list(P = gi$P, E = gi$E)),
+                                      gaussint = list(P = gi$P, E = gi$E), continuous = continuous_sets,
+                                      continuous_function = continuous_function),
                            ar1 = list(methods = methods, contourmaps = maps, pred_rows = pred,
                                       summary_hyperpar = golden_df(r$summary.hyperpar),
                                       summary_fixed = golden_df(r$summary.fixed)),
                            rw1 = list(F = golden_vec(e.rw$F), rho = golden_vec(e.rw$rho), theta = golden_vec(r.rw$mode$theta))),
-             description = "excursions 2.5.11: the JSS paper's Gaussian SPDE example (excursions, contourmap, gaussint) and excursions.inla's AR(1) example (EB, QC, NI, NIQC, iNIQC; contourmap.inla EB and QC); excursions.inla on a constrained rw1")
+             description = "excursions 2.5.11: the JSS paper's Gaussian SPDE example (excursions, contourmap, gaussint, continuous) and excursions.inla's AR(1) example (EB, QC, NI, NIQC, iNIQC; contourmap.inla EB and QC); excursions.inla on a constrained rw1")
