@@ -229,6 +229,14 @@ exports <- list(
     "38_frailty_recurrent" = function() {
         data(Kidney, package = "INLA")
         out(Kidney, "38_frailty_recurrent", "kidney.csv")
+    },
+    "28_additive_models" = function() {
+        data(Munich, package = "INLA")
+        names(Munich) <- gsub(".", "_", names(Munich), fixed = TRUE)
+        out(Munich, "28_additive_models", "munich.csv")
+        file.copy(system.file("demodata/munich.graph", package = "INLA"), file.path("28_additive_models", "munich.graph"),
+                  overwrite = TRUE)
+        cat("wrote", file.path("28_additive_models", "munich.graph"), "\n")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
