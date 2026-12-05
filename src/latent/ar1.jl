@@ -1,34 +1,47 @@
 """
-    AR1(n = 0; cyclic = false, precision = nothing, rho = nothing)
+    AR1(n = 0; cyclic = false, precision = nothing, rho = nothing, mean = nothing)
 
 Stationary first-order autoregressive process (R-INLA's `ar1`) with marginal
-precision `κ` and lag-one correlation `ρ`:
-`x₁ ~ N(0, 1/κ)`, `xₜ = ρxₜ₋₁ + εₜ`, `εₜ ~ N(0, (1 - ρ²)/κ)`. With
+precision `κ`, lag-one correlation `ρ` and mean `μ`:
+`x₁ ~ N(μ, 1/κ)`, `xₜ - μ = ρ(xₜ₋₁ - μ) + εₜ`, `εₜ ~ N(0, (1 - ρ²)/κ)`. With
 `q = κ/(1 - ρ²)`, `Q` is tridiagonal with `Q₁₁ = Qₙₙ = q`, `Qₜₜ = q(1 + ρ²)`
 and `Qₜ,ₜ₊₁ = -qρ`. The cyclic version has `Qₜₜ = q(1 + ρ²)` everywhere and
 wraps around.
 
-Hyperparameters: log precision `log κ` (`LogGamma(1, 5e-5)`, initial 4) and
-`log((1 + ρ)/(1 - ρ))` (`GaussianPrior(0, 0.15)`, initial 2). R-INLA's third,
-fixed mean hyperparameter is not supported yet.
+Hyperparameters, in R-INLA's order: log precision `log κ` (`LogGamma(1, 5e-5)`,
+initial 4), `log((1 + ρ)/(1 - ρ))` (`GaussianPrior(0, 0.15)`, initial 2) and
+the mean `μ` itself (`"Mean"`, `GaussianPrior(0, 1)`, initial 0, fixed).
+`mean = (fixed = false,)` frees the mean (R-INLA's
+`hyper = list(mean = list(fixed = FALSE))`), as for the level of the log
+volatility of a stochastic volatility model; `mean = (value = 1.5,)` fixes it
+at another value. The mean enters the prior of `x` as R-INLA's `mfunc` does
+([`prior_mean`](@ref)), not `Q` or the normalising constant.
 """
 struct AR1 <: AbstractLatentModel
     n::Int
     cyclic::Bool
     precision::Hyperparameter
     rho::Hyperparameter
+    mean::Hyperparameter
 end
 
 default_ar1_rho() = Hyperparameter("Rho_intern", CorrelationTransform(), GaussianPrior(0.0, 0.15), 2.0; user_name = "Rho")
+default_ar1_mean() = Hyperparameter("Mean", IdentityTransform(), GaussianPrior(0.0, 1.0), 0.0; fixed = true)
 
-function AR1(n::Integer = 0; cyclic::Bool = false, precision = nothing, rho = nothing)
-    return AR1(n, cyclic, override(default_log_precision(), precision), override(default_ar1_rho(), rho))
+function AR1(n::Integer = 0; cyclic::Bool = false, precision = nothing, rho = nothing, mean = nothing)
+    return AR1(n, cyclic, override(default_log_precision(), precision), override(default_ar1_rho(), rho),
+               override(default_ar1_mean(), mean))
 end
 
-bind(m::AR1, n::Integer) = AR1(n, m.cyclic, m.precision, m.rho)
+bind(m::AR1, n::Integer) = AR1(n, m.cyclic, m.precision, m.rho, m.mean)
 
 nlatent(m::AR1) = m.n
-hyperparameters(m::AR1) = [m.precision, m.rho]
+hyperparameters(m::AR1) = [m.precision, m.rho, m.mean]
+
+# R-INLA gives every ar1 term its mfunc; a mean fixed at zero adds nothing.
+has_prior_mean(m::AR1) = !(m.mean.fixed && iszero(m.mean.initial))
+# mfunc_ar1: the internal value θ₃ at every node.
+prior_mean(m::AR1, θ) = fill(θ[3], m.n)
 
 function precision(m::AR1, θ)
     n = m.n

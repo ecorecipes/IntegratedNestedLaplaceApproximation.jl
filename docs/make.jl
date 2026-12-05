@@ -18,6 +18,7 @@ makedocs(;
             "Fitting models" => "guide/models.md",
             "R-INLA models" => "guide/inla.md",
             "Porting from R-INLA" => "guide/porting.md",
+            "Model averaging and INLA within MCMC" => "guide/model_averaging.md",
             "Spatial models" => "guide/spatial.md",
             "inlabru models" => "guide/bru.md",
             "inlabru and fmesher coverage" => "guide/inlabru_coverage.md",
