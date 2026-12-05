@@ -28,6 +28,13 @@ of the last evaluation (R-INLA's store, left by the skewness scales). A
 configuration with `log π̃(θⱼ) - log π̃(θ*) < log(0.001/0.999)` is
 early-stopped. Without hyperparameters R-INLA keeps its single evaluation,
 and so does `INLACompat`.
+
+Where the Laplace approximation fails at a point, R-INLA's program stops,
+and so does `INLACompat` (and where its value is NaN, with an error). Under
+[`ExactNumerics`](@ref) such a point, and one whose `log π̃` is not finite,
+is left out, with a warning that counts them (once per fit): the weights of
+the others are normalised without it, in the mixture and in the marginal
+likelihood's quadrature, whose numerator and reference both leave it out.
 """
 function explore_design(lp::LogPosterior, mode::ThetaMode, design::IntegrationDesign)
     θs, zs, logw = design_points(design, mode, lp.numerics)
@@ -38,10 +45,22 @@ function explore_design(lp::LogPosterior, mode::ThetaMode, design::IntegrationDe
     compat = lp.numerics isa INLACompat
     x0 = compat ? lp.store : lp.best_mode
     configurations = ThetaConfiguration[]
+    failed = Vector{Float64}[]
     for (θ, z, lw) in zip(θs, zs, logw)
         step_factor = compat ? newton_step_factor(lp, false) : (x0 === nothing ? 0.1 : 1.0)
-        r = laplace(lp.model, θ; numerics = lp.numerics, cmin = lp.cmin, x0 = x0, tolerance = lp.tolerance,
-                    step_factor = step_factor, control = lp.control)
+        evaluate() = laplace(lp.model, θ; numerics = lp.numerics, cmin = lp.cmin, x0 = x0, tolerance = lp.tolerance,
+                             step_factor = step_factor, control = lp.control)
+        r = compat ? evaluate() : try
+            evaluate()
+        catch err
+            err isa Union{PosDefException, ErrorException, DomainError} || rethrow()
+            nothing
+        end
+        if r === nothing || !(compat || isfinite(r.log_posterior))
+            push!(failed, θ)
+            continue
+        end
+        isnan(r.log_posterior) && error("log π̃(θ | y) is NaN at θ = $θ, a point of the integration design")
         if compat
             # Each configuration is an evaluation of R-INLA's, which counts
             # and may improve on the best point by rounding.
@@ -54,7 +73,20 @@ function explore_design(lp::LogPosterior, mode::ThetaMode, design::IntegrationDe
         # design's z is zero; otherwise the design's own z is kept.
         push!(configurations, ThetaConfiguration(θ, compat ? z_from_theta(mode, θ) : z, r.log_posterior, lw, stopped, r))
     end
+    isempty(configurations) &&
+        error("the Laplace approximation failed at each of the $(length(θs)) points of the integration design, the " *
+              "first at θ = $(first(failed))")
+    isempty(failed) || warn_failed_design_points(failed, length(θs))
     return configurations
+end
+
+# ExactNumerics leaves out the design's points where the Laplace approximation fails (explore_design).
+function warn_failed_design_points(failed, total)
+    first_warning(:design_points) || return nothing
+    @warn "The Laplace approximation failed at $(length(failed)) of the $total points of the integration design " *
+          "(the first at θ = $(first(failed))), which are left out; the others' weights are normalised without them " *
+          "(said once per fit)"
+    return nothing
 end
 
 """

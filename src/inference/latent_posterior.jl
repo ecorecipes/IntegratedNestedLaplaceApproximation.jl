@@ -243,20 +243,40 @@ function vb_mean_correction(model::LatentGaussianModel, θ::AbstractVector, r::L
         gradient = M' * (Qp * x .- bp .+ model.A' * score)
         H = M' * ((Qp + model.A' * Diagonal(curvature) * model.A) * M)
         δ = levenberg_marquardt_step(Symmetric((H .+ H') ./ 2), gradient)
-        (δ === nothing || any(isnan, δ)) && return x̂
+        δ === nothing && return vb_mean_abandoned(x̂, θ, :indefinite)
+        any(isnan, δ) && return vb_mean_abandoned(x̂, θ, :nan)
         Δ = M * δ
         err = maximum(abs.(Δ) ./ sd)
         Δ .= clamp.(Δ, -5.001 .* sd, 5.001 .* sd)
         push!(errors, err)
         k = length(errors)
-        k >= 4 && errors[k] > errors[k - 1] > errors[k - 2] > errors[k - 3] && return x̂
+        k >= 4 && errors[k] > errors[k - 1] > errors[k - 2] > errors[k - 3] &&
+            return vb_mean_abandoned(x̂, θ, :growing)
         x .+= Δ
-        maximum(abs.(x .- x̂) ./ sd) >= emergency && return x̂
-        err < tolerance && break
+        maximum(abs.(x .- x̂) ./ sd) >= emergency && return vb_mean_abandoned(x̂, θ, :emergency; emergency)
+        err < tolerance && return x
         # the floor of rounding: steps that no longer shrink
-        k >= 2 && err >= errors[k - 1] / 2 && err < sqrt(tolerance) && break
+        k >= 2 && err >= errors[k - 1] / 2 && err < sqrt(tolerance) && return x
     end
+    warn_vb_mean(θ, :unconverged, "did not converge in $iter_max steps; its last step is kept")
     return x
+end
+
+# The VB correction of the mean gives up, or stops short of its fixed point,
+# without a sign in its result; it warns, once per fit for each reason.
+const VB_MEAN_ABANDONED = (indefinite = "no λ up to 10⁸ makes its Newton matrix H + λI positive definite",
+                           nan = "a step was NaN", growing = "its steps grew three times in a row")
+
+function vb_mean_abandoned(mode, θ, reason::Symbol; emergency = nothing)
+    why = reason === :emergency ? "it moved a node by $emergency posterior sds or more" : VB_MEAN_ABANDONED[reason]
+    warn_vb_mean(θ, reason, "was abandoned, and the Laplace mode kept: $why")
+    return mode
+end
+
+function warn_vb_mean(θ, reason::Symbol, what::AbstractString)
+    first_warning(Symbol(:vb_mean_, reason)) || return nothing
+    @warn "The VB correction of the latent mean at θ = $θ $what (said once per fit for this reason)"
+    return nothing
 end
 
 """

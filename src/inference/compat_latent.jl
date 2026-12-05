@@ -283,7 +283,7 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
             gradient[i] += idxval_dot(pre.cols[i], bb)
         end
         δ = fused_gemv(1.0, MMinv, fused_gemv(-1.0, Mt, gradient))
-        any(isnan, δ) && return x0
+        any(isnan, δ) && return vb_mean_abandoned(x0, r.θ, :nan)
         cyclic = false
         if iter > 0
             s0 = s1 = 0.0
@@ -305,10 +305,16 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
         end
         push!(errors, err)
         k = length(errors)
-        k >= 4 && errors[k] > errors[k - 1] > errors[k - 2] > errors[k - 3] && return x0
+        k >= 4 && errors[k] > errors[k - 1] > errors[k - 2] > errors[k - 3] &&
+            return vb_mean_abandoned(x0, r.θ, :growing)
         x .+= Δ
-        maximum(abs.(x .- x0) ./ sd) >= emergency && return x0
-        (err < 0.01 || iter == iter_max - 1 || cyclic) && break
+        maximum(abs.(x .- x0) ./ sd) >= emergency && return vb_mean_abandoned(x0, r.θ, :emergency; emergency)
+        (err < 0.01 || cyclic) && break
+        if iter == iter_max - 1
+            warn_vb_mean(r.θ, :unconverged, "stopped after $iter_max steps, its last moving a node by $err posterior " *
+                                            "sds (R-INLA stops below 0.01); the last step is kept")
+            break
+        end
     end
     return x
 end
