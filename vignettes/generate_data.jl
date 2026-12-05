@@ -70,6 +70,22 @@ const generators = Dict{String, Function}(
         y = round.(f .+ 0.5 .* randn(rng, length(x)); digits = 4)
         out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "07_scaling_igmrf", "smooth.csv")
     end,
+    # Discrete choices among three alternatives by a multinomial logit, after
+    # Serafini's R-INLA vignette "Multinomial logit models with INLA": a
+    # price for each alternative with a generic coefficient (-1), an income
+    # for each individual with alternative-specific coefficients (0, 0.5, 1)
+    # and alternative-specific constants (0, 0.5, 1.5), for 1000 individuals.
+    "21_ordinal_multinomial" => function ()
+        rng = Xoshiro(20261204)
+        n = 1000
+        price = round.(hcat(2 .+ 0.5 .* randn(rng, n), 3 .+ 0.5 .* randn(rng, n), 4 .+ 0.5 .* randn(rng, n)); digits = 2)
+        income = round.(randn(rng, n); digits = 3)
+        V = [0.0 0.5 1.5] .- price .+ income .* [0.0 0.5 1.0]
+        P = exp.(V) ./ sum(exp.(V); dims = 2)
+        choice = [findfirst(>=(rand(rng)), cumsum(P[i, :])) for i in 1:n]
+        out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
+                      choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
+    end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],
     # observed with noise of sd 0.2.

@@ -1,0 +1,396 @@
+---
+title: "Ordinal and multinomial responses"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+An **ordinal** response falls in one of $K$ ordered classes, such as a
+rating from 1 to 5. The **proportional odds model**
+[@mccullagh1980regression] treats it as a coarsened logistic variable:
+with increasing **cut points** $\alpha_1 < \dots < \alpha_{K-1}$,
+
+$$
+P(Y_i \le k) = \operatorname{logit}^{-1}(\alpha_k - \eta_i), \qquad k = 1, \dots, K - 1,
+$$
+
+so a larger linear predictor $\eta_i$ moves the response to higher
+classes, and $e^{\beta}$ multiplies the odds of a higher class against a
+lower one at every cut point alike. The linear predictor has no
+intercept, which the cut points absorb.
+
+A **multinomial** response is a choice among unordered alternatives.
+The multinomial logit model gives individual $i$ the utility
+$V_{ij} = \mathbf{x}_{ij}^\top \boldsymbol\beta$ for alternative $j$ and
+the choice probabilities
+
+$$
+P(Y_i = j) = \frac{\exp(V_{ij})}{\sum_l \exp(V_{il})}.
+$$
+
+Its likelihood is that of Poisson counts $y_{ij}$, 1 for the chosen
+alternative and 0 for the others, with a free intercept $\phi_i$ for
+each individual: the **multinomial–Poisson transformation**
+[@baker1994multinomial],
+
+$$
+y_{ij} \sim \text{Poisson}(\exp(\phi_i + V_{ij})).
+$$
+
+| Model | Julia (R-INLA) |
+|:--|:--|
+| proportional odds | `CumulativeOrdinal()` (`pom`), cut points as hyperparameters with a Dirichlet prior |
+| multinomial logit | `Poisson()` with `f(id, IID(...))` of fixed, tiny precision |
+
+The vignette follows @rustand2026bayesian [§3.8] for the proportional
+odds model, applied to the wine tasting data of @randall1989analysis
+from R's ordinal package [@christensen2026ordinal], and the R-INLA
+vignette of @serafini2024multinomial for the multinomial logit model,
+with simulated choices. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+checked against R's ordinal and survival packages
+[@christensen2026ordinal; @therneau2026survival], with figures drawn by
+Plots.jl [@christ2023plots]. The
+[R vignette](R/21_ordinal_multinomial.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, JSON, Plots, Random, Statistics
+```
+
+## Data
+
+Nine judges rated the bitterness of wines on a scale of 1 (least) to 5
+(most bitter), two bottles from each of four conditions of making them:
+a cold or warm temperature during crushing (`temp`), with or without
+contact of the juice with the skins (`contact`)
+[@randall1989analysis]. R's ordinal package [@christensen2026ordinal]
+has the 72 ratings; it is distributed under the GNU General Public
+License, so the data are not part of this repository: the
+[R vignette](R/21_ordinal_multinomial.qmd) writes them to the CSV file
+read here (render it first).
+
+```{julia}
+wine = CSV.read("wine.csv", DataFrame)
+first(wine, 6)
+```
+
+```{julia}
+wine.condition = wine.temp .* " " .* wine.contact
+sort(unstack(combine(groupby(wine, [:rating, :condition]), nrow => :n), :condition, :n; fill = 0), :rating)
+```
+
+Warm crushing and contact with the skins both make the wine more
+bitter: the cold wines without contact are rated 1 to 3, the warm ones
+with contact 2 to 5.
+
+The choices are simulated by `generate_data.jl`, after
+@serafini2024multinomial: 1000 individuals choose one of three
+alternatives, A, B and C, whose prices (`price_A`, `price_B`,
+`price_C`) vary between individuals, as does their income (`income`):
+
+```{julia}
+choices = CSV.read("choices.csv", DataFrame)
+first(choices, 6)
+```
+
+```{julia}
+combine(groupby(choices, :choice), nrow => :n)
+```
+
+## The models
+
+### Proportional odds with judges
+
+Each judge has a random effect $b_j$, for a tendency to rate wines more
+or less bitter:
+
+$$
+\eta_i = \beta_1\, \text{warm}_i + \beta_2\, \text{contact}_i + b_{j(i)}, \qquad b_j \sim N(0, \sigma_b^2).
+$$
+
+The coefficients have the package's default prior, R-INLA's,
+$N(0, 1000)$; the judges' standard deviation a penalised complexity
+prior [@simpson2017penalising] with $P(\sigma_b > 3) = 0.01$, as a
+standard deviation of 3 on the logit scale would be large; and the cut
+points R-INLA's Dirichlet prior: the class probabilities at $\eta = 0$
+are Dirichlet with parameters 3. The covariates are indicators, as the
+model has no intercept:
+
+```{julia}
+wine.warm = Int.(wine.temp .== "warm")
+wine.contact_yes = Int.(wine.contact .== "yes")
+```
+
+### Multinomial logit
+
+The utility of alternative $j$ for individual $i$ has an
+**alternative-specific** covariate with a generic coefficient, the
+price, and an **individual-specific** covariate with
+alternative-specific coefficients, the income, plus alternative-specific
+constants:
+
+$$
+V_{ij} = \alpha_j + \beta\, \text{price}_{ij} + \gamma_j\, \text{income}_i,
+\qquad \alpha_A = \gamma_A = 0.
+$$
+
+Only differences between alternatives matter, as the probabilities are
+unchanged when the same amount is added to every $V_{ij}$, so the
+constants and the income's coefficients of alternative A are zero. The
+data for the Poisson model have one row per individual and alternative,
+with indicators of the alternatives B and C for the constants and the
+income in the column of the alternative:
+
+```{julia}
+alternatives = ["A", "B", "C"]
+long = DataFrame(id = repeat(choices.id; inner = 3), alternative = repeat(alternatives, nrow(choices)))
+long.y = Int.(long.alternative .== repeat(choices.choice; inner = 3))
+long.price = vec(permutedims(Matrix(choices[:, [:price_A, :price_B, :price_C]])))
+income = repeat(choices.income; inner = 3)
+long.asc_B = Int.(long.alternative .== "B")
+long.asc_C = Int.(long.alternative .== "C")
+long.income_B = long.asc_B .* income
+long.income_C = long.asc_C .* income
+first(long, 6)
+```
+
+## Fitting the models
+
+The proportional odds model is the `CumulativeOrdinal()` family, with
+`0 +` to drop the intercept; the number of classes comes from the data,
+and the default prior of the cut points is the Dirichlet prior with
+parameters 3, `DirichletCutpoints(3, K)`, R-INLA's.
+
+```{julia}
+judge_model = IID(; precision = PCPrecision(3, 0.01))
+fit_wine = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_model)), wine;
+                family = CumulativeOrdinal())
+```
+
+The multinomial logit is a Poisson model whose individual intercepts
+$\phi_i$ are an `IID` effect with its log precision fixed at
+$\log 10^{-6}$, so vague that the intercepts are free:
+
+```{julia}
+id_model = IID(; precision = (initial = log(1e-6), fixed = true))
+fit_choice = inla(@inlaformula(y ~ 0 + price + asc_B + asc_C + income_B + income_C + f(id, id_model)), long;
+                  family = Poisson())
+fit_choice.summary_fixed
+```
+
+## Results
+
+### Wine bitterness
+
+On the odds scale, with posterior medians and 95% credible intervals:
+
+```{julia}
+DataFrame(name = fit_wine.summary_fixed.name, median = exp.(fit_wine.summary_fixed[!, "0.5quant"]),
+          lower = exp.(fit_wine.summary_fixed[!, "0.025quant"]), upper = exp.(fit_wine.summary_fixed[!, "0.975quant"]))
+```
+
+Warm crushing multiplies the odds of a more bitter rating by about 7.5,
+and contact with the skins by about 3. The judges differ: the posterior of their standard
+deviation, from that of their precision,
+
+```{julia}
+σ = transform_marginal(t -> exp(-t / 2), fit_wine.internal_marginals_hyperpar["Log precision for judge"])
+(mean = mean(σ), lower = quantile(σ, 0.025), median = quantile(σ, 0.5), upper = quantile(σ, 0.975))
+```
+
+has a mean of about 0.95 on the logit scale. R's ordinal package fits the same model by maximum
+likelihood with `clmm()`, with the Laplace approximation of the judges'
+effects [@christensen2026ordinal]; the
+[R vignette](R/21_ordinal_multinomial.qmd) writes its estimates to
+`R/results_clmm.json`:
+
+```{julia}
+clmm = JSON.parsefile("R/results_clmm.json")
+```
+
+Its estimates are larger: 3.06 for warm crushing and 1.83 for contact,
+against posterior means of about 2.0 and 1.1, and 1.13 for the judges'
+standard deviation. The difference comes mostly from the prior of the
+cut points (see below).
+
+### Cut points and class probabilities
+
+The cut points are $\alpha_1 = \theta_1$ and
+$\alpha_k = \alpha_{k-1} + e^{\theta_k}$, so their posteriors, and those
+of the class probabilities, come from joint samples of the
+hyperparameters and the coefficients. `posterior_sample` draws 4000,
+with a seeded random number generator; the hyperparameters' rows of
+`theta`, on the internal scale, are the four $\theta_k$, then the
+judges' log precision:
+
+```{julia}
+samples = posterior_sample(Xoshiro(1), fit_wine, 4000)
+alpha = cumsum(vcat(samples.theta[1:1, :], exp.(samples.theta[2:4, :])); dims = 1)
+beta = vcat(samples["warm"], samples["contact_yes"])
+DataFrame(cutpoint = 1:4, mean = vec(mean(alpha; dims = 2)), sd = vec(std(alpha; dims = 2)))
+```
+
+The class probabilities of the four conditions, for an average judge
+($b_j = 0$), are differences of the cumulative probabilities
+(@fig-classes):
+
+```{julia}
+#| label: fig-classes
+#| fig-cap: "Posterior means and 95% credible intervals of the probabilities of each rating, for an average judge, under the four conditions."
+inverse_logit(x) = 1 / (1 + exp(-x))
+conditions = [("cold, no contact", 0, 0), ("cold, contact", 0, 1), ("warm, no contact", 1, 0), ("warm, contact", 1, 1)]
+classes = reduce(vcat, map(conditions) do (condition, warm, contact)
+    η = warm .* beta[1, :] .+ contact .* beta[2, :]
+    cumulative = vcat(inverse_logit.(alpha .- η'), ones(1, size(alpha, 2)))
+    p = cumulative .- vcat(zeros(1, size(alpha, 2)), cumulative[1:4, :])
+    DataFrame(condition = condition, rating = 1:5, mean = vec(mean(p; dims = 2)),
+              lower = [quantile(p[k, :], 0.025) for k in 1:5], upper = [quantile(p[k, :], 0.975) for k in 1:5])
+end)
+panels = map(conditions) do (condition, _, _)
+    c = classes[classes.condition .== condition, :]
+    p = bar(c.rating, c.mean; color = :grey80, linecolor = :grey80, label = "", title = condition, titlefontsize = 9,
+            ylims = (0, 0.8), xlabel = "rating", ylabel = condition == "cold, no contact" ? "probability" : "")
+    scatter!(p, c.rating, c.mean; yerror = (c.mean .- c.lower, c.upper .- c.mean), markersize = 0,
+             color = :black, markerstrokecolor = :black, label = "")
+end
+plot(panels...; layout = (1, 4), size = (800, 300))
+```
+
+A cold wine without contact is most likely rated 2, with probability
+about 0.45, and a warm wine with contact 4 or 5, about 0.34 each.
+
+### The prior of the cut points
+
+The Dirichlet prior with parameters $a$ acts like about $a$ extra
+ratings in each class at $\eta = 0$, where 18 of the 72 ratings lie
+(cold wines without contact). With $a = 3$ it pulls the class
+probabilities there towards equal ones, and so the cut points together
+and the coefficients towards zero. With $a = 1$, a uniform distribution
+of the class probabilities, the estimates move towards `clmm()`'s; the
+prior is the hyperparameter `theta1`'s, given with the number of
+classes:
+
+```{julia}
+fit_wine_flat = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_model)), wine;
+                     family = Likelihood(CumulativeOrdinal(); classes = 5, theta1 = DirichletCutpoints(1, 5)))
+judge_sd(fit) = mean(transform_marginal(t -> exp(-t / 2), fit.internal_marginals_hyperpar["Log precision for judge"]))
+DataFrame(model = ["Dirichlet(3)", "Dirichlet(1)", "clmm"],
+          warm = [fit_wine.summary_fixed.mean[1], fit_wine_flat.summary_fixed.mean[1], clmm["warm"]],
+          contact_yes = [fit_wine.summary_fixed.mean[2], fit_wine_flat.summary_fixed.mean[2], clmm["contact_yes"]],
+          judge_sd = [judge_sd(fit_wine), judge_sd(fit_wine_flat), clmm["judge_sd"]])
+```
+
+With $a = 1$ the coefficients are about 30 to 40% larger, closer to
+`clmm()`'s. With 72 ratings the prior of the cut points matters, and a
+check of its influence like this one is worth making.
+
+### Choices
+
+The posterior means and 95% credible intervals beside the values that
+simulated the choices:
+
+```{julia}
+truth = [-1, 0.5, 1.5, 0.5, 1]
+hcat(fit_choice.summary_fixed[:, [:name, :mean, Symbol("0.025quant"), Symbol("0.975quant")]], DataFrame(truth = truth))
+```
+
+Every interval holds its true value. A higher price makes an
+alternative less likely, and a higher income makes B and, more so, C
+more likely against A.
+
+## The multinomial–Poisson transformation
+
+Why the Poisson model works: given the coefficients, the Poisson
+likelihood of individual $i$'s counts is maximised over $\phi_i$ at
+$e^{\phi_i} = 1/\sum_l e^{V_{il}}$, which turns the Poisson
+probabilities of the counts into the multinomial probabilities, up to a
+constant [@baker1994multinomial]. A free $\phi_i$ needs a vague prior,
+here a precision fixed at $10^{-6}$, a standard deviation of 1000.
+With one choice per individual, the multinomial logit is also a
+conditional logistic regression with the individuals as strata, which
+R's survival package fits by maximum likelihood with `clogit()`
+[@therneau2026survival]; the [R vignette](R/21_ordinal_multinomial.qmd)
+writes its estimates to `R/results_clogit.json`. The Poisson model
+reproduces its estimates and standard errors:
+
+```{julia}
+clogit = JSON.parsefile("R/results_clogit.json")
+DataFrame(name = String.(clogit["name"]), clogit = Float64.(clogit["estimate"]), clogit_se = Float64.(clogit["se"]),
+          inla_mean = fit_choice.summary_fixed.mean, inla_sd = fit_choice.summary_fixed.sd)
+```
+
+The same trick fits the conditional logistic regression of
+step-selection functions, whose strata play the role of the individuals
+here (see the vignette `18_conditional_logit`), and lets random effects
+enter the utilities as in any Poisson model [@serafini2024multinomial].
+
+## Comparison with R-INLA
+
+The [R vignette](R/21_ordinal_multinomial.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]; the
+proportional odds model:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_wine_compat = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_model)), wine;
+                       family = CumulativeOrdinal(), numerics = INLACompat())
+comparison_table(fit_wine, fit_wine_compat, "wine")
+```
+
+`INLACompat()` reproduces the forked build's multinomial logit fit bit
+for bit, but not quite its proportional odds fits, which differ by up
+to 0.002 posterior standard deviations here (0.009 with the Dirichlet(1)
+prior): the package's reproduction of R-INLA's `pom` family is not
+exact. The official build differs from the forked one by less than 1e-5
+posterior standard deviations, through fixes that the R vignette's
+section "Official and forked R-INLA" names. The default numerics differ
+from R-INLA by less than 0.075 posterior standard deviations (0.013 in
+the fixed effects), and their log marginal likelihood is 3.1 above
+R-INLA's, as R-INLA's estimate includes an offset that depends on its
+integration design, here a central composite design in five dimensions
+(see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the wine ratings, written by the R vignette from R's ordinal
+   package, and simulated choices among three alternatives.
+2. Fitted a proportional odds model of the ratings with a random judge
+   effect (`CumulativeOrdinal`), with the Dirichlet prior on the cut
+   points.
+3. Derived the cut points and the class probabilities from joint
+   posterior samples, compared the fit with ordinal's `clmm()`, and
+   checked the influence of the prior of the cut points.
+4. Fitted a multinomial logit model with alternative-specific and
+   individual-specific covariates as a Poisson model with free
+   individual intercepts, and checked it against survival's
+   `clogit()`.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
