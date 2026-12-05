@@ -1,0 +1,329 @@
+---
+title: "Plot sampling and aggregated counts"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Surveys often search only a sample of plots in a region. If the points
+in the plots are recorded, a **log-Gaussian Cox process** (LGCP)
+[@moller1998log] can still be fitted: the likelihood's integral of the
+intensity runs over the plots, the **samplers**, rather than over the
+whole region, and the model extrapolates the intensity to the rest of the
+region through its spatial field. If only the number of points in each
+plot is recorded, each count $N_j$ is Poisson, with mean the intensity
+integrated over its plot $P_j$:
+
+$$
+N_j \sim \text{Poisson}(\Lambda_j), \qquad
+\Lambda_j = \int_{P_j} \lambda(s)\, ds \approx \sum_k w_{jk} \exp\{\beta_0 + u(s_{jk})\},
+$$
+
+with integration points $s_{jk}$ and weights $w_{jk}$ over the plot. The
+predictor $\log \Lambda_j$ is the logarithm of a sum of exponentials of
+the linear predictor at the integration points, a **log-sum-exp**, which
+is not linear in the latent field: such models are fitted by linearising
+the predictor about the current estimate and running INLA again until
+the estimates settle, as inlabru does [@lindgren2025iterative].
+
+| Term | Meaning |
+|:--|:--|
+| $\lambda(s) = \exp\{\beta_0 + u(s)\}$ | the intensity of nests per square kilometre at $s$ |
+| $u(s)$ | a Matérn field, with range $\rho$ and standard deviation $\sigma$ |
+| $P_j$ | the $j$th plot |
+| $\Lambda = \int_\Omega \lambda(s)\, ds$ | the expected number of nests in the survey region $\Omega$ |
+
+The vignette follows inlabru's article "LGCPs – Plot sampling"
+[@borchers2026lgcpsplot], and adds the model of the counts. The data are
+the gorilla nests of the Kagwene Gorilla Sanctuary, Cameroon
+[@funwigabga2012understanding], from spatstat.data
+[@baddeley2025spatstat] through inlabru [@bachl2019inlabru], with a
+sample of plots that inlabru adds. The models are fitted with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2026inla], inlabru and fmesher
+[@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/66_plot_sampling.qmd) fits the
+same models with inlabru.
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps use it, as their many cells would make large SVG
+files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: Polygon
+using CSV, DataFrames, Plots, Random, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+inlabru's `gorillas_sf` holds the 647 nests, the boundary of the survey
+region and a mesh, in kilometres, and a plot sample: 28 plots, the nests
+inside them, and the number of nests in each plot. The data were
+collected by the Wildlife Conservation Society Takamanda-Mone Landscape
+Project (WCS-TMLP). They are distributed under the GNU General Public
+License, so they are not part of this repository: the
+[R vignette](R/66_plot_sampling.qmd) writes them to the CSV files read
+here (render it first). The geometry types, such as `Polygon`, are
+public but not exported.
+
+```{julia}
+nests = CSV.read("nests.csv", DataFrame)
+plot_nests = CSV.read("plot_nests.csv", DataFrame)
+plots_xy = CSV.read("plots.csv", DataFrame)
+plots = [Polygon(Matrix(p[:, [:x, :y]])) for p in groupby(plots_xy, :plot)]
+counts = CSV.read("counts.csv", DataFrame)
+boundary_xy = Matrix(CSV.read("boundary.csv", DataFrame))
+boundary = Polygon(boundary_xy)
+mesh = TriangleMesh(Matrix(CSV.read("mesh_vertices.csv", DataFrame)), Matrix(CSV.read("mesh_triangles.csv", DataFrame)))
+region_area = sum(integration_points((:x, :y) => mesh; samplers = boundary).weight)
+(nests = nrow(nests), plots = length(plots), nests_in_plots = nrow(plot_nests), counted = sum(counts.count),
+ plot_area = sum(counts.area), region_area)
+```
+
+```{julia}
+#| label: fig-data
+#| fig-cap: "The survey region, the 28 plots, the nests found in them (red) and the nests outside them (grey), which a plot survey would not see."
+p = plot(boundary_xy[:, 1], boundary_xy[:, 2]; color = :black, aspect_ratio = :equal, label = "",
+         xlabel = "easting (km)", ylabel = "northing (km)", size = (560, 560))
+for q in groupby(plots_xy, :plot)
+    plot!(p, q.x, q.y; color = :blue, label = "")
+end
+scatter!(p, nests.x, nests.y; color = :grey60, markersize = 1.5, markerstrokewidth = 0, label = "")
+scatter!(p, plot_nests.x, plot_nests.y; color = :red, markersize = 2, markerstrokewidth = 0, label = "")
+png_figure(p)
+```
+
+The 28 plots, with an area of 7.1 square kilometres, about a third of
+the region's 19.9, hold 238 of the 647 nests. Much of the dense band of
+nests across the centre of the region lies between the plots.
+
+## The model
+
+The field $u$ is a Matérn field on the mesh, with the PC priors of the
+article [@fuglstad2019constructing]: $P(\sigma > 0.1) = 0.01$ and
+$P(\rho < 0.05) = 0.01$, in kilometres. The same components serve three
+models: an LGCP of the nests found in the plots, a Poisson model of the
+counts in the plots, and, for comparison, an LGCP of all the nests, as a
+survey of the whole region would see them:
+
+```{julia}
+matern = spde2_pcmatern(mesh; prior_sigma = (0.1, 0.01), prior_range = (0.05, 0.01))
+components = @inlaformula(~ field((x, y), matern) + Intercept(1))
+```
+
+## Fitting the model
+
+### Points in plots
+
+`lgcp` takes the plots as samplers, so that the likelihood's integral
+runs over them:
+
+```{julia}
+fit_plots = lgcp(components, plot_nests; domain = (:x, :y) => mesh, samplers = plots)
+fit_plots.summary_hyperpar
+```
+
+### Counts in plots
+
+`integration_points`, fmesher's `fm_int`, gives the integration points of
+the plots, one block of points per plot. `aggregate = :logsumexp`
+evaluates the linear predictor at them and aggregates each block into its
+plot's row, with the counts in `response_data`:
+
+```{julia}
+ips_plots = integration_points((:x, :y) => mesh; samplers = plots)
+observed_counts = observation(@inlaformula(count ~ Intercept + field), ips_plots; family = Poisson(),
+                              response_data = counts, aggregate = :logsumexp, aggregate_block = :block,
+                              aggregate_weights = :weight)
+fit_counts = inla(components, observed_counts)
+fit_counts.summary_hyperpar
+```
+
+```{julia}
+length(fit_counts.iterations.states)
+```
+
+The predictor is not linear, so INLA ran several times, the number
+above, until the estimates settled.
+
+### The full survey
+
+```{julia}
+fit_all = lgcp(components, nests; domain = (:x, :y) => mesh, samplers = boundary)
+fit_all.summary_hyperpar
+```
+
+## Results
+
+### Intercept and hyperparameters
+
+```{julia}
+fits = (plots = fit_plots, counts = fit_counts, all = fit_all)
+parameters = map(collect(pairs(fits))) do (k, f)
+    s = vcat(f.summary_fixed[:, [:name, :mean, :sd]], f.summary_hyperpar[:, [:name, :mean, :sd]])
+    DataFrame(model = String(k), parameter = s.name, mean = round.(s.mean; digits = 3), sd = round.(s.sd; digits = 3))
+end
+reduce(vcat, parameters)
+```
+
+The plot surveys give the field a range close to the full survey's, of
+about 1.7 to 1.8 km, with wider intervals, and a smaller standard
+deviation, 0.91 and 0.90 against 1.09: they miss the densest parts of the
+clusters, between the plots. The counts, which do not say where in each
+plot the nests are, give much the same estimates as the points. The
+intercept trades off against the field's average over the region, which
+is poorly determined, so its posterior standard deviation is over 0.4 in
+all three fits.
+
+### The intensity
+
+`predict` samples the posterior jointly and summarises an expression of
+the components, here the intensity at the centres of a grid of pixels
+covering the survey region, from `pixels`, fmesher's `fm_pixels`:
+
+```{julia}
+centres = pixels(mesh; dims = (150, 150), mask = boundary)
+intensity = map(fits) do f
+    predict(f, centres, @inlaformula(~ exp(field + Intercept)); n = 1000, rng = Xoshiro(20261206))
+end
+DataFrame(model = collect(String.(keys(fits))), min = [minimum(p.mean) for p in intensity],
+          median = [median(p.mean) for p in intensity], mean = [mean(p.mean) for p in intensity],
+          max = [maximum(p.mean) for p in intensity])
+```
+
+```{julia}
+#| label: fig-intensity
+#| fig-cap: "Posterior mean of the intensity of nests (per square kilometre) from the points in the plots, from the counts in the plots, and from the full survey, with the plots."
+xs, ys = sort(unique(centres.x)), sort(unique(centres.y))
+limits = (0, maximum(maximum(p.mean) for p in intensity))
+titles = (plots = "points in plots", counts = "counts in plots", all = "full survey")
+panels = map(keys(fits)) do k
+    z = fill(NaN, length(ys), length(xs))
+    for (x, y, v) in zip(centres.x, centres.y, intensity[k].mean)
+        z[searchsortedfirst(ys, y), searchsortedfirst(xs, x)] = v
+    end
+    p = heatmap(xs, ys, z; color = :viridis, clims = limits, aspect_ratio = :equal, colorbar = false,
+                title = titles[k], titlefontsize = 9, axis = false, ticks = false)
+    for q in groupby(plots_xy, :plot)
+        plot!(p, q.x, q.y; color = :white, linewidth = 0.5, label = "")
+    end
+    p
+end
+scale = scatter([0, 0], [0, 1]; zcolor = collect(limits), clims = limits, color = :viridis, markersize = 0,
+                markerstrokewidth = 0, xlims = (1, 2), ylims = (2, 3), framestyle = :none, label = "",
+                colorbar = true, colorbar_title = "intensity")
+png_figure(plot(panels..., scale; layout = grid(1, 4; widths = [0.28, 0.28, 0.28, 0.16]), size = (1000, 340)))
+```
+
+All three fits find the clusters of nests in the north-west and the
+centre of the region. The full survey puts the peak of the central
+cluster between two rows of plots, where the plot surveys saw no nests;
+they put it in the plot that holds the most nests. The counts give the
+smoothest surface, as they do not say where in each plot the nests
+are.
+
+### Abundance
+
+The expected number of nests in the region is
+$\Lambda = \int_\Omega \lambda(s)\, ds$, a weighted sum of the intensity
+at the integration points of the region. For the plot surveys, the nests
+in the plots are known, and the number of nests in the region is then
+the number found plus the expected number outside the plots, the
+integral over the region less that over the plots. `generate` draws
+joint posterior samples; `$sum` sums over the rows, which the expression
+otherwise takes one at a time:
+
+```{julia}
+ips_region = integration_points((:x, :y) => mesh; samplers = boundary)
+ips_both = vcat(select(ips_region, :x, :y, :weight, :weight => (w -> zeros(length(w))) => :inside),
+                select(ips_plots, :x, :y, :weight, :weight => (w -> ones(length(w))) => :inside))
+found = nrow(plot_nests)
+region = @inlaformula(~ $sum(weight * exp(field + Intercept)))
+outside = @inlaformula(~ $sum((1 - 2 * inside) * weight * exp(field + Intercept)))
+draws = [vec(generate(fit_plots, ips_region, region; n = 1000, rng = Xoshiro(20261207))),
+         vec(generate(fit_plots, ips_both, outside; n = 1000, rng = Xoshiro(20261208))) .+ found,
+         vec(generate(fit_counts, ips_region, region; n = 1000, rng = Xoshiro(20261209))),
+         vec(generate(fit_counts, ips_both, outside; n = 1000, rng = Xoshiro(20261210))) .+ found,
+         vec(generate(fit_all, ips_region, region; n = 1000, rng = Xoshiro(20261211)))]
+DataFrame(estimate = ["points in plots", "points in plots, found plus outside", "counts in plots",
+                      "counts in plots, found plus outside", "full survey"],
+          mean = round.(mean.(draws); digits = 1), sd = round.(std.(draws); digits = 1),
+          q0025 = round.(quantile.(draws, 0.025); digits = 1), q0975 = round.(quantile.(draws, 0.975); digits = 1))
+```
+
+The full survey gives about 677 nests in the region, with a 95%
+credible interval from 627 to 732. The points in the plots give 653, from
+564 to 763, and, with the 238 nests found, 639, from 575 to 715, close
+to the 647 in the region and with an interval a third wider than the
+full survey's. The counts in the plots give 703 and 687, with intervals
+about twice as wide as the full survey's.
+
+## Comparison with R-INLA
+
+The [R vignette](R/66_plot_sampling.qmd) fits the models with inlabru on
+the official builds of R-INLA, fmesher and inlabru, and on forked builds
+that carry the fixes of the bugs that this package fixes. Here the models
+of the plot survey are also fitted with `INLACompat()`, which follows
+inlabru's iterations and reproduces R-INLA's approximations, and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_plots_compat = lgcp(components, plot_nests; domain = (:x, :y) => mesh, samplers = plots,
+                        numerics = INLACompat())
+comparison_table(fit_plots, fit_plots_compat, "plots")
+```
+
+```{julia}
+fit_counts_compat = inla(components, observed_counts; numerics = INLACompat())
+comparison_table(fit_counts, fit_counts_compat, "counts")
+```
+
+`INLACompat()` reproduces the forked builds' fits bit for bit, in
+inlabru's five runs of INLA for the counts. The official builds differ
+from them by at most $6.8 \times 10^{-6}$ posterior standard deviations,
+through fixes that the R vignette's section "Official and forked R-INLA"
+names. The default numerics take 16 runs for the counts: they iterate to
+the fixed point of the linearisation rather than stopping, as inlabru
+does, when the estimates move by less than a tenth of a posterior
+standard deviation. Their estimates differ from R-INLA's by up to about
+$10^{-3}$ posterior standard deviations, and their log marginal
+likelihoods are about 0.45 above R-INLA's, whose estimates include an
+offset that depends on the integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the gorilla nests, the plots of a plot survey, the nests found
+   in them and their counts.
+2. Fitted an LGCP to the nests found in the plots, with the plots as
+   samplers.
+3. Fitted a Poisson model to the counts in the plots, whose predictor
+   aggregates the intensity over each plot by a log-sum-exp.
+4. Compared both with an LGCP of the full survey: the intensity surfaces
+   and the abundance of nests in the region.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::
