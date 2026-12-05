@@ -97,6 +97,15 @@ exports <- list(
         data(Seeds, package = "INLA")
         out(Seeds, "12_glmm_binomial", "seeds.csv")
     },
+    ## boot's nitrofen (licence "Unlimited") in long form: one row per flea
+    ## (id) and brood.
+    "15_glmm_counts_binary" = function() {
+        data(nitrofen, package = "boot")
+        out(data.frame(id = rep(seq_len(nrow(nitrofen)), each = 3), conc = rep(nitrofen$conc, each = 3),
+                       brood = rep(1:3, nrow(nitrofen)),
+                       live = as.vector(t(as.matrix(nitrofen[, c("brood1", "brood2", "brood3")])))),
+            "15_glmm_counts_binary", "nitrofen.csv")
+    },
     "30_seasonal_time_series" = function() {
         data(Tokyo, Drivers, package = "INLA")
         out(Tokyo, "30_seasonal_time_series", "tokyo.csv")
