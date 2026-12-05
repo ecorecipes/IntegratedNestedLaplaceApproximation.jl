@@ -1,0 +1,494 @@
+---
+title: "Block maxima and threshold exceedances"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Extreme value theory describes the largest values of a process, such as
+the highest flow of a river in a year, which matter most for risk but are
+by definition rare [@coles2001introduction]. Two approximations make it
+practical. The maximum of many independent values, such as the 365 daily
+flows of a year, has approximately a **generalised extreme value** (GEV)
+distribution,
+
+$$
+P(Y \le y) = \exp\left\{-\left[1 + \xi \frac{y - \mu}{\sigma}\right]_+^{-1/\xi}\right\},
+$$
+
+with location $\mu$, scale $\sigma > 0$ and **tail** (or shape)
+parameter $\xi$: the tail is heavy for $\xi > 0$, as for the Fréchet
+distribution, exponentially light for $\xi = 0$ (the Gumbel
+distribution) and bounded for $\xi < 0$
+[@coles2001introduction, ch. 3]. And the excess $Y - u$ of a value over a
+high threshold $u$ has approximately a **generalised Pareto** (GP)
+distribution, with the same tail parameter,
+
+$$
+P(Y - u \le y \mid Y > u) = 1 - \left(1 + \xi \frac{y}{\sigma_u}\right)_+^{-1/\xi}, \quad y > 0
+$$
+
+[@coles2001introduction, ch. 4]. Regression models for extremes let
+these distributions change with covariates, as in a generalised linear
+model [@davison1990models].
+
+The package fits both, as R-INLA does, with the linear predictor linked
+to a quantile of the distribution rather than to its location or mean
+[@opitz2018inla; @castrocamilo2022practical]:
+
+| Data | Distribution | Family | Linear predictor |
+|:--|:--|:--|:--|
+| block maxima | blended GEV | `BlendedGEV` (R-INLA's `bgev`) | a quantile, by default the median |
+| threshold exceedances | generalised Pareto | `GeneralizedPareto` (`gp`) | the log of a quantile (`QuantileLink`) |
+
+The vignette follows Castro-Camilo's tutorial on the blended GEV
+[@castrocamilo2024blended], Faraway's analysis of the annual maximum
+flows of the River Calder [@faraway2020extreme; @wang2018bayesian] and
+the section on extremes of @krainski2019advanced [sec. 6.2]. Faraway and
+Krainski et al. fitted R-INLA's original `gev` family, which R-INLA has
+since disabled in favour of the blended GEV, for reasons given below;
+the package does not provide it either. The flows come from the UK
+National River Flow Archive [@nrfa2026calder], by way of brinla
+[@faraway2023brinla]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the figures are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/74_extremes.qmd) fits the same
+models with R-INLA [@rue2026inla; @rue2017bayesian; @vanniekerk2023new]
+in R [@rcoreteam2026r].
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+The vignette has three datasets. The first, written by the vignettes'
+`generate_data.jl`, has 1,000 block maxima simulated from a GEV as in
+Castro-Camilo's tutorial: their median is $1 + 0.4 x_1$, their spread
+(defined below) $0.3 e^{0.2 x_2}$ and their tail parameter
+$\xi = 0.1$, with covariates $x_1 \sim N(0, 0.5^2)$ and
+$x_2 \sim N(0, 1)$.
+
+```{julia}
+maxima = CSV.read("maxima.csv", DataFrame)
+first(maxima, 3)
+```
+
+The second has the annual maximum flows of the River Calder at Calder
+Hall, Cumbria (station 74006 of the National River Flow Archive), in the
+41 water years from October 1973 to September 2014
+[@nrfa2026calder; @faraway2020extreme]. They are distributed with brinla
+under the GNU General Public License, so they are not part of this
+repository: the [R vignette](R/74_extremes.qmd) reads them from brinla's
+repository, at a fixed commit, and writes the CSV file read here (render
+it first).
+
+```{julia}
+calder = CSV.read("calder.csv", DataFrame)
+first(calder, 3)
+```
+
+`Date` is the day of the year's largest flow, `Flow` that flow, in
+cubic metres per second, and `WaterYear` the water year, which runs from
+October to September and is numbered here by the year in which it
+starts. The largest flow, 173 m$^3$/s, came on 3 August 1998, in the
+water year 1997 (@fig-calder).
+
+```{julia}
+#| label: fig-calder
+#| fig-cap: "Annual maximum flows of the River Calder at Calder Hall."
+plot(calder.WaterYear, calder.Flow; color = :grey60, label = false, xlabel = "water year",
+     ylabel = "maximum flow (m³/s)", size = (700, 350))
+scatter!(calder.WaterYear, calder.Flow; color = :black, markersize = 3, label = false)
+```
+
+The third, also from `generate_data.jl`, has 1,000 threshold
+exceedances simulated from a GP as in @krainski2019advanced [sec.
+6.2.2], without their spatial field: their median is $\exp(1 + 2x)$, with
+$x \sim N(0, 1)$, and their tail parameter $\xi = 0.3$.
+
+```{julia}
+exceedances = CSV.read("exceedances.csv", DataFrame)
+describe(exceedances, :min, :median, :mean, :max)
+```
+
+## The model
+
+### The GEV in quantiles
+
+The GEV's location and scale are not its mean and standard deviation,
+which do not exist when $\xi \ge 1$ and $\xi \ge 1/2$, and they are hard
+to give priors or covariates. The blended GEV family parameterises the
+GEV by a quantile, the **location** $q_\alpha$ ($\alpha = 0.5$, the
+median, by default), and by the **spread**
+$s_\beta = q_{1 - \beta/2} - q_{\beta/2}$, the width of its central
+$1 - \beta$ interval ($\beta = 0.25$ by default)
+[@castrocamilo2022practical]. Since the GEV's quantiles are
+$q_p = \mu + \sigma (\ell_p^{-\xi} - 1)/\xi$, with $\ell_p = -\log p$,
+
+$$
+\sigma = \frac{\xi \, s_\beta}{\ell_{1 - \beta/2}^{-\xi} - \ell_{\beta/2}^{-\xi}},
+\qquad
+\mu = q_\alpha - \sigma \frac{\ell_\alpha^{-\xi} - 1}{\xi}.
+$$
+
+```{julia}
+function gev_parameters(q, spread, ξ; α = 0.5, β = 0.25)
+    ℓ(p) = -log(p)
+    σ = ξ * spread / (ℓ(1 - β / 2)^-ξ - ℓ(β / 2)^-ξ)
+    return (μ = q - σ * (ℓ(α)^-ξ - 1) / ξ, σ = σ, ξ = ξ)
+end
+gev_quantile(p, par) = par.μ + par.σ * ((-log(p))^-par.ξ - 1) / par.ξ
+function gev_logpdf(y, par)
+    t = 1 + par.ξ * (y - par.μ) / par.σ
+    return t > 0 ? -(1 / par.ξ + 1) * log(t) - t^(-1 / par.ξ) - log(par.σ) : -Inf
+end
+```
+
+### The blended GEV
+
+For $\xi > 0$ the GEV has a lower bound, $\mu - \sigma/\xi$, which
+moves with the parameters: an observation below it has probability
+zero, and the likelihood changes abruptly near it, which troubles the
+Laplace approximations and the search for the mode. The **blended GEV**
+of @castrocamilo2022practical keeps the GEV's distribution function $F$
+above its quantile $b = q_{p_b}$ and replaces its lower tail by a Gumbel
+distribution function $G$, whose support is the whole line, matched to
+$F$ at its quantiles $a = q_{p_a}$ and $b$:
+
+$$
+H(y) = F(y)^{p(y)} \, G(y)^{1 - p(y)},
+$$
+
+where $p(y)$ rises from 0 at $a$ to 1 at $b$, as the distribution
+function of a Beta(5, 5) distribution at $(y - a)/(b - a)$, with
+$(p_a, p_b) = (0.1, 0.2)$ by default (the option `q_mix`). Above $b$ the
+blended GEV is the GEV, so its upper tail, which matters for extremes,
+is the GEV's. It needs $\xi \ge 0$, and the family takes $\xi$ in
+$[0, 0.5)$ by default, so that the variance exists. `BlendedGEV(q, s, ξ)`
+is also a distribution, with its density, distribution function and
+quantiles.
+
+@fig-bgev compares the two densities for a median of 1, a spread of 0.3
+and $\xi = 0.3$, on the log scale. The GEV's density falls to zero at
+its lower bound, 0.67, while the blended GEV continues below the mixing
+interval $[a, b]$ as a Gumbel density.
+
+```{julia}
+#| label: fig-bgev
+#| fig-cap: "Log densities of the GEV and the blended GEV with median 1, spread 0.3 and tail parameter 0.3. The grey band is the mixing interval, between the GEV's 0.1 and 0.2 quantiles."
+y = range(0.6, 1.6; length = 501)
+par = gev_parameters(1.0, 0.3, 0.3)
+mix = gev_quantile.([0.1, 0.2], Ref(par))
+visible(l) = l > -20 ? l : NaN
+vspan(mix; color = :grey85, linecolor = :grey85, label = false, size = (700, 350))
+plot!(y, visible.(gev_logpdf.(y, Ref(par))); label = "GEV", ylims = (-15, 2.5), xlabel = "y",
+      ylabel = "log density")
+plot!(y, visible.(logpdf.(BlendedGEV(1.0, 0.3, 0.3), y)); label = "blended GEV", linestyle = :dash)
+```
+
+### Regression on quantiles, and priors
+
+For block maxima $y_i$ the model is
+
+$$
+y_i \sim \text{bGEV}(q_{\alpha, i}, s_{\beta, i}, \xi), \qquad
+q_{\alpha, i} = \eta_i = \beta_0 + \beta_1 x_{1i}, \qquad
+\log s_{\beta, i} = \theta_1 + \gamma_1 x_{2i}:
+$$
+
+the linear predictor gives the location, and the log spread, and the
+tail parameter on its internal scale, can have linear models of their
+own, whose coefficients are hyperparameters. For threshold exceedances,
+the linear predictor gives the log of the $\alpha$-quantile of the GP,
+$q_\alpha = e^{\eta}$, and its scale is
+$\sigma = \xi q_\alpha / ((1 - \alpha)^{-\xi} - 1)$ [@opitz2018inla].
+
+The priors are R-INLA's defaults. The fixed effects have $N(0, 1000)$
+priors. The spread $e^{\theta_1}$ has a Gamma(1, 3) prior, an
+exponential distribution with mean 1/3: it suits data whose spread is
+of order one, which is why the flows below are rescaled. The
+coefficients $\gamma$ have $N(0, 1/300)$ priors, which keep them small.
+The tail parameter has a **penalised complexity** (PC) prior
+[@simpson2017penalising; @opitz2018inla], which shrinks it towards the
+base model $\xi = 0$: the distance $d(\xi) = \xi \sqrt{2/(1 - \xi)}$
+from the base model has an exponential distribution with rate
+$\lambda = 7$, restricted to $\xi$ in $[0, 0.5)$ (`PCGevTail(7, 0, 0.5)`).
+
+## Fitting the model
+
+The covariates of the log spread and of the tail are auxiliary data,
+`spread_x1`, `spread_x2`, ... and `tail_x1`, ..., each naming a column
+of the data (R-INLA's `inla.mdata`); the family counts them from their
+names. Here the spread has one covariate, $x_2$, and the tail none.
+
+```{julia}
+fit_maxima = inla(@inlaformula(y ~ 1 + x1), maxima; family = BlendedGEV, aux = (spread_x1 = :x2,))
+```
+
+## Results
+
+### Fixed effects and hyperparameters
+
+The fit recovers the simulation. The median is $1.006 + 0.402 x_1$,
+against $1 + 0.4 x_1$; the spread at $x_2 = 0$ is 0.304, against 0.3;
+and the tail parameter is 0.101, against 0.1: each within one and a half
+posterior standard deviations of the truth. The coefficient of $x_2$ in
+the log spread, `beta1`, is 0.18, against the simulation's 0.2: its
+$N(0, 1/300)$ prior, whose standard deviation is 0.058, pulls it towards
+zero.
+
+```{julia}
+vcat(fit_maxima.summary_fixed[:, 1:6], fit_maxima.summary_hyperpar[:, 1:6])
+```
+
+### The spread's covariate
+
+Without $x_2$, the model gives all the maxima one spread:
+
+```{julia}
+fit_maxima0 = inla(@inlaformula(y ~ 1 + x1), maxima; family = BlendedGEV)
+fit_maxima0.summary_hyperpar[:, 1:6]
+```
+
+```{julia}
+(with_x2 = fit_maxima.mlik.integration, without_x2 = fit_maxima0.mlik.integration)
+```
+
+Without $x_2$ the tail parameter is 0.069, further from the
+simulation's 0.1, and the log marginal likelihood is 39 lower, 570.2
+against 609.5: the data clearly support a spread that changes with
+$x_2$.
+
+## Annual maxima of the River Calder
+
+Faraway's analysis asks whether the floods of the River Calder have
+grown over the four decades. The model has a linear trend in the median
+annual maximum, with time in decades from the water year 1993, the
+middle of the series. The flows are in hundreds of cubic metres per
+second, so that the default prior of the spread suits them: in cubic
+metres per second, its exponential prior with mean 1/3 would hold the
+spread, about 60 m$^3$/s, far too small.
+
+```{julia}
+calder.flow = calder.Flow ./ 100
+calder.decade = (calder.WaterYear .- 1993) ./ 10
+fit_calder = inla(@inlaformula(flow ~ 1 + decade), calder; family = BlendedGEV)
+vcat(fit_calder.summary_fixed[:, 1:6], fit_calder.summary_hyperpar[:, 1:6])
+```
+
+The median annual maximum was 59 m$^3$/s in 1993 and grows by 7.3
+m$^3$/s a decade, with a 95% credible interval from 1.6 to 13.0. The
+posterior probability that it does not grow is 0.007, small, as in
+Faraway's analysis:
+
+```{julia}
+cdf(fit_calder.marginals_fixed["decade"], 0.0)
+```
+
+The fitted values are the posterior of the median annual maximum in
+each year (@fig-calder-median).
+
+```{julia}
+#| label: fig-calder-median
+#| fig-cap: "Posterior median and 95% credible interval of the median annual maximum flow of the River Calder, with the annual maxima."
+fitted = fit_calder.summary_fitted_values
+median_flow = 100 .* fitted[:, "0.5quant"]
+plot(calder.WaterYear, median_flow;
+     ribbon = (median_flow .- 100 .* fitted[:, "0.025quant"], 100 .* fitted[:, "0.975quant"] .- median_flow),
+     fillalpha = 0.25, color = :steelblue, label = false, xlabel = "water year", ylabel = "maximum flow (m³/s)",
+     size = (700, 350))
+scatter!(calder.WaterYear, calder.Flow; color = :black, markersize = 3, label = false)
+```
+
+With 41 maxima the data say little about the tail parameter, and its
+PC prior matters. The posterior of $\xi$ moves away from the base model,
+$\xi = 0$, a Gumbel tail, to a mean of 0.12, but with a 95% credible
+interval from 0.02 to 0.29 (@fig-calder-tail). The figure draws the
+posterior density of $\xi$ from that of its internal parameter,
+$\theta = \operatorname{logit}(2\xi)$, transformed with
+`transform_marginal`, and the prior's density on the scale of $\xi$
+from `UserScale`.
+
+```{julia}
+#| label: fig-calder-tail
+#| fig-cap: 'Posterior density of the tail parameter $\xi$ of the annual maxima of the River Calder, and its PC prior.'
+ξ = range(0.001, 0.499; length = 300)
+tail_marginal = transform_marginal(θ -> 0.5 / (1 + exp(-θ)),
+                                   fit_calder.internal_marginals_hyperpar["intern tail for BGEV observations"])
+plot(ξ, pdf.(Ref(tail_marginal), ξ); label = "posterior", xlabel = "ξ", ylabel = "density", size = (700, 350))
+plot!(ξ, pdf.(UserScale(PCGevTail(7, 0, 0.5)), ξ); label = "prior", linestyle = :dash)
+```
+
+## Return levels
+
+The **$T$-year return level** $z_T$ is the flow that the annual maximum
+exceeds with probability $1/T$, its $1 - 1/T$ quantile. With a trend, it
+changes from year to year. It depends on the median, the spread and the
+tail parameter together, so its posterior comes from joint samples of
+the fixed effects and the hyperparameters. As R-INLA's, the package's
+sampler draws the hyperparameters from the integration points, so they
+take only the few values of its grid [@faraway2020extreme], on their
+internal scale: the log spread, and the tail as
+$\xi = 0.5 / (1 + e^{-\theta_2})$. Above the GEV's 0.2 quantile the
+blended GEV is the GEV, so the return levels are the GEV's quantiles.
+
+```{julia}
+draws = posterior_sample(Xoshiro(74), fit_calder, 4000)
+intercept, slope = vec(draws["(Intercept)"]), vec(draws["decade"])
+spread, tail = exp.(draws.theta[1, :]), 0.5 ./ (1 .+ exp.(-draws.theta[2, :]))
+calder_gev(year) = gev_parameters.(intercept .+ slope .* (year - 1993) / 10, spread, tail)
+```
+
+@fig-return-levels shows the return levels of the water year 2013, the
+last of the series, in cubic metres per second.
+
+```{julia}
+#| label: fig-return-levels
+#| fig-cap: "Return levels of the annual maximum flow of the River Calder in the water year 2013, with 95% credible intervals."
+period = [2, 5, 10, 20, 50, 100, 200, 500, 1000]
+par_2013 = calder_gev(2013)
+levels_2013 = [100 .* gev_quantile.(1 - 1 / t, par_2013) for t in period]
+return_levels = DataFrame(period = period, lower = quantile.(levels_2013, 0.025),
+                          median = quantile.(levels_2013, 0.5), upper = quantile.(levels_2013, 0.975))
+plot(period, return_levels.median;
+     ribbon = (return_levels.median .- return_levels.lower, return_levels.upper .- return_levels.median),
+     fillalpha = 0.25, color = :steelblue, xscale = :log10, label = false, xlabel = "return period (years)",
+     ylabel = "return level (m³/s)", size = (700, 350))
+```
+
+```{julia}
+filter(r -> r.period in (10, 100, 1000), return_levels)
+```
+
+The 100-year return level of 2013 has a posterior median of 179
+m$^3$/s, with a 95% credible interval from 145 to 261 m$^3$/s; the
+1000-year level, 263 m$^3$/s with an interval from 190 to 498, is less
+certain still, as it depends more on the tail. How rare was the flood of
+1997, 173 m$^3$/s? The probability that a year's maximum exceeds it
+gives its return period, in the water year 1997 and in 2013:
+
+```{julia}
+gev_survival(y, par) = -expm1(-(1 + par.ξ * (y - par.μ) / par.σ)^(-1 / par.ξ))
+flood = maximum(calder.flow)
+flood_periods = [1 ./ gev_survival.(flood, calder_gev(year)) for year in (1997, 2013)]
+DataFrame(year = [1997, 2013], lower = quantile.(flood_periods, 0.025), median = quantile.(flood_periods, 0.5),
+          upper = quantile.(flood_periods, 0.975))
+```
+
+In 1997 the flood had a return period of about 120 years, by the
+posterior median, with a 95% credible interval from 31 to 810 years; by
+2013 the trend had shortened it to about 80 years, from 23 to 410.
+Faraway's estimates, from the posterior means of a GEV fit, were 113
+years for 1997 and 71 for 2017.
+
+## Threshold exceedances
+
+For exceedances, the GP's median is the exponential of the linear
+predictor, the quantile link with $\alpha = 0.5$:
+
+```{julia}
+gp(α) = Likelihood(GeneralizedPareto; link = QuantileLink(α))
+fit_exceedances = inla(@inlaformula(y ~ 1 + x), exceedances; family = gp(0.5))
+vcat(fit_exceedances.summary_fixed[:, 1:6], fit_exceedances.summary_hyperpar[:, 1:6])
+```
+
+The coefficients, 0.98 and 2.00, are close to the simulation's 1 and 2,
+and the tail parameter, 0.24 with a 95% credible interval from 0.17 to
+0.32, holds the simulation's 0.3.
+
+The quantile is a choice of parameterisation. Linked to the 0.9
+quantile, the model is the same, with the same slope, tail parameter
+and marginal likelihood, and only the intercept changes, to the log of
+the 0.9 quantile at $x = 0$:
+
+```{julia}
+fit_exceedances90 = inla(@inlaformula(y ~ 1 + x), exceedances; family = gp(0.9))
+vcat(fit_exceedances90.summary_fixed[:, 1:6], fit_exceedances90.summary_hyperpar[:, 1:6])
+```
+
+```{julia}
+(median = fit_exceedances.mlik.integration, quantile_0_9 = fit_exceedances90.mlik.integration)
+```
+
+The ratio of two quantiles of a GP depends only on its tail parameter,
+$q_{0.9}/q_{0.5} = (10^{\xi} - 1)/(2^{\xi} - 1)$, and the exponential of
+the difference between the two intercepts agrees with it, at the
+posterior mean of $\xi$, to three digits:
+
+```{julia}
+ξ_mean = fit_exceedances.summary_hyperpar[1, "mean"]
+(ratio = (10^ξ_mean - 1) / (2^ξ_mean - 1),
+ intercepts = exp(fit_exceedances90.summary_fixed[1, "mean"] - fit_exceedances.summary_fixed[1, "mean"]))
+```
+
+## Comparison with R-INLA
+
+The [R vignette](R/74_extremes.qmd) fits the same models with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here the model of the River Calder
+is also fitted with `INLACompat()`, which reproduces R-INLA's
+approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]. Like R-INLA, it warns that at one point of
+its integration grid the Newton iterations for the latent mode converged
+only with a damped precision; the cell hides the warning.
+
+```{julia}
+#| warning: false
+using INLACompatGPL
+include("../comparison.jl")
+fit_calder_compat = inla(@inlaformula(flow ~ 1 + decade), calder; family = BlendedGEV, numerics = INLACompat())
+comparison_table(fit_calder, fit_calder_compat, "calder")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit, as it does
+for the other four models. The official build differs for the blended
+GEV models, most for this one, where its posterior mean of the tail
+parameter is 0.023 instead of 0.121: on macOS it bounds the likelihood's
+negative curvatures at 0, as the forked build does not (see the R
+vignette's section "Official and forked R-INLA"). The default numerics
+agree with the forked build to within 0.08 posterior standard
+deviations in all five models. Their log marginal likelihoods, from
+their own integration over the hyperparameters, are 0.45 to 1.3 above
+R-INLA's for the blended GEV models and 0.38 below for the generalised
+Pareto ones (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Wrote the GEV in terms of a quantile and a spread, and saw how the
+   blended GEV replaces its lower tail with a Gumbel's.
+2. Fitted the blended GEV to simulated block maxima, with covariates in
+   the location and in the spread, and recovered the simulation's
+   parameters.
+3. Fitted a trend to the annual maximum flows of the River Calder,
+   rescaled to suit the default priors, and looked at the part the PC
+   prior plays in the posterior of the tail parameter.
+4. Computed return levels and return periods, with credible intervals,
+   from joint posterior samples.
+5. Fitted the generalised Pareto distribution to simulated threshold
+   exceedances with the quantile link, and saw that the choice of
+   quantile changes only the intercept.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

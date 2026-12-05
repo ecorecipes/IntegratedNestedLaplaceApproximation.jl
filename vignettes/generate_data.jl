@@ -5,7 +5,8 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist
+using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist, GeneralizedExtremeValue,
+                                             GeneralizedPareto
 using CSV, DataFrames, Random
 using LinearAlgebra: Symmetric, cholesky
 
@@ -186,6 +187,29 @@ const generators = Dict{String, Function}(
         x = round.(rand(rng, 50); digits = 3)
         out(DataFrame(x = x, y = [rand(rng, Poisson(exp(1 + 2xi))) for xi in x]), "71_nonlinear_predictors",
             "dose.csv")
+    end,
+    # Block maxima from the GEV, as in Castro-Camilo's tutorial "Blended GEV:
+    # a tutorial using R-INLA" (its first example, with a covariate in the
+    # spread as in its second): median 1 + 0.4 x1, spread (the difference
+    # between the 0.875 and 0.125 quantiles) 0.3 exp(0.2 x2) and tail 0.1. And
+    # threshold exceedances from the generalised Pareto, as in Krainski et al.
+    # (2019, sec. 6.2.2) without the spatial field: median exp(1 + 2x), tail 0.3.
+    "74_extremes" => function ()
+        rng = Xoshiro(20261212)
+        n = 1000
+        x1 = round.(0.5 .* randn(rng, n); digits = 4)
+        x2 = round.(randn(rng, n); digits = 4)
+        ξ, ℓ = 0.1, p -> -log(p)
+        spread = 0.3 .* exp.(0.2 .* x2)
+        σ = spread .* ξ ./ (ℓ(0.875)^-ξ - ℓ(0.125)^-ξ)
+        μ = (1 .+ 0.4 .* x1) .- σ .* (ℓ(0.5)^-ξ - 1) ./ ξ
+        y = [rand(rng, GeneralizedExtremeValue(μi, σi, ξ)) for (μi, σi) in zip(μ, σ)]
+        out(DataFrame(x1 = x1, x2 = x2, y = round.(y; digits = 6)), "74_extremes", "maxima.csv")
+        x = round.(randn(rng, n); digits = 4)
+        ξ = 0.3
+        σ = ξ .* exp.(1 .+ 2 .* x) ./ (0.5^-ξ - 1)
+        y = [rand(rng, GeneralizedPareto(0.0, σi, ξ)) for σi in σ]
+        out(DataFrame(x = x, y = round.(y; sigdigits = 7)), "74_extremes", "exceedances.csv")
     end,
 )
 
