@@ -248,6 +248,39 @@ exports <- list(
         unzip(zip, files = "day.csv", exdir = "33_count_time_series")
         unlink(zip)
         cat("wrote", file.path("33_count_time_series", "day.csv"), "\n")
+    },
+    ## spData's corrected Boston housing data (CC0) on 506 census tracts
+    ## (Harrison and Rubinfeld, 1978; Gilley and Pace, 1996), the tracts'
+    ## neighbours (queen contiguity, as edges i < j) and their boundaries, one
+    ## row per vertex; and spData's Mercer-Hall wheat yields (CC0) on a lattice
+    ## of 20 rows and 25 columns of plots, with each plot's row, column and
+    ## node in R-INLA's ordering of a lattice (by columns).
+    "45_areal_models" = function() {
+        suppressPackageStartupMessages({
+            library(sf)
+            library(spdep)
+        })
+        boston <- st_read(system.file("shapes/boston_tracts.gpkg", package = "spData"), quiet = TRUE)
+        columns <- c("TOWN", "CMEDV", "CRIM", "ZN", "INDUS", "CHAS", "NOX", "RM", "AGE", "DIS", "RAD", "TAX",
+                     "PTRATIO", "B", "LSTAT")
+        tracts <- data.frame(tract = seq_len(nrow(boston)), st_drop_geometry(boston)[, columns])
+        tracts$CHAS <- as.integer(as.character(tracts$CHAS))
+        out(tracts, "45_areal_models", "boston.csv")
+        nb <- poly2nb(boston)
+        edges <- do.call(rbind, lapply(seq_along(nb), function(i) {
+            j <- nb[[i]]
+            j <- j[j > i]
+            if (length(j)) cbind(i = i, j = j)
+        }))
+        out(as.data.frame(edges), "45_areal_models", "boston_graph.csv")
+        xy <- st_coordinates(st_geometry(boston))
+        out(data.frame(tract = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]), "45_areal_models",
+            "boston_map.csv")
+        wheat <- st_drop_geometry(st_read(system.file("shapes/wheat.gpkg", package = "spData"), quiet = TRUE))
+        row <- match(wheat$lat, sort(unique(wheat$lat)))
+        column <- match(wheat$lon, sort(unique(wheat$lon)))
+        out(data.frame(row = row, column = column, node = INLA::inla.lattice2node(row, column, 20, 25),
+                       yield = wheat$yield), "45_areal_models", "wheat.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
