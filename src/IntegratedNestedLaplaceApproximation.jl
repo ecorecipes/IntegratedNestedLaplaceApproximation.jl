@@ -263,6 +263,8 @@ include("frontend/joint_marginal.jl")
 include("frontend/inla.jl")
 include("frontend/marginals.jl")
 include("frontend/coxph.jl")
+# INLAjoint's joint models of longitudinal and time-to-event data.
+include("frontend/joint_models.jl")
 include("spde/frontend.jl")
 # R-INLA's inla.spde.make.A, .make.index and .make.block.A as methods of basis.
 include("spde/spde_basis.jl")
@@ -423,6 +425,7 @@ export Gompertz, CensoredPoisson, MeanZeroInflated, StochVol, PCGevTail
 export GeneralizedPareto, NormalInverseGaussian, SkewNormal, PCSkewNormal, Tweedie, CumulativeOrdinal, DirichletCutpoints,
     BlendedGEV
 export CoxPH, coxph, coxph_expansion
+export JointModel, Longitudinal, TimeToEvent
 
 # M16: probability links and their priors.
 export SSLogitLink, PowerLogitLink, SkewNormalLink, GEVitLink, CGEVitLink, LogaLink, PCEgpTail, LinkSNIntercept

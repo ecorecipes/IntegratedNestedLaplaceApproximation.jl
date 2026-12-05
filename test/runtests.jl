@@ -155,6 +155,8 @@ include("impact/include_test.jl")
         include_test("frontend/test_knmodels.jl")
         # R-INLA's small helpers: inla.stack.LHS/RHS and inla.link.invqpoisson
         include_test("frontend/test_rinla_helpers.jl")
+        # INLAjoint's joint models of longitudinal and time-to-event data
+        include_test("frontend/test_joint_models.jl")
     end
     @testset "model criteria" begin
         include_test("criteria/test_criteria.jl")
