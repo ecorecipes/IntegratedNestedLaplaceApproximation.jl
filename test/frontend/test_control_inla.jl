@@ -88,20 +88,25 @@ end
 end
 
 # Where an expansion's curvature is not positive, R-INLA takes the finite
-# differences again with larger steps, then clamps the curvature at ε.
+# differences again with larger steps, then clamps the curvature at ε. At one
+# θ its trust region ends early and the undamped iterations fail there, so the
+# damped approximation is kept, with a warning
+# (fix/125-unbounded-curvature-newton-abort).
 @testset "cmin = Inf is R-INLA's adaptive finite differences" begin
     g = load_golden("compat_control_inla_cmin_inf")
-    test_control_inla_fit(student_t_fit(g.inputs.data; control_inla = golden_control(g.inputs.control_inla)), g.output;
-                          name = "control_inla_cmin_inf")
+    fit() = student_t_fit(g.inputs.data; control_inla = golden_control(g.inputs.control_inla))
+    r = TEST_GPL ? (@test_logs (:warn, r"converged only for a damped precision") match_mode = :any fit()) : fit()
+    test_control_inla_fit(r, g.output; name = "control_inla_cmin_inf")
     @test_throws ArgumentError student_t_fit(g.inputs.data; numerics = ExactNumerics(), cmin = Inf)
 end
 
 # R-INLA's default cmin = -Inf, which the official macOS build reads as Inf
 # (rinla_cmin). The package, R-INLA with the fixes and R-INLA on Linux expand
-# at -Inf without the adaptive steps (fix/054-cmin-inf-platform-dependent); there the fixed program's
-# Newton iterations fail on this model, where the package's converge, to
-# another fit. So this golden is, on purpose, the official program's (the
-# only one; test/rinla_bugs.jl), and the fit takes that program's cmin. It
+# at -Inf without the adaptive steps (fix/054-cmin-inf-platform-dependent),
+# and R-INLA with the fixes bounds the curvature where a Newton step's
+# precision is not positive definite (fix/125-unbounded-curvature-newton-abort;
+# below). So this golden is, on purpose, the official program's (the only
+# one; test/rinla_bugs.jl), and the fit takes that program's cmin. It
 # is compared up to the θ mode: the optimiser's path to it, its basis and the
 # Hessian, along which every Newton iteration expands at cmin. After the mode
 # the fixes of the skewness correction (fix/123-skewness-correction-stale-start)
@@ -115,7 +120,24 @@ end
     test_theta_mode(r.theta.mode; θ = gvec(o.mode.theta), Σ = gmatrix(o.misc.cov_intern),
                     V = gmatrix(o.misc.cov_intern_eigenvectors), t, skip = standalone_skip("control_inla_cmin_default"))
     TEST_GPL && @test r.theta.opt_directions == gmatrix(o.opt_directions)
-    @test student_t_fit(g.inputs.data; cmin = -Inf).theta.best_θ != gvec(o.mode.theta)
+end
+
+# R-INLA with the fixes at cmin = -Inf: where the precision of a Newton step
+# is not positive definite (the official program aborts), the step bounds
+# the curvature at 0 and is halved until the log density rises
+# (fix/125-unbounded-curvature-newton-abort): the Student-t model with
+# outliers, and a regression whose first step from R-INLA's initial values
+# is halved 11 times.
+@testset "cmin = -Inf is R-INLA's with the fixes: bounded Newton steps" begin
+    g = load_golden("compat_control_inla_cmin_nobound")
+    r = student_t_fit(g.inputs.data; cmin = -Inf)
+    test_control_inla_fit(r, g.output; name = "control_inla_cmin_nobound")
+    @test r.theta.best_θ != gvec(load_golden("compat_control_inla_cmin_default").output.mode.theta)
+    g = load_golden("compat_control_inla_cmin_nobound_lm")
+    d = g.inputs.data
+    r = inla(@inlaformula(y ~ 1 + x), DataFrame(y = gvec(d.y), x = gvec(d.x)); family = TDist,
+             numerics = INLACompat(), cmin = -Inf, dic = true, waic = true, cpo = true)
+    test_control_inla_fit(r, g.output; name = "control_inla_cmin_nobound_lm")
 end
 
 # compat_group_rw2diid's model without the stupid search: the stencil once,

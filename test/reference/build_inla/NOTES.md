@@ -379,7 +379,7 @@ written with the program of 0200c03, which differs from b745bff's only in
 118 to 125 (`hyper_interpolators`, the one golden 118 changes, was written
 again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the 462 that
 122 and 123 change with d763295's, the 84 that 124 changes with d03d4cd's,
-and the one that 125 changes and the one it adds with b745bff's; below),
+and the one that 125 changes and the two it adds with b745bff's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1023,4 +1023,15 @@ test/reference/build_inla/build.sh install check
   `compat_control_inla_cmin_nobound`, the Student-t fit with outliers at
   R-INLA's default `cmin = -Inf`, on which d03d4cd's program fails (its
   rerun noise is 0). The official program's
-  `compat_control_inla_cmin_default` stays.
+  `compat_control_inla_cmin_default` stays. A third, also new,
+  `compat_control_inla_cmin_nobound_lm`, is a Student-t regression whose
+  first Newton step from R-INLA's initial values is bounded and halved 11
+  times (the script's last case, after which its other goldens are
+  unchanged). The package's INLACompat follows the program in
+  `compat_newton_mode` (the bounded retry, and the halving with
+  `CompatNewtonLogDensity`, R-INLA's log density in its order and `fma`s)
+  and `laplace_newton` (`undamped_mode`): with the companion, the two new
+  goldens and `compat_control_inla_cmin_inf`, whose trust region ends early
+  and keeps the damped approximation with the warning, agree bit for bit,
+  and `family_mix_mloggamma`'s configurations, the new one among them,
+  within the tolerances of its tests.

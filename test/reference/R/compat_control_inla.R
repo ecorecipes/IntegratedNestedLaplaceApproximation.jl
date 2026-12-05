@@ -38,7 +38,9 @@
 ## and where the precision of a Newton step is then not positive definite, it
 ## takes that step with the curvature bounded at 0, halved until it goes
 ## uphill (fix/125-unbounded-curvature-newton-abort; the official program
-## aborts there): compat_control_inla_cmin_nobound is that fit. So with the
+## aborts there): compat_control_inla_cmin_nobound is that fit, and
+## compat_control_inla_cmin_nobound_lm that of a Student-t regression whose
+## first Newton step bounds it. So with the
 ## official program (INLA_REFERENCE_BINARY=official) the script writes
 ## compat_control_inla_cmin_default only, and with another every golden but
 ## that one.
@@ -160,3 +162,21 @@ fit("diagonal", list(diagonal = 0.5), "control.inla: diagonal = 0.5 on the laten
 fit("diagonal_vb", list(diagonal = 0.25, control.vb = list(strategy = "variance")),
     "control.inla: diagonal = 0.25 with control.vb's variance strategy")
 fit("parallel", list(parallel.linesearch = TRUE), "control.inla: the parallel line search (bfgs4)")
+
+## A Student-t regression with R-INLA's default cmin = -Inf, at R-INLA's initial
+## values far from its data (residuals of about 25): most curvatures are
+## negative there, the precision of the first Newton step is not positive
+## definite, and R-INLA with the fixes bounds its curvature at 0 and halves the
+## step 11 times (fix/125-unbounded-curvature-newton-abort; the official
+## program aborts). Last, as set.seed() restarts R's random numbers.
+if (!official) {
+    set.seed(12)
+    n <- 30
+    tr <- data.frame(x = round(rnorm(n), 4))
+    tr$y <- round(25 + 8 * tr$x + 3 * rt(n, df = 4), 4)
+    r <- golden_inla(y ~ 1 + x, family = "t", data = tr, control.compute = criteria, control.inla = list(cmin = -Inf))
+    write_case("compat_control_inla_cmin_nobound_lm",
+               inputs = list(data = as.list(tr), control_inla = list(cmin = -Inf)), output = compat_extract(r),
+               description = paste("control.inla: R-INLA's default cmin = -Inf with the fixes, a Student-t regression",
+                                   "whose first Newton step bounds the curvature at 0"))
+}

@@ -300,7 +300,7 @@ R-INLA's S3 methods are:
 |:--|:--|:--|
 | `int.strategy` | covered | `design`: `GridDesign()` (`auto`, `grid`), `CCDDesign()`, `EmpiricalBayes()` (`eb`), `UserDesign` (`user`, `user.std`, `user.expert`) |
 | `int.design` | covered | `UserDesign(design)` |
-| `cmin` | covered | `cmin`, also in `control_inla`; `Inf` is R-INLA's adaptive step of the likelihoods' finite differences under `INLACompat`. R-INLA's macOS build takes it for the default `-Inf` too (Apple's `isinf` is 1 for `-Inf`), a portability bug; its Linux build does not, nor does the package |
+| `cmin` | covered | `cmin`, also in `control_inla`; `Inf` is R-INLA's adaptive step of the likelihoods' finite differences under `INLACompat`. R-INLA's macOS build takes it for the default `-Inf` too (Apple's `isinf` is 1 for `-Inf`), a portability bug; its Linux build does not, nor does the package. Without a bound, a Newton step whose precision is not positive definite bounds the curvature at 0 and is halved until it goes uphill, as R-INLA with the fixes does (`fix/125-unbounded-curvature-newton-abort`; R-INLA aborts) |
 | `control.vb` | covered | `vb` |
 | `optimiser` | covered | R's one optimiser (`default` and `gsl` are the same), ported as `INLAOptimizer`; R-INLA's line searches take a concave robust fit's maximum as their step, a bug the package fixes (fix/120-robust-line-minimum-concave) |
 | `print.joint.hyper` | covered | the configurations, `fit.theta.configurations` |
