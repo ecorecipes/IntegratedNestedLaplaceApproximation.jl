@@ -3,6 +3,13 @@
 # gamma CDFs and quantiles are for Float64 only), and R-INLA's fast normal CDF
 # and log Γ. Docs: docs/src/guide/numerics.md.
 
+# log(1 - eˣ) for x ≤ 0: LogExpFunctions' log1mexp, whose values it gives,
+# but differentiated through its two branches. Its derivative rule,
+# -1/expm1(-x), overflows for x < -709.78, and a second derivative by nested
+# dual numbers then divides infinities (NaN) where it should vanish, as in
+# the far tails of interval-censored survival times or the cloglog link.
+log1mexp(x::Real) = x < -LOG_TWO ? log1p(-exp(x)) : log(-expm1(x))
+
 """
     log_incomplete_beta(a, b, x)
 

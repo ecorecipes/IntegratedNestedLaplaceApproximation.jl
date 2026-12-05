@@ -265,7 +265,7 @@ function log_incomplete_gamma(a, x)
             abs(primal(term)) < eps() * abs(primal(sum)) && (extra += 1) >= 4 && break
         end
         logP = prefactor + log(sum)
-        return (logP, log1mexp_stable(logP))
+        return (logP, log1mexp(logP))
     end
     tiny = floatmin(Float64)
     b = x + 1 - a
@@ -285,10 +285,5 @@ function log_incomplete_gamma(a, x)
         abs(primal(δ) - 1) < eps() && (extra += 1) >= 4 && break
     end
     logQ = prefactor + log(h)
-    return (log1mexp_stable(logQ), logQ)
+    return (log1mexp(logQ), logQ)
 end
-
-# log(1 - eˣ) for x < 0, written out so that automatic second derivatives stay
-# finite where eˣ underflows (LogExpFunctions' rule for log1mexp then divides
-# infinities).
-log1mexp_stable(x) = x < -log(2) ? log1p(-exp(x)) : log(-expm1(x))
