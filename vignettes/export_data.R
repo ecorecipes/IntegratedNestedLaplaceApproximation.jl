@@ -151,6 +151,16 @@ exports <- list(
         out(data.frame(study = seq_len(nrow(diseased)), test = test, tp = diseased$Y, fn = diseased$N - diseased$Y,
                        tn = healthy$Y, fp = healthy$N - healthy$Y), "17_meta_analysis", "bivmeta.csv")
     },
+    ## R-INLA's fisher steps (demodata/data_fisher2.rds), with the distance
+    ## to the centre standardised here (as scale() does), so that both
+    ## languages read the same values.
+    "18_conditional_logit" = function() {
+        fisher <- as.data.frame(readRDS(system.file("demodata/data_fisher2.rds", package = "INLA")))
+        fisher$landuse <- as.integer(as.character(fisher$landuse))
+        fisher$dist <- as.numeric(scale(fisher$dist_cent))
+        out(fisher[c("id", "sex", "stratum", "y", "landuse", "dist_cent", "dist")], "18_conditional_logit",
+                       "fisher.csv")
+    },
     "23_quantile_regression" = function() {
         data(Scotland, package = "INLA")
         out(Scotland, "23_quantile_regression", "scotland.csv")
