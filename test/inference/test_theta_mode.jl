@@ -100,3 +100,32 @@ end
         @test maximum(abs.(G .- Gfd)) < 1e-6 * max(1, norm(Gfd))
     end
 end
+
+# Where the Laplace approximation fails, or its value is not finite (here the
+# iid effect's precision e^θ overflows from θ = 710 and vanishes below
+# θ = -745), nothing is silent. The skewness correction keeps the Hessian's
+# symmetric scales with a warning under ExactNumerics (its scales were NaN),
+# and stops, as R-INLA's program does, under INLACompat; the finite-difference
+# Hessian and gradient name the point (the gradient was NaN), unless the
+# gradient's own θ fails, where the optimiser backs off; and the design's
+# failed points are left out with a warning (their weights were NaN).
+@testset "Failed Laplace approximations are not silent" begin
+    INLA = IntegratedNestedLaplaceApproximation
+    n = 8
+    y = [1.0, 4.0, 0.0, 6.0, 2.0, 3.0, 5.0, 1.0]
+    model = INLA.LatentGaussianModel([INLA.LatentTerm("u", IID(n))], INLA.FixedEffects(["(Intercept)"]),
+                                     hcat(ones(n), Matrix(1.0I, n, n)), [INLA.ObservationBlock(Likelihood(Poisson), 1:n, y)])
+    lp = LogPosterior(model)
+    mode = ThetaMode([0.0], log_posterior(lp, [0.0]), [600.0], fill(1.0, 1, 1), [1.0], [1.0])   # points at θ = ±849
+    @test (@test_logs (:warn, r"skewness correction") skewness_scales(lp, mode)) == ([1.0], [1.0])
+    @test_throws r"skewness correction's point" skewness_scales(LogPosterior(model; numerics = INLACompat(fallbacks = true)),
+                                                                mode)
+    @test_throws r"finite-difference Hessian .* at θ = \[709.5\]" negative_hessian(lp, [709.5]; step = 1.0)
+    @test_throws r"finite-difference gradient .* at θ = \[709.5\]" INLA.gradient(INLA.FiniteDifferenceGradient(step = 1.0),
+                                                                                lp, [709.5])
+    @test all(isnan, INLA.gradient(INLA.FiniteDifferenceGradient(), lp, [800.0]))
+    design = UserDesign(reshape([0.0, 1.0, 800.0], 3, 1), ones(3))
+    kept = @test_logs (:warn, r"1 of the 3 points of the integration design") INLA.explore_design(LogPosterior(model), mode,
+                                                                                                   design)
+    @test [c.θ for c in kept] == [[0.0], [1.0]]
+end

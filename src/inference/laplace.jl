@@ -188,10 +188,9 @@ function undamped_mode(setting, damped, step_factor, max_iterations)
 end
 
 # R-INLA's program warns at each θ where it keeps a damped approximation; a fit
-# says so once (FIT_DAMPED_WARNED), a Laplace approximation outside a fit each time.
+# says so once (first_warning), a Laplace approximation outside a fit each time.
 function warn_damped_newton(θ)
-    warned = FIT_DAMPED_WARNED[]
-    warned === nothing || !Threads.atomic_xchg!(warned, true) || return nothing
+    first_warning(:damped_newton) || return nothing
     @warn "The Newton iterations at θ = $θ converged only for a damped precision, whose approximation is kept, as " *
           "R-INLA does (said once per fit)"
     return nothing

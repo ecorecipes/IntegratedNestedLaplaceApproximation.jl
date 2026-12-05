@@ -145,6 +145,15 @@ end
 
 (o::INLAObjective)(θ::AbstractVector) = (r = evaluate!(o, θ); r === nothing ? Inf : -r.log_posterior)
 
+# The Laplace approximation at θ where it is needed (the mode, a point of the
+# Hessian's stencil): where it fails, R-INLA's program stops, and so does
+# this, with an error that names the point and its `context`.
+function required_evaluation!(o::INLAObjective, θ::AbstractVector, context::AbstractString)
+    r = evaluate!(o, θ)
+    r === nothing && error("the Laplace approximation failed at θ = $θ, $context, where R-INLA's program stops too")
+    return r
+end
+
 # `f` at the points `θs` in turn, as R-INLA evaluates a set of points
 # (GMRFLib_opt_f_omp, one thread): Newton's method starts from the best
 # point's latent mode for the first and from the previous point's for the
@@ -513,12 +522,13 @@ geometric_search_step(opt, h::Float64, failures::Integer) = h * opt.stupid_searc
 function hessian_attempt!(o::INLAObjective, d, h::Float64, opt::INLAOptimizer = INLAOptimizer(); search::Bool = true)
     θ = copy(best_θ(o))
     m = length(θ)
-    f0 = o(θ)
+    context = "a point of the finite-difference Hessian of log π̃(θ | y) at θ = $θ"
+    f0 = -required_evaluation!(o, θ, "the centre of the finite-difference Hessian of log π̃(θ | y)").log_posterior
     fplus, fminus = fill(NaN, m), fill(NaN, m)
     for (sgn, f) in ((1, fplus), (-1, fminus)), j in 1:m
         point = step_along(θ, direction(d, j, m), sgn * h)
-        r = evaluate!(o, point)
-        f[j] = r === nothing ? Inf : -r.log_posterior
+        r = required_evaluation!(o, point, context)
+        f[j] = -r.log_posterior
         if search && f0 > f[j]
             # Early stop: restart from this point, even if the best point so
             # far is better (R-INLA cannot reproduce it then).
@@ -538,7 +548,7 @@ function hessian_attempt!(o::INLAObjective, d, h::Float64, opt::INLAOptimizer = 
     pairs = opt.force_diagonal ? Tuple{Int, Int}[] : [(i, j) for i in 1:m for j in (i + 1):m]
     for (i, j) in pairs
         ai, aj = direction(d, i, m), direction(d, j, m)
-        at(si, sj) = o(step_along(step_along(θ, ai, si * h), aj, sj * h))
+        at(si, sj) = -required_evaluation!(o, step_along(step_along(θ, ai, si * h), aj, sj * h), context).log_posterior
         Hd[i, j] = Hd[j, i] = if forward
             (((at(1, 1) - fplus[i]) - fplus[j]) + f0) / (h * h)
         else
@@ -589,7 +599,7 @@ function inla_theta_mode!(lp::LogPosterior, θ0::AbstractVector, opt::INLAOptimi
     # R-INLA leaves the best mode in its store after the Hessian; the
     # skewness scales and the design start from there.
     lp.store = lp.best_mode === nothing ? nothing : copy(lp.best_mode)
-    ℓ = moved ? -o(θ) : -best_f(o)
+    ℓ = moved ? required_evaluation!(o, θ, "the mode that the Hessian's search moved to").log_posterior : -best_f(o)
     mode = ThetaMode(θ, ℓ, H; lp.numerics)
     σplus, σminus = skewness_scales(lp, mode)
     return (mode = moved_to_best(lp, with_skewness(mode, σplus, σminus)), objective = o, directions = d)

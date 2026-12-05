@@ -129,19 +129,33 @@ with_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(f, numerics, 
 # A fit's computations (refused at once without the companion) and a part of
 # one, with BLAS on one thread. The functions are type parameters so that
 # these wrappers, which only pass them on, are specialised on them and a fit
-# is inferred once, as a whole. A fit also scopes FIT_DAMPED_WARNED (an
-# enclosing fit's, if any).
+# is inferred once, as a whole. A fit also scopes FIT_WARNINGS (an enclosing
+# fit's, if any).
 function with_fit_numerics(f::F, numerics::Numerics) where {F}
     fit() = numerics_scope(() -> with_serial_blas(f), numerics, true)
-    FIT_DAMPED_WARNED[] === nothing || return fit()
-    return Base.ScopedValues.with(fit, FIT_DAMPED_WARNED => Threads.Atomic{Bool}(false))
+    FIT_WARNINGS[] === nothing || return fit()
+    return Base.ScopedValues.with(fit, FIT_WARNINGS => FitWarnings())
 end
 with_serial_numerics(f::F, numerics::Numerics) where {F} = numerics_scope(() -> with_serial_blas(f), numerics, false)
 
-# Whether the fit in progress (`with_fit_numerics`) has said that the Newton
-# iterations at one of its θ converged only for a damped precision
-# (`warn_damped_newton`), which it says once; `nothing` outside a fit.
-const FIT_DAMPED_WARNED = Base.ScopedValues.ScopedValue{Union{Nothing, Threads.Atomic{Bool}}}(nothing)
+# The warnings that the fit in progress (`with_fit_numerics`) has given, each
+# of which it gives once (`first_warning`); `nothing` outside a fit.
+struct FitWarnings
+    given::Set{Symbol}
+    lock::ReentrantLock
+end
+FitWarnings() = FitWarnings(Set{Symbol}(), ReentrantLock())
+const FIT_WARNINGS = Base.ScopedValues.ScopedValue{Union{Nothing, FitWarnings}}(nothing)
+
+# Whether to give the warning `key` now: the first time in a fit, and every
+# time outside one.
+function first_warning(key::Symbol)
+    warnings = FIT_WARNINGS[]
+    warnings === nothing && return true
+    return lock(warnings.lock) do
+        key in warnings.given ? false : (push!(warnings.given, key); true)
+    end
+end
 
 function numerics_scope(f::F, numerics::Numerics, fit::Bool) where {F}
     outer = HOOK_SCOPE[]
