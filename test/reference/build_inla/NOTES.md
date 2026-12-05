@@ -370,16 +370,18 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at b745bff (build tag
-`26.11.21+fixes-b745bff`), whose code is that of 5800b52, the head of
+program here is that of `fixes` at 80a32a9 (build tag
+`26.11.21+fixes-80a32a9`), whose code is that of 6b0fb8f, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
-118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124 and
-b745bff 125, all in the program's C code only). The goldens below were
-written with the program of 0200c03, which differs from b745bff's only in
-118 to 125 (`hyper_interpolators`, the one golden 118 changes, was written
-again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the 462 that
-122 and 123 change with d763295's, the 84 that 124 changes with d03d4cd's,
-and the one that 125 changes and the two it adds with b745bff's; below),
+118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
+125, e2fe1f1 126 and 80a32a9 127, all in the program's C code only). The
+goldens below were written with the program of 0200c03, which differs from
+80a32a9's only in 118 to 127 (`hyper_interpolators`, the one golden 118
+changes, was written again with cb17bd8's, the two that 120 changes with
+3f9a4f0's, the 462 that 122 and 123 change with d763295's, the 84 that 124
+changes with d03d4cd's, the one that 125 changes and the two it adds with
+b745bff's, and the 18 that 126 and 127 change and the five they add with
+80a32a9's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1035,3 +1037,114 @@ test/reference/build_inla/build.sh install check
   and keeps the damped approximation with the warning, agree bit for bit,
   and `family_mix_mloggamma`'s configurations, the new one among them,
   within the tolerances of its tests.
+* **126** (censored and truncated survival likelihoods lose their digits
+  where the survival function is small):
+  `fix/126-survival-truncation-precision-loss`, a single commit on b696fc7
+  (8ebea4a), cherry-picked onto `fixes` (e2fe1f1) and built incrementally
+  (b745bff's program kept). `loglikelihood_generic_surv()` computed every
+  censored and truncated term from the family's CDF clamped to
+  `[eps, 1 - eps]` (`eps = 0.001 FLT_EPSILON`): `1 - F(t0)` for a truncation,
+  `log(1 - F)` for a right-censored observation, `log1p(F - 1)` for a
+  left-censored one and `F(upper) - F(lower)` for an interval, which keep
+  only a few digits where `S` or `F` is small and are constant beyond the
+  clamp; the Newton iterations' 5-point stencil (step 1e-4) multiplies that
+  rounding by 5e8. The fix takes the terms from each family's
+  `logsurvival_<family>()`: minus the cumulative hazard (exponential,
+  Weibull, Gompertz, defective Gompertz), `-log1p(1/w)` for the CDF
+  `1/(1 + w)` (log-logistic, quantile log-logistic), Rmath's
+  `pgamma(t, shape, scale, 0, 1)` (gamma, modal gamma, gammajw) and
+  `pnchisq(t, df, ncp, 0, 1)` (fmri), and for lognormalsurv
+  `inla_logsurv_normal_fast()`, the approximation's `log S` without its
+  cancellations. An event is `log f(t) - log S(t0)`, a right-censored
+  observation `log S(t) - log S(t0)`, a left-censored one
+  `log1mexp(log S(t) - log S(t0))`, an interval
+  `(log S(lower) - log S(t0)) + log1mexp(log S(upper) - log S(lower))`, and
+  an event in a known interval `lf - (log S(lower) + log1mexp(…))`, where
+  `log1mexp(d)` is `log(fmax(-expm1(d), eps))` for `d > -log 2` and
+  `log1p(-exp(d))` otherwise (FDIFF's floor, on the probability of the
+  interval given survival to its lower end), and `log S` is bounded below
+  at `-DBL_MAX` (`fmax`), so that an infinite rate keeps the terms finite.
+  The cure fraction enters as before (`logsum(log1p(p - 1), log1p(-p) +
+  …)` for a right-censored observation). The families' CDFs (`m < 0`, also
+  the non-survival families' PIT values) are unchanged.
+
+  The topic branch's three files compile alone (`-Wall`). Machine code
+  (b745bff against e2fe1f1): 5,274 functions identical; 118 differ, 24 by
+  the placement of data and 94 by their instructions (20 without floating
+  point, 73 with the same floating-point operations), new kinds of
+  operations only in `loglikelihood_generic_surv`; 12 functions are new
+  (the 11 `logsurvival_<family>` and `inla_logsurv_normal_fast`). The only
+  fused operations in the new code are the link's `off + scale * x`, as in
+  every family's CDF; the bounds are `fmaxnm` (vectorised as `fmaxnm.2d` in
+  the wrapper's loops, as are its subtractions), the libm functions scalar
+  calls (`exp`, `expm1`, `log`, `log1p`), and Rmath's `pgamma` and
+  `pnchisq` statically linked. 126's reproducer (frailtypack's readmission
+  data in calendar time, Weibull with left truncation and an iid frailty;
+  constant clock): the shape is 0.8421 (sd 0.0374) in years and in days,
+  the frailty's precision 0.9181 and 0.9183, as ExactNumerics' (b745bff's:
+  0.8117 (0.0071) and 0.8202 (0.0205); the official program's: 0.8419
+  (0.0142) and 0.8426 (0.0113)).
+* **127** (lognormalsurv's censored and truncated observations take their
+  probabilities from an approximation of the normal CDF):
+  `fix/127-lognormalsurv-approximate-normal-cdf`, a single commit on
+  `fix/126` (0d8ff01), cherry-picked onto `fixes` (80a32a9) and built
+  incrementally (e2fe1f1's program kept). `logsurvival_lognormal()` takes
+  `log S(z) = pnorm(z, 0, 1, 0, 1)` from Rmath instead of the approximation
+  `inla_cdf_normal_fast()` (`S` 8.5% too small at z = 2, 34% at 3, 96% at
+  6; `F` 25 times too small at −6), whose `log S` 126 had added; its other
+  callers (PIT values, the skew-normal densities, pom's probit link,
+  tweedie) are unchanged. Machine code (e2fe1f1 against 80a32a9): 5,323
+  functions identical; 80 differ, 14 by the placement of data and 66 by
+  their instructions (2 without floating point, 63 with the same
+  floating-point operations, and `logsurvival_lognormal` with the same
+  kinds in other numbers: it calls `pnorm5`); `inla_logsurv_normal_fast` is
+  gone.
+
+  The golden survey: all 161 scripts with 80a32a9's program, one R
+  process at a time (68 minutes), into `build-inla-fixes/goldens-80a32a9`.
+  529 goldens are identical to the package's. The known others differ as
+  before (`bru_api_predict`, `bru_diagnostics_lgcp` and `selection` in their
+  random draws, `joint_predict_*` in its Monte Carlo predictions, and
+  `marginal_utilities`; main's kept), and four are not written by the
+  scripts with this program (`ccd_designs`, the official program's
+  `compat_control_inla_cmin_default`, `fm_mesh_2d_exact_predicates`,
+  `fmesher_rcdt_exactinit`). The 18 that change are those with censored or
+  truncated survival likelihoods: `compat_weibullsurv`,
+  `criteria_{exponential,weibull}surv`, `family_{dgompertz, exponential,
+  exponential_cure, exponential_neglog, fmri, gammajw, gamma, gompertz,
+  loglogistic, lognormal, mgamma, qloglogistic, weibull, weibull_cure}surv`
+  and `joint_sre_weibull`. None reaches the tails at its mode, so 126
+  changes their terms in the last bits only (the first evaluations of
+  log π(θ | y) differ by about 1e-8):
+  * 15 move their posterior means by at most 1e-5 sd (median 1e-7 sd);
+  * `family_lognormalsurv` by 2.3e-3 sd, 127's (with e2fe1f1's program,
+    126 alone, by 2e-9 sd);
+  * two fits are path-sensitive, not tail effects: their θ optimiser's
+    paths diverge from those first-evaluation differences.
+    `joint_sre_weibull` (INLAjoint's shared random effects with a Weibull
+    baseline, whose follow-up INLAjoint splits at its 8 cutpoints: 377
+    truncated rows, with `S(t0)` at least 0.013 at the mode) diverges at
+    evaluation 10 of 138 and ends after 109 at a mode 0.0094 higher in log
+    posterior, the Weibull's `alpha_intern` 2.840 where it was 2.627, along
+    a flat direction: means move by up to 0.051 sd (median 0.01 sd), sds by
+    up to 5%, the same with e2fe1f1's program. `family_weibullsurv_cure`
+    diverges at evaluation 28 of 68 and moves by up to 2.2e-4 sd.
+
+  The 18 were written again with 80a32a9's program, with five new ones
+  from `compat_survival_tails.R`, for the tails (all reruns' noise 0):
+  * `compat_survival_late_entry_{days,years}`: recurrent events in calendar
+    time (40 patients, 354 left-truncated intervals), Weibull with an iid
+    frailty; 127 rows have `S(t0) < 1e-6` at the mode, 87 below 1e-12 (the
+    smallest 1e-35). The two units agree (shape 0.8172 and 0.8171, sd
+    0.0452; the frailty's precision 1.0359 and 1.0360; the mlik by the
+    Jacobian, 314 log 365.25). b745bff's program, with the clamped
+    arithmetic, gives the shape's sd as 0.0000 and the frailty's precision
+    as 49 in days, 0.0014 and 51 in years;
+  * `compat_survival_tails_{loglogistic,gamma,lognormal}`: 50 rows from the
+    model, five late entries at `S(t0) = 1e-9` (at the mode 1e-6 to 6e-8)
+    followed by an event, a censoring, an interval, a left-censoring and an
+    event in a known interval, and three rows at 1e-3 unconditionally.
+    b745bff's program moves their means by up to 0.006, 0.22 and 0.74 sd.
+    With 126 alone, lognormalsurv's approximate tails enter the late
+    entries in full: the precision is 10.3 (sd 0.10) where it is 2.49 (sd
+    0.52) with 127 (b745bff's: 2.75), so 126 and 127 belong together.
