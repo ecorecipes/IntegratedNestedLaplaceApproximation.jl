@@ -136,6 +136,21 @@ exports <- list(
                        live = as.vector(t(as.matrix(nitrofen[, c("brood1", "brood2", "brood3")])))),
             "15_glmm_counts_binary", "nitrofen.csv")
     },
+    ## R-INLA's BivMetaAnalysis as one row per study: its rows come in pairs,
+    ## the diseased patients (true positives of N) and then the others (true
+    ## negatives of N), which give the study's 2 x 2 table.
+    "17_meta_analysis" = function() {
+        data(BivMetaAnalysis, package = "INLA")
+        b <- BivMetaAnalysis
+        diseased <- b[seq(1, nrow(b), by = 2), ]
+        healthy <- b[seq(2, nrow(b), by = 2), ]
+        stopifnot(all(diseased$lag.tp + diseased$ct.tp + diseased$mr.tp == 1),
+                  all(healthy$lag.tn + healthy$ct.tn + healthy$mr.tn == 1),
+                  all(diseased$lag.tp == healthy$lag.tn), all(diseased$ct.tp == healthy$ct.tn))
+        test <- ifelse(diseased$lag.tp == 1, "LAG", ifelse(diseased$ct.tp == 1, "CT", "MR"))
+        out(data.frame(study = seq_len(nrow(diseased)), test = test, tp = diseased$Y, fn = diseased$N - diseased$Y,
+                       tn = healthy$Y, fp = healthy$N - healthy$Y), "17_meta_analysis", "bivmeta.csv")
+    },
     "23_quantile_regression" = function() {
         data(Scotland, package = "INLA")
         out(Scotland, "23_quantile_regression", "scotland.csv")
