@@ -314,10 +314,11 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         Q = factorise(values)
         # Where the likelihood is not log-concave (Student-t's far from the
         # data), its curvature can make the precision indefinite away from the
-        # mode: the step then floors it at zero, as cmin = 0 does, and the
-        # approximation is only taken where the precision with the curvature
-        # (cmin's) is positive definite.
-        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data
+        # mode: the step then floors it at zero, as cmin = 0 does, is halved
+        # until it goes uphill (it overshoots where the likelihood is convex),
+        # and the approximation is only taken where the precision with the
+        # curvature (cmin's) is positive definite.
+        floored = Q === nothing && setting.cmin < 0 && !setting.gaussian_data && !(setting.numerics isa INLACompat)
         if floored
             a, b, values = expand(η, 0.0)
             diagonal = values[s.diagonal_positions]
@@ -332,6 +333,7 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
                                  predictor_fixed(setting.numerics, model.A * (x̂ .- x), setting.tolerance))
         !converged && !floored && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
+        floored && (step = uphill_step(setting, x, x̂, step))
         newton_update!(x, step, x̂, setting.numerics)
         if converged
             setting.gaussian_data && (a = gaussian_data_constants(setting, x, a, setting.numerics))
@@ -339,7 +341,8 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
                                        setting.numerics; diagonal = setting.diagonal)
             return LaplaceResult(setting.θ, x̂, g, setting.Qp, lp, iteration), diagonal
         end
-        err_previous = err
+        # A floored step's error is not comparable with the next one's.
+        err_previous = floored ? Inf : err
     end
     return nothing, diagonal
 end
@@ -364,6 +367,28 @@ function gaussian_data_constants(setting, x, a, numerics::INLACompat)
     return a
 end
 
+# The largest of step, step/2, step/4, ... towards x̂ that increases the log
+# density of (x, y) given θ.
+function uphill_step(setting::NewtonSetting, x, x̂, step)
+    f0 = log_joint_density(setting, x)
+    for _ in 1:60
+        log_joint_density(setting, x .+ step .* (x̂ .- x)) > f0 && break
+        step /= 2
+    end
+    return step
+end
+
+# (A trial point far out can take a family's parameters out of their domain.)
+function log_joint_density(setting::NewtonSetting, x)
+    loglikelihood = try
+        latent_loglikelihood(setting.model, setting.full, x)
+    catch e
+        e isa DomainError || rethrow()
+        -Inf
+    end
+    return loglikelihood - dot(x, setting.Qp * x) / 2 + dot(setting.bp, x) - setting.diagonal * dot(x, x) / 2
+end
+
 # x ← x + s(x̂ - x); R-INLA's compiled update fuses the multiply-add.
 newton_update!(x, s, x̂, ::Numerics) = (x .+= s .* (x̂ .- x))
 newton_update!(x, s, x̂, ::INLACompat) = (x .= fma.(s, x̂ .- x, x))
@@ -384,18 +409,24 @@ predictor_fixed(::INLACompat, Δη, tolerance) = false
 # At the mode, with control.inla's diagonal d a factor exp(-d|x|²/2) of the
 # joint density, as R-INLA's formula (below) has it.
 function laplace_log_posterior(model, θ, full, x̂, g, Qp, bp, a, numerics::ExactNumerics; diagonal::Real = 0.0)
-    x̂p = model.A * x̂
+    loglikelihood = latent_loglikelihood(model, full, x̂)
+    prior = -dot(x̂, Qp * x̂) / 2 + dot(bp, x̂) - diagonal * dot(x̂, x̂) / 2
+    return log_hyperprior(model, θ, numerics) + log_latent_normalizing_constant(model, θ) +
+           loglikelihood + prior - logpdf(g, x̂)
+end
+
+# The log-likelihood at the latent field x, for the components' θ `full`.
+function latent_loglikelihood(model, full, x)
+    xp = model.A * x
     loglikelihood = 0.0
     for (k, block) in enumerate(model.observations)
         scales = observation_scales(model, full, k)
         for (i, r) in enumerate(block.rows)
-            η = scales === nothing ? x̂p[r] + model.offset[r] : scaled_predictor(scales[i], x̂p[r], model.offset[r])
+            η = scales === nothing ? xp[r] + model.offset[r] : scaled_predictor(scales[i], xp[r], model.offset[r])
             loglikelihood += block.weights[i] * loglik(block.likelihood, block.y[i], η, full[k], observation_aux(block.aux, i))
         end
     end
-    prior = -dot(x̂, Qp * x̂) / 2 + dot(bp, x̂) - diagonal * dot(x̂, x̂) / 2
-    return log_hyperprior(model, θ, numerics) + log_latent_normalizing_constant(model, θ) +
-           loglikelihood + prior - logpdf(g, x̂)
+    return loglikelihood
 end
 
 # R-INLA's (Σᵢ aᵢ - log π_G(0)) + log π(θ) + normalising constants, in its
