@@ -1,0 +1,338 @@
+---
+title: "Zero-inflated and hurdle models"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Counts often have more zeros than a Poisson or negative binomial model
+predicts. Two kinds of model add them. A **zero-inflated** model
+[@lambert1992zero] mixes a point mass at zero with a count distribution
+$f$: a zero is either structural, with probability $p$, or a zero of
+$f$. A **hurdle** model [@mullahy1986specification] separates the
+zeros from the positive counts: a zero has probability $p$, and a
+positive count follows $f$ truncated at zero. R-INLA has three types of
+each, which the package names, for $f$ Poisson or negative binomial
+with mean $\lambda_i$:
+
+| Type | Julia (R-INLA) | $P(Y_i = 0)$ | $P(Y_i = y)$, $y > 0$ |
+|:--|:--|:--|:--|
+| 0, hurdle | `Hurdle(Poisson())` (`zeroinflatedpoisson0`) | $p$ | $(1 - p)\, f(y) / (1 - f(0))$ |
+| 1, zero-inflated | `ZeroInflated(Poisson())` (`zeroinflatedpoisson1`) | $p + (1 - p) f(0)$ | $(1 - p)\, f(y)$ |
+| 2, zero-inflated, $p$ from the mean | `MeanZeroInflated(Poisson())` (`zeroinflatedpoisson2`) | $p_i + (1 - p_i) f(0)$, $p_i = 1 - \left(\frac{\lambda_i}{1 + \lambda_i}\right)^{\alpha}$ | $(1 - p_i)\, f(y)$ |
+
+and likewise with `NegativeBinomial()`. In these, $p$ (or $\alpha$) is
+a hyperparameter, the same for every observation. A zero probability
+that depends on covariates needs a second linear predictor:
+`Inflated(Poisson())`, R-INLA's `0poisson`, takes one made of fixed
+effects through `mdata` (R-INLA's `inla.mdata`), and a hurdle whose two
+parts have their own predictors is two models, a binary one for the
+zeros and a zero-truncated one for the positive counts.
+
+The vignette follows @wang2018bayesian [ch. 4], whose data are the
+numbers of articles of biochemistry PhD students [@long1990origins], the
+inlabru article on ZIP and ZAP models of @perepolkin2026zip and
+@rustand2026bayesian [§3.5]; @zeileis2008regression analyse the same
+data by maximum likelihood. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/20_zero_inflation.qmd) fits the same models with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Statistics
+```
+
+## Data
+
+@long1990origins recorded the number of articles (`art`) that 915
+biochemistry PhD students published in the last three years of their
+PhD, with their sex (`fem`, 1 for women), marital status (`mar`, 1 for
+married), number of children under six (`kid5`), the prestige of their
+PhD department (`phd`) and the number of articles of their mentor in the
+same years (`ment`). The data are distributed with R's brinla package
+[@faraway2023brinla], the package of @wang2018bayesian, under the GNU
+General Public License, so they are not part of this repository: the
+[R vignette](R/20_zero_inflation.qmd) writes them to the CSV file read
+here (render it first), with the mentors' counts rounded (brinla stores
+8 as 7.999999).
+
+```{julia}
+articles = CSV.read("articles.csv", DataFrame)
+first(articles, 6)
+```
+
+```{julia}
+sort(combine(groupby(articles, :art), nrow => :students), :art)
+```
+
+```{julia}
+(mean = mean(articles.art), variance = var(articles.art))
+```
+
+Almost a third of the students, 275, published nothing, and the
+variance is more than twice the mean.
+
+## The model
+
+All the models share the linear predictor of the count's mean
+[@wang2018bayesian, ch. 4],
+
+$$
+\log \lambda_i = \beta_0 + \beta_1 \text{fem}_i + \beta_2 \text{mar}_i + \beta_3 \text{kid5}_i
+  + \beta_4 \text{phd}_i + \beta_5 \text{ment}_i,
+$$
+
+with the package's default priors, R-INLA's: $N(0, 1000)$ for the
+coefficients, a flat prior for the intercept, and its defaults for the
+zero probability $p$ (a normal prior on its logit), for $\alpha$, and a
+penalised complexity prior for the negative binomial's size.
+
+## Fitting the models
+
+`waic` and `cpo` ask for WAIC and the conditional predictive ordinates
+(CPOs) used to compare the models below.
+
+```{julia}
+formula = @inlaformula(art ~ 1 + fem + mar + kid5 + phd + ment)
+criteria = (waic = true, cpo = true)
+families = ["Poisson" => Poisson(), "negative binomial" => NegativeBinomial(), "ZIP0" => Hurdle(Poisson()),
+            "ZIP1" => ZeroInflated(Poisson()), "ZIP2" => MeanZeroInflated(Poisson()),
+            "ZINB0" => Hurdle(NegativeBinomial()), "ZINB1" => ZeroInflated(NegativeBinomial()),
+            "ZINB2" => MeanZeroInflated(NegativeBinomial())]
+fits = [name => inla(formula, articles; family, criteria...) for (name, family) in families]
+fit_zinb = last(fits[7])
+```
+
+## Results
+
+### The zero-inflated negative binomial model
+
+The type 1 zero-inflated negative binomial model:
+
+```{julia}
+fit_zinb.summary_fixed
+```
+
+Women publish about $e^{-0.22} \approx 0.80$ times as many articles as
+men, and each child under six lowers the rate by about 16%; each of the
+mentor's articles raises it by about 3%. The prestige of the department
+makes no difference once the mentor's output is known.
+
+### Zero probabilities
+
+The zero probabilities of the types 0 and 1, and the $\alpha$ of the
+types 2, with their posterior means and 95% credible intervals:
+
+```{julia}
+zero_parameters = reduce(vcat, [begin
+                                    h = filter(:name => n -> occursin(r"zero-probability|alpha", n), fit.summary_hyperpar)
+                                    DataFrame(model = name, parameter = h.name, mean = h.mean,
+                                              lower = h[!, "0.025quant"], upper = h[!, "0.975quant"])
+                                end for (name, fit) in fits[3:8]])
+```
+
+The hurdles put the probability of a zero at the observed proportion,
+about 0.30, as they must. The zero-inflated Poisson needs about 16%
+structural zeros, but the zero-inflated negative binomial almost none,
+about 1%: its overdispersion already accounts for the zeros.
+
+## Comparing the models
+
+The log marginal likelihood, WAIC [@watanabe2010asymptotic] and the
+logarithmic score of the CPOs [@held2010posterior], smaller being
+better for the last two:
+
+```{julia}
+compare(fits) = DataFrame(model = first.(fits), mlik = [fit.mlik.integration for (_, fit) in fits],
+                          WAIC = [fit.waic.waic for (_, fit) in fits],
+                          log_score = [-sum(log, fit.cpo.cpo) for (_, fit) in fits],
+                          failures = [count(>(0), fit.cpo.failure) for (_, fit) in fits])
+compare(fits)
+```
+
+The negative binomial models beat the Poisson ones by far: the counts
+are overdispersed beyond their zeros. The plain negative binomial and
+its zero-inflated versions of types 1 and 2 have WAICs about 105 to 115
+below that of the best Poisson model, the type 2 zero-inflated one; the
+plain negative binomial and the type 1 zero-inflated one are best and
+nearly equal, and the hurdle (type 0) is the worst of the negative
+binomial models. The expected numbers of zeros, at the posterior means
+of the linear predictors and hyperparameters, show why:
+
+```{julia}
+λ(fit) = exp.(fit.summary_linear_predictor.mean)
+hyper(fit, pattern) = only(filter(:name => n -> occursin(pattern, n), fit.summary_hyperpar).mean)
+nb_zero(size, μ) = pdf(NegativeBinomial(size, size / (size + μ)), 0)
+p_zip, p_zinb = hyper(last(fits[4]), "zero-probability"), hyper(fit_zinb, "zero-probability")
+(observed = count(==(0), articles.art), Poisson = sum(exp.(-λ(last(fits[1])))),
+ negative_binomial = sum(nb_zero.(hyper(last(fits[2]), "size"), λ(last(fits[2])))),
+ ZIP1 = sum(p_zip .+ (1 - p_zip) .* exp.(-λ(last(fits[4])))),
+ ZINB1 = sum(p_zinb .+ (1 - p_zinb) .* nb_zero.(hyper(fit_zinb, "size"), λ(fit_zinb))))
+```
+
+The Poisson model predicts about 192 zeros of the 275 observed. The
+negative binomial predicts about 276 without any inflation, while the
+zero-inflated Poisson reaches about 263 only by adding structural
+zeros.
+
+## A hurdle with its own predictor for the zeros
+
+In the hurdles above, every student has the same probability of
+publishing nothing. With their own linear predictor, the zeros and the
+positive counts are two separate models, as their likelihoods factorise
+[@mullahy1986specification; @perepolkin2026zip]: a logistic regression
+of whether a student published anything, and a zero-truncated Poisson
+model (`truncated(Poisson(); lower = 1)`, R-INLA's `nzpoisson`) of how
+many articles those who published wrote. Linear combinations give the
+probability of publishing nothing for a married man without young
+children, from a department of median prestige, against his mentor's
+output:
+
+```{julia}
+articles.published = Int.(articles.art .> 0)
+mentors = 0:60
+profile = LinearCombinations("(Intercept)" => ones(length(mentors)), "mar" => ones(length(mentors)),
+                             "phd" => fill(median(articles.phd), length(mentors)), "ment" => collect(mentors))
+hurdle_zero = inla(@inlaformula(published ~ 1 + fem + mar + kid5 + phd + ment), articles; family = Binomial(),
+                   criteria..., lincombs = profile)
+hurdle_count = inla(formula, articles[articles.art .> 0, :]; family = truncated(Poisson(); lower = 1), criteria...)
+parts(fit) = fit.summary_fixed[:, ["name", "mean", "0.025quant", "0.975quant"]]
+innerjoin(parts(hurdle_zero), parts(hurdle_count); on = :name, renamecols = "_zero" => "_count")
+```
+
+The two parts tell different stories. Children and the mentor change
+both whether and how much a student publishes. Marriage mainly changes
+whether, with a coefficient of about 0.33 in the zero part and 0.10 in
+the count part, whose interval includes zero; sex mainly changes how
+much, with a coefficient of about -0.23 in the count part, and an
+interval that includes zero in the zero part. The criteria of the two
+parts add up:
+
+```{julia}
+(mlik = hurdle_zero.mlik.integration + hurdle_count.mlik.integration,
+ WAIC = hurdle_zero.waic.waic + hurdle_count.waic.waic,
+ log_score = -sum(log, hurdle_zero.cpo.cpo) - sum(log, hurdle_count.cpo.cpo))
+```
+
+The hurdle beats every Poisson model, the zero-inflated ones included,
+but not the negative binomial models: the positive counts are still
+overdispersed. @fig-zero shows the probability of publishing nothing:
+about 0.35 for a student whose mentor published nothing, falling to
+about 0.1 when the mentor published 20 articles and 0.02 at 40.
+
+```{julia}
+#| label: fig-zero
+#| fig-cap: "Posterior mean and 95% credible interval of the probability that a married man without young children, from a department of median prestige, publishes no article, against his mentor's articles."
+inverse_logit(x) = 1 / (1 + exp(-x))
+zero_probability = map(enumerate(mentors)) do (k, m)
+    z = transform_marginal(x -> 1 - inverse_logit(x), hurdle_zero.marginals_lincomb_derived[k])
+    (ment = m, mean = mean(z), lower = quantile(z, 0.025), upper = quantile(z, 0.975))
+end |> DataFrame
+plot(zero_probability.ment, zero_probability.mean;
+     ribbon = (zero_probability.mean .- zero_probability.lower, zero_probability.upper .- zero_probability.mean),
+     fillalpha = 0.2, color = :black, label = "", xlabel = "mentor's articles", ylabel = "probability of no article",
+     size = (600, 300))
+```
+
+```{julia}
+filter(:ment => in((0, 10, 20, 40)), zero_probability)
+```
+
+## Zero inflation that depends on covariates
+
+`Inflated(Poisson())`, R-INLA's `0poisson`, is a zero-inflated Poisson
+whose zero probability has a second linear predictor of fixed effects.
+Its response is built by `mdata`: the counts, then the covariates of
+the zero probability, here an intercept and the mentor's articles in
+tens (`ment10`); the offsets $E$ are 1, as by default. The coefficients
+of that predictor are hyperparameters, found by numerical optimisation
+and best kept on a scale of order 1, hence the tens. `covariates = 2`
+names them `beta1` and `beta2`, whose default priors, normal with
+precision 10 and the intercept's mean at -4, favour a small zero
+probability; vaguer normal priors with precision 0.1 let the data speak:
+
+```{julia}
+articles.ment10 = articles.ment ./ 10
+articles.Y = mdata(articles.art, 1, articles.ment10)
+zero_inflated = Likelihood(Inflated(Poisson()); covariates = 2, beta1 = GaussianPrior(0, 0.1),
+                           beta2 = GaussianPrior(0, 0.1))
+fit_0poisson = inla(@inlaformula(Y ~ 1 + fem + mar + kid5 + phd + ment), articles; family = zero_inflated, criteria...)
+fit_0poisson.summary_hyperpar
+```
+
+```{julia}
+compare(["ZIP1" => last(fits[4]), "0poisson" => fit_0poisson])
+```
+
+Students of more productive mentors are less often structural zeros:
+ten of the mentor's articles lower the log odds of a structural zero by
+about 1.4. The zero probability that varies improves on the constant
+one of type 1, by about 30 in WAIC, but not enough to catch up with the
+negative binomial models.
+
+## Comparison with R-INLA
+
+The [R vignette](R/20_zero_inflation.qmd) fits the models with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]; the type 1
+zero-inflated Poisson model:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_zip = last(fits[4])
+fit_zip_compat = inla(formula, articles; family = ZeroInflated(Poisson()), criteria..., numerics = INLACompat())
+comparison_table(fit_zip, fit_zip_compat, "zip1")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, this one
+and the other ten, WAIC included. The official build differs from the
+forked one by up to 0.012 posterior standard deviations, through fixes
+that the R vignette's section "Official and forked R-INLA" names. The
+default numerics differ from R-INLA by less than 0.035 posterior
+standard deviations. Their log marginal likelihoods are 0.37 to 0.39
+below R-INLA's for the models with one hyperparameter, and 0.44 to 0.48
+above for those with two, as R-INLA's estimate includes an offset that
+depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the articles of 915 PhD students, written by the R vignette from
+   R's brinla package.
+2. Fitted Poisson and negative binomial models and their zero-inflated
+   and hurdle versions of types 0, 1 and 2, and looked at their zero
+   probabilities.
+3. Compared the models by marginal likelihood, WAIC, CPOs and the
+   numbers of zeros they predict.
+4. Fitted a hurdle whose zeros have their own linear predictor, as a
+   logistic and a zero-truncated Poisson model, and drew the probability
+   of publishing nothing.
+5. Fitted a zero-inflated Poisson whose zero probability depends on a
+   covariate, with `Inflated(Poisson())` and `mdata`.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

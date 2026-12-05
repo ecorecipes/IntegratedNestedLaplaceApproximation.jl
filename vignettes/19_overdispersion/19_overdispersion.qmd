@@ -1,0 +1,377 @@
+---
+title: "Overdispersed counts"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+The variance of a Poisson count equals its mean. Counts often vary more
+than that, because the units differ in ways that the covariates do not
+capture: they are **overdispersed**. A Poisson model of overdispersed
+counts understates the uncertainty of its coefficients, and predicts
+too few zeros and too few large counts. The usual remedies replace the
+Poisson by a distribution with an extra dispersion parameter, or add a
+random effect to each observation's linear predictor
+[@wang2018bayesian, ch. 4]. With mean $\mu_i = \exp(\eta_i)$ and
+$\eta_i = \mathbf{x}_i^\top \boldsymbol\beta$:
+
+| Model | Julia (R-INLA) | Variance |
+|:--|:--|:--|
+| Poisson | `Poisson()` (`poisson`) | $\mu$ |
+| negative binomial, size $n$ | `NegativeBinomial()` (`nbinomial`) | $\mu (1 + \mu/n)$ |
+| Poisson mixed over a gamma effect with mean 1 and variance $1/\tau$ | `Mix(Poisson(), :loggamma)` (`control.mix`) | $\mu (1 + \mu/\tau)$ |
+| generalised Poisson, dispersion $\phi$ | `GeneralizedPoisson()` (`gpoisson`) | $\mu (1 + \phi)^2$ |
+| gamma-count, shape $\alpha$ | `GammaCount()` (`gammacount`) | overdispersed for $\alpha < 1$ |
+| Poisson with an observation-level effect $u_i \sim N(0, \sigma^2)$ | `Poisson()` with `f(obs, IID())` | $\mu + \mu^2 (e^{\sigma^2} - 1)$ |
+
+The negative binomial is a Poisson whose mean is multiplied by a gamma
+random variable for each observation, the generalised Poisson
+[@consul1973generalization] has a variance proportional to the mean,
+and the gamma-count model [@winkelmann1995duration] counts events whose
+waiting times are gamma distributed, which can also be underdispersed
+($\alpha > 1$). The vignette follows @wang2018bayesian [ch. 4], whose
+horseshoe crab data come from @brockmann1996satellite, and the
+overdispersed dose–response of @breslow1984extra, an example of
+WinBUGS [@lunn2000winbugs]. The models are fitted with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/19_overdispersion.qmd) fits the same models with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Statistics
+```
+
+## Data
+
+Female horseshoe crabs come ashore to spawn with an attached male, and
+other males, the satellites, cluster around some of them
+[@brockmann1996satellite]. The data record the number of satellites of
+173 females, with the female's colour (`color`, 1 light to 4 dark), the
+condition of her spine (`spine`, 1 both good to 3 both worn or broken),
+the width of her carapace (cm) and her weight (kg). They are
+distributed with R's brinla package [@faraway2023brinla], the package
+of @wang2018bayesian, under the GNU General Public License, so they are
+not part of this repository: the [R vignette](R/19_overdispersion.qmd)
+writes them to the CSV file read here (render it first), naming the
+width and the weight correctly, which brinla's columns `WEIGHT` and
+`WIDTH` swap. The model of @wang2018bayesian [ch. 4] uses brinla's
+`WIDTH`, the weight.
+
+```{julia}
+crab = CSV.read("crab.csv", DataFrame)
+crab.color = string.(crab.color)
+crab.spine = string.(crab.spine)
+first(crab, 6)
+```
+
+```{julia}
+(mean = mean(crab.satellites), variance = var(crab.satellites), zeros = count(==(0), crab.satellites))
+```
+
+The variance of the counts is more than three times their mean, and 62
+of the 173 females have no satellites at all.
+
+## The model
+
+The models share the linear predictor of @wang2018bayesian [ch. 4]:
+
+$$
+\log \mu_i = \beta_0 + \beta_{\text{color}(i)} + \beta_{\text{spine}(i)} + \beta_w\, \text{weight}_i,
+$$
+
+with treatment contrasts for colour and spine, as string columns get.
+The fixed effects have the package's default priors, R-INLA's, and each
+dispersion parameter its default prior: a penalised complexity (PC)
+prior [@simpson2017penalising] for the negative binomial's size,
+discussed below, and for the gamma-count's shape and the mixture's
+precision.
+
+## Fitting the models
+
+`waic` and `cpo` ask for WAIC and the conditional predictive ordinates
+(CPOs) used to compare the models below. `Mix` mixes a likelihood over a
+per-observation random effect (R-INLA's `control.mix`); the
+observation-level effect is an `IID` effect indexed by the observation.
+
+```{julia}
+crab.obs = 1:nrow(crab)
+formula = @inlaformula(satellites ~ 1 + color + spine + weight)
+formula_iid = @inlaformula(satellites ~ 1 + color + spine + weight + f(obs, IID()))
+criteria = (waic = true, cpo = true)
+fits = [
+    "Poisson" => inla(formula, crab; family = Poisson(), criteria...),
+    "negative binomial" => inla(formula, crab; family = NegativeBinomial(), criteria...),
+    "Poisson-gamma mixture" => inla(formula, crab; family = Mix(Poisson(), :loggamma), criteria...),
+    "generalised Poisson" => inla(formula, crab; family = GeneralizedPoisson(), criteria...),
+    "gamma-count" => inla(formula, crab; family = GammaCount(), criteria...),
+    "observation-level effect" => inla(formula_iid, crab; family = Poisson(), criteria...)]
+fit_nb = last(fits[2])
+```
+
+## Results
+
+### The negative binomial model
+
+```{julia}
+fit_nb.summary_fixed
+```
+
+A female heavier by 1 kg has about twice as many satellites, a factor of
+about $e^{0.70} \approx 2.0$; darker females have fewer, but the
+intervals of colour and spine include zero. The size $n$ is about 1, so
+the variance is about $\mu + \mu^2$: far more than the Poisson's.
+
+### The dispersion parameters
+
+Each model's dispersion parameter, with its posterior mean and 95%
+credible interval:
+
+```{julia}
+dispersion = reduce(vcat, [DataFrame(model = name, parameter = fit.summary_hyperpar.name,
+                                     mean = fit.summary_hyperpar.mean, lower = fit.summary_hyperpar[!, "0.025quant"],
+                                     upper = fit.summary_hyperpar[!, "0.975quant"]) for (name, fit) in fits[2:end]])
+```
+
+The Poisson-gamma mixture's precision is close to the negative
+binomial's size, as it should be (see below), though their default
+priors differ. The generalised Poisson's dispersion, about 1.1, makes
+the variance about $4.4\mu$; the gamma-count's shape, about 0.13, is far
+below 1; and the observation-level effects have a precision of about 1,
+a standard deviation of about 1 on the log scale.
+
+## Comparing the models
+
+The log marginal likelihood, WAIC [@watanabe2010asymptotic;
+@gelman2014understanding] and the logarithmic score of the CPOs,
+$-\sum_i \log \pi(y_i \mid \mathbf{y}_{-i})$ [@held2010posterior], with
+the number of CPOs that the fit flags as unreliable; smaller WAIC and
+scores are better:
+
+```{julia}
+criteria_table(fits) = DataFrame(model = first.(fits), mlik = [fit.mlik.integration for (_, fit) in fits],
+                                 WAIC = [fit.waic.waic for (_, fit) in fits],
+                                 p_WAIC = [fit.waic.p_eff for (_, fit) in fits],
+                                 log_score = [-sum(log, fit.cpo.cpo) for (_, fit) in fits],
+                                 failures = [count(>(0), fit.cpo.failure) for (_, fit) in fits])
+criteria_table(fits)
+```
+
+The default numerics flag 129 of the gamma-count model's CPOs:
+computed from the fit to all the data, they are poor approximations
+here. `refit_cpo` (R-INLA's `inla.cpo`) refits the model without each
+flagged observation and replaces them:
+
+```{julia}
+fits[5] = "gamma-count" => refit_cpo(last(fits[5]))
+criteria_table(fits)[5, :]
+```
+
+Every overdispersed model beats the Poisson by far, by 68 to 88 in the
+log marginal likelihood and, the observation-level effect apart, by
+about 170 to 185 in WAIC. Among them the generalised Poisson has the
+best marginal likelihood and WAIC, by about 7 to 10, while the negative
+binomial, the mixture and the generalised Poisson have nearly the same
+logarithmic score, and the gamma-count a slightly worse one. The
+observation-level effect is not comparable on WAIC or CPOs: each count
+dominates its own effect, so its WAIC conditions on it, and its CPOs,
+computed from the fit to all the data, fail;
+[vignette 09](../09_model_criteria/09_model_criteria.qmd) explains why,
+and how refits check them. Its marginal likelihood, which is valid, is
+the worst of the overdispersed models.
+
+@fig-frequencies compares the numbers of females with each count of
+satellites with those the Poisson and negative binomial models predict
+at the posterior means of the $\mu_i$ (and the posterior median of the
+size): the Poisson predicts about a quarter of the zeros observed, 15
+of 62, too many small counts and too few large ones; the negative
+binomial predicts about 48 zeros.
+
+```{julia}
+#| label: fig-frequencies
+#| fig-cap: "Numbers of females with each count of satellites (bars), and those predicted by the Poisson (circles) and negative binomial (triangles) models."
+counts = 0:15
+μ_poisson = last(fits[1]).summary_fitted_values.mean
+μ_nb = fit_nb.summary_fitted_values.mean
+nb_size = fit_nb.summary_hyperpar[1, "0.5quant"]
+frequencies = DataFrame(count = counts, observed = [count(==(k), crab.satellites) for k in counts],
+                        Poisson = [sum(pdf.(Poisson.(μ_poisson), k)) for k in counts],
+                        negative_binomial = [sum(pdf.(NegativeBinomial.(nb_size, nb_size ./ (nb_size .+ μ_nb)), k)) for k in counts])
+bar(frequencies.count, frequencies.observed; color = :grey80, linecolor = :grey80, label = "",
+    xlabel = "satellites", ylabel = "females")
+scatter!(frequencies.count, frequencies.Poisson; color = :white, markerstrokecolor = :black, label = "Poisson")
+scatter!(frequencies.count, frequencies.negative_binomial; markershape = :utriangle, color = :white,
+         markerstrokecolor = :black, label = "negative binomial")
+```
+
+```{julia}
+first(frequencies, 6)
+```
+
+## The negative binomial as a Poisson-gamma mixture
+
+`Mix` mixes a likelihood over a random effect added to each
+observation's linear predictor, and integrates the effect out
+numerically. With `:loggamma` the effect is the logarithm of a gamma
+variable with mean 1 and precision $\tau$, so a Poisson becomes a
+negative binomial with size $\tau$. With the negative binomial's prior
+for $\tau$, a PC prior with $\lambda = 7$ (`PCMGamma(7)`), the two fits
+should agree but for the error of the numerical integration:
+
+```{julia}
+mixture = inla(formula, crab; family = Mix(Poisson(), :loggamma; precision = PCMGamma(7)))
+vcat(fit_nb.summary_hyperpar[:, [:name, :mean, :sd, Symbol("0.5quant")]],
+     mixture.summary_hyperpar[:, [:name, :mean, :sd, Symbol("0.5quant")]])
+```
+
+```{julia}
+maximum(abs.(mixture.summary_fixed.mean .- fit_nb.summary_fixed.mean) ./ fit_nb.summary_fixed.sd)
+```
+
+The fixed effects agree to within 0.02 posterior standard deviations,
+but the precision's posterior mean, about 1.05, is above the size's,
+about 1.02: the default numerics' adaptive quadrature of the log-gamma
+mixture is less accurate at precisions near 1 than the negative
+binomial's closed form.
+
+Unlike an observation-level `IID` effect, the mixture keeps the effect
+inside the likelihood, so its CPOs and WAIC are those of an ordinary
+likelihood.
+
+## A PC prior for the size
+
+The default prior for the negative binomial's size $n$ is R-INLA's PC
+prior `pc.mgamma` (`PCMGamma`) [@simpson2017penalising]. Its base model
+is the Poisson, $a = 1/n = 0$, where $a$ is the variance of the gamma
+mixing effect; the prior penalises the distance from it at rate
+$\lambda$, 7 by default. `UserScale(PCGamma(7))` is its distribution
+for $a$: half its mass is below 0.01, and 95% below 0.18.
+
+```{julia}
+prior_a = UserScale(PCGamma(7))
+quantile.(prior_a, [0.5, 0.95])
+```
+
+The data overrule it (@fig-overdispersion): the posterior of $a$ lies
+around 1, in the prior's far tail. Yet the prior still pulls a little
+towards the Poisson: with $\lambda = 1$, a prior much less sure of the
+Poisson, the posterior of the size moves from about 1.02 to about 0.91,
+about half a posterior standard deviation:
+
+```{julia}
+weak = inla(formula, crab; family = Likelihood(NegativeBinomial(); size = PCMGamma(1)))
+vcat(fit_nb.summary_hyperpar[:, [:mean, Symbol("0.025quant"), Symbol("0.975quant")]],
+     weak.summary_hyperpar[:, [:mean, Symbol("0.025quant"), Symbol("0.975quant")]])
+```
+
+```{julia}
+#| label: fig-overdispersion
+#| fig-cap: 'Posterior (solid) and PC prior with $\lambda = 7$ (dashed) of the overdispersion $a = 1/n$ of the negative binomial model.'
+a = range(0.01, 2.5; length = 300)
+internal = fit_nb.internal_marginals_hyperpar["log size for the nbinomial observations (1/overdispersion)"]
+plot(a, pdf.(Ref(internal), -log.(a)) ./ a; color = :black, label = "posterior", xlabel = "overdispersion a = 1/n",
+     ylabel = "density", size = (600, 300))
+plot!(a, pdf.(prior_a, a); color = :black, linestyle = :dash, label = "prior")
+```
+
+## Salmonella: overdispersion in a dose–response
+
+@breslow1984extra analysed the numbers of revertant colonies of
+salmonella on three plates at each of six doses of quinoline (µg per
+plate), with the dose–response
+$\log \mu_i = \alpha + \beta \log(\text{dose}_i + 10) + \gamma\, \text{dose}_i / 1000$,
+and found the counts overdispersed. WinBUGS's version adds an
+observation-level effect [@lunn2000winbugs]. R-INLA's `Salm` has the
+data, which `export_data.R` writes with $\log(\text{dose} + 10)$
+(`ldose`):
+
+```{julia}
+salm = CSV.read("salm.csv", DataFrame)
+salm.dose1000 = salm.dose ./ 1000
+salm_formula = @inlaformula(y ~ 1 + ldose + dose1000)
+salm_fits = [
+    "Poisson" => inla(salm_formula, salm; family = Poisson()),
+    "negative binomial" => inla(salm_formula, salm; family = NegativeBinomial()),
+    "observation-level effect" => inla(@inlaformula(y ~ 1 + ldose + dose1000 + f(rand, IID())), salm;
+                                       family = Poisson())]
+DataFrame([(model = name, beta = fit.summary_fixed.mean[2], beta_sd = fit.summary_fixed.sd[2],
+            gamma = fit.summary_fixed.mean[3], gamma_sd = fit.summary_fixed.sd[3], mlik = fit.mlik.integration)
+           for (name, fit) in salm_fits])
+```
+
+Both overdispersed models give $\beta$ and $\gamma$ posterior standard
+deviations about 1.5 to 1.7 times the Poisson's, with similar means:
+ignoring the overdispersion would overstate how precisely the
+dose–response is known. The negative binomial's log marginal likelihood
+is about 5 above the Poisson's, the observation-level effect's only
+about 0.4.
+
+## Comparison with R-INLA
+
+The [R vignette](R/19_overdispersion.qmd) fits the models with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]; the
+generalised Poisson model:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_gp = last(fits[4])
+fit_gp_compat = inla(formula, crab; family = GeneralizedPoisson(), criteria..., numerics = INLACompat())
+comparison_table(fit_gp, fit_gp_compat, "gpoisson")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, this one
+and the other ten, WAIC included. The official build differs from the
+forked one by up to 0.026 posterior standard deviations in this fit,
+through a fix that the R vignette's section "Official and forked R-INLA"
+names. The default numerics differ from R-INLA by less than 0.003
+posterior standard deviations here, as in the Poisson, negative binomial
+and observation-level fits of the crab data; by up to 0.25 in the
+mixtures, whose integral the default numerics compute less accurately,
+and 0.1 in the gamma-count model. In the salmonella fits the upper
+quantiles of the dispersion parameters, whose posteriors have long
+upper tails, differ by up to 1.1. The default numerics' log marginal
+likelihoods are 0.35 to 0.4 below R-INLA's (0.6 for the mixtures), as
+R-INLA's estimate includes an offset that depends on its integration
+design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the horseshoe crab data, written by the R vignette from R's
+   brinla package with the width and weight named correctly.
+2. Fitted Poisson, negative binomial, Poisson-gamma mixture, generalised
+   Poisson, gamma-count and observation-level effect models to the
+   numbers of satellites.
+3. Compared them by marginal likelihood, WAIC and CPOs, refitting the
+   gamma-count model for its unreliable CPOs, and by the frequencies of
+   the counts they predict.
+4. Showed that `Mix` with a log-gamma effect reproduces the negative
+   binomial, and looked at the PC prior of its size.
+5. Fitted the overdispersed dose–response of the salmonella assay.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

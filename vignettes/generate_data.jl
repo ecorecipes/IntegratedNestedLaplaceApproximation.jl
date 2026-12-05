@@ -5,8 +5,8 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Poisson, NegativeBinomial, Binomial, TDist, GeneralizedExtremeValue,
-                                             GeneralizedPareto
+using IntegratedNestedLaplaceApproximation: Beta, Binomial, Gamma, GeneralizedExtremeValue, GeneralizedPareto,
+                                             NegativeBinomial, Poisson, TDist
 using CSV, DataFrames, Random
 using LinearAlgebra: Symmetric, cholesky
 
@@ -61,6 +61,55 @@ const generators = Dict{String, Function}(
         y1 = round.(eta1 .+ 0.3 .* randn(rng, n); digits = 3)
         y2 = [rand(rng, Poisson(exp(0.5 + 0.8 * e))) for e in eta1]
         out(DataFrame(t = t, x = x, u = u, y1 = y1, y2 = y2), "48_multiple_likelihoods", "joint.csv")
+    end,
+    # A smooth function observed with noise, after Sørbye's R-INLA vignette
+    # "Scaling IGMRF-models in R-INLA": f(x) = x/t + sin(2π x/t) - 0.5 at
+    # x = 0, 1, ..., 100 (t = 101), with noise of sd 0.5.
+    "07_scaling_igmrf" => function ()
+        rng = Xoshiro(20261204)
+        x = 0:100
+        f = x ./ 101 .+ sin.(2π .* x ./ 101) .- 0.5
+        y = round.(f .+ 0.5 .* randn(rng, length(x)); digits = 4)
+        out(DataFrame(x = x, f = round.(f; digits = 6), y = y), "07_scaling_igmrf", "smooth.csv")
+    end,
+    # Discrete choices among three alternatives by a multinomial logit, after
+    # Serafini's R-INLA vignette "Multinomial logit models with INLA": a
+    # price for each alternative with a generic coefficient (-1), an income
+    # for each individual with alternative-specific coefficients (0, 0.5, 1)
+    # and alternative-specific constants (0, 0.5, 1.5), for 1000 individuals.
+    "21_ordinal_multinomial" => function ()
+        rng = Xoshiro(20261204)
+        n = 1000
+        price = round.(hcat(2 .+ 0.5 .* randn(rng, n), 3 .+ 0.5 .* randn(rng, n), 4 .+ 0.5 .* randn(rng, n)); digits = 2)
+        income = round.(randn(rng, n); digits = 3)
+        V = [0.0 0.5 1.5] .- price .+ income .* [0.0 0.5 1.0]
+        P = exp.(V) ./ sum(exp.(V); dims = 2)
+        choice = [findfirst(>=(rand(rng)), cumsum(P[i, :])) for i in 1:n]
+        out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
+                      choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
+    end,
+    # Two simulated responses for continuous families. Proportions recorded
+    # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
+    # or 1, from a beta distribution with logit mean -0.5 + 2.5z and precision
+    # 3 for 300 units. Daily rainfall in mm, recorded to 0.1 mm, from a Tweedie
+    # distribution with log mean 1 + 2x, power 1.6 and dispersion 5 for 400
+    # days: a Poisson number of gamma amounts, none on a dry day.
+    "22_continuous_families" => function ()
+        rng = Xoshiro(20261204)
+        m = 300
+        z = round.(2 .* rand(rng, m) .- 1; digits = 3)
+        mz = 1 ./ (1 .+ exp.(0.5 .- 2.5 .* z))
+        cover = [rand(rng, Beta(3u, 3(1 - u))) for u in mz]
+        out(DataFrame(z = z, y = round.(cover; digits = 2)), "22_continuous_families", "cover.csv")
+        n = 400
+        x = round.(rand(rng, n); digits = 3)
+        μ = exp.(1 .+ 2 .* x)
+        p, φ = 1.6, 5.0
+        λ = μ .^ (2 - p) ./ (φ * (2 - p))
+        shape, scale = (2 - p) / (p - 1), φ * (p - 1) .* μ .^ (p - 1)
+        events = [rand(rng, Poisson(l)) for l in λ]
+        y = [k == 0 ? 0.0 : rand(rng, Gamma(k * shape, s)) for (k, s) in zip(events, scale)]
+        out(DataFrame(x = x, y = round.(y; digits = 1)), "22_continuous_families", "rain.csv")
     end,
     # A function whose smoothness varies, after Faraway's example of
     # non-stationary smoothing: f(x) = sin(2π x³)³ at 100 points of [0, 1],

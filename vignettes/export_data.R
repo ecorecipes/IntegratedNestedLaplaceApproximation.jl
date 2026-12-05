@@ -70,12 +70,42 @@ exports <- list(
         data(Surg, package = "INLA")
         out(Surg, "01_inla_basics", "surg.csv")
     },
+    ## spData's North Carolina SIDS data (CC0) for both periods, 1974-78 and
+    ## 1979-84, one row per county and period, with the proportion of
+    ## non-white births and the expected deaths (births times the rate of
+    ## both periods together).
+    "03_glm" = function() {
+        data(nc.sids, package = "spData")
+        sids <- data.frame(county = rep(rownames(nc.sids), 2), id = rep(nc.sids$CNTY.ID, 2),
+                           period = rep(c("1974-78", "1979-84"), each = nrow(nc.sids)),
+                           births = c(nc.sids$BIR74, nc.sids$BIR79), deaths = c(nc.sids$SID74, nc.sids$SID79),
+                           nonwhite = c(nc.sids$NWBIR74, nc.sids$NWBIR79))
+        sids$nonwhite_prop <- sids$nonwhite / sids$births
+        sids$expected <- sids$births * sum(sids$deaths) / sum(sids$births)
+        out(sids, "03_glm", "sids.csv")
+    },
     "04_posterior_marginals" = function() {
         out(epil(), "04_posterior_marginals", "epil.csv")
     },
     "05_predictor_matrix" = function() {
         data(Tokyo, package = "INLA")
         out(Tokyo, "05_predictor_matrix", "tokyo.csv")
+    },
+    ## R-INLA's Munich rents (the names' dots as underscores, so that both
+    ## languages use the same names) and the neighbours of its districts.
+    "07_scaling_igmrf" = function() {
+        data(Munich, package = "INLA")
+        names(Munich) <- gsub(".", "_", names(Munich), fixed = TRUE)
+        out(Munich, "07_scaling_igmrf", "munich.csv")
+        out(graph_edges(system.file("demodata/munich.graph", package = "INLA")), "07_scaling_igmrf",
+            "munich_graph.csv")
+    },
+    ## R-INLA's Salm, with the covariate log(dose + 10) of the BUGS example
+    ## computed here, so that both languages read the same values.
+    "08_prior_sensitivity" = function() {
+        data(Salm, package = "INLA")
+        Salm$ldose <- log(Salm$dose + 10)
+        out(Salm, "08_prior_sensitivity", "salm.csv")
     },
     "09_model_criteria" = function() {
         out(epil(), "09_model_criteria", "epil.csv")
@@ -105,6 +135,37 @@ exports <- list(
                        brood = rep(1:3, nrow(nitrofen)),
                        live = as.vector(t(as.matrix(nitrofen[, c("brood1", "brood2", "brood3")])))),
             "15_glmm_counts_binary", "nitrofen.csv")
+    },
+    ## R-INLA's BivMetaAnalysis as one row per study: its rows come in pairs,
+    ## the diseased patients (true positives of N) and then the others (true
+    ## negatives of N), which give the study's 2 x 2 table.
+    "17_meta_analysis" = function() {
+        data(BivMetaAnalysis, package = "INLA")
+        b <- BivMetaAnalysis
+        diseased <- b[seq(1, nrow(b), by = 2), ]
+        healthy <- b[seq(2, nrow(b), by = 2), ]
+        stopifnot(all(diseased$lag.tp + diseased$ct.tp + diseased$mr.tp == 1),
+                  all(healthy$lag.tn + healthy$ct.tn + healthy$mr.tn == 1),
+                  all(diseased$lag.tp == healthy$lag.tn), all(diseased$ct.tp == healthy$ct.tn))
+        test <- ifelse(diseased$lag.tp == 1, "LAG", ifelse(diseased$ct.tp == 1, "CT", "MR"))
+        out(data.frame(study = seq_len(nrow(diseased)), test = test, tp = diseased$Y, fn = diseased$N - diseased$Y,
+                       tn = healthy$Y, fp = healthy$N - healthy$Y), "17_meta_analysis", "bivmeta.csv")
+    },
+    ## R-INLA's fisher steps (demodata/data_fisher2.rds), with the distance
+    ## to the centre standardised here (as scale() does), so that both
+    ## languages read the same values.
+    "18_conditional_logit" = function() {
+        fisher <- as.data.frame(readRDS(system.file("demodata/data_fisher2.rds", package = "INLA")))
+        fisher$landuse <- as.integer(as.character(fisher$landuse))
+        fisher$dist <- as.numeric(scale(fisher$dist_cent))
+        out(fisher[c("id", "sex", "stratum", "y", "landuse", "dist_cent", "dist")], "18_conditional_logit",
+                       "fisher.csv")
+    },
+    ## R-INLA's Salm again (as for 08), with log(dose + 10).
+    "19_overdispersion" = function() {
+        data(Salm, package = "INLA")
+        Salm$ldose <- log(Salm$dose + 10)
+        out(Salm, "19_overdispersion", "salm.csv")
     },
     "23_quantile_regression" = function() {
         data(Scotland, package = "INLA")
