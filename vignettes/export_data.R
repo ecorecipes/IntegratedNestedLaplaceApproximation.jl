@@ -101,6 +101,13 @@ exports <- list(
         data(SPDEtoy, package = "INLA")
         out(SPDEtoy, "52_spde_intro", "spdetoy.csv")
     },
+    "53_meshes" = function() {
+        data(SPDEtoy, PRprec, PRborder, package = "INLA")
+        out(SPDEtoy, "53_meshes", "spdetoy.csv")
+        out(data.frame(longitude = PRprec$Longitude, latitude = PRprec$Latitude, altitude = PRprec$Altitude),
+            "53_meshes", "parana_stations.csv")
+        out(data.frame(longitude = PRborder[, 1], latitude = PRborder[, 2]), "53_meshes", "parana_border.csv")
+    },
     ## The old vignette still to be rewritten (wave 2: 37).
     "04_survival" = function() {
         data(Kidney, package = "INLA")
