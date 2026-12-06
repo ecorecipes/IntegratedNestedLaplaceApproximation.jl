@@ -189,8 +189,9 @@ end
 
 # R-INLA's safe mode (test/reference/R/compat_safe.R): a zero-inflated Poisson whose zero probability depends on a
 # covariate in tens, whose first fit has a Hessian that R-INLA made diagonal for its negative eigenvalues, and
-# which R-INLA's default safe = TRUE runs again from its mode (inla.rerun).
-@testset "safe: R-INLA's rerun of a fit whose Hessian it made diagonal" begin
+# which R-INLA's default safe = TRUE runs again from its mode (inla.rerun). (Where R-INLA's optimiser ends, and so
+# whether the Hessian there is made diagonal: GSL's BFGS, with the companion only.)
+TEST_GPL && @testset "safe: R-INLA's rerun of a fit whose Hessian it made diagonal" begin
     off, on = load_golden("compat_safe_off"), load_golden("compat_safe_rerun")
     d = off.inputs.data
     df = DataFrame(Y = mdata(Int.(gvec(d.art)), 1, gvec(d.ment)), fem = gvec(d.fem), mar = gvec(d.mar),
