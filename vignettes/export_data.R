@@ -477,6 +477,36 @@ exports <- list(
         xy <- st_coordinates(st_cast(st_geometry(nc), "MULTIPOLYGON"))
         out(data.frame(county = xy[, "L3"], part = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
             "76_user_latent_models", "nc_map.csv")
+    },
+    ## The serotine bat data of Dambly et al. (2023) from Dryad (CC0;
+    ## doi:10.5061/dryad.zgmsbcch5): the presence-absence sites of the NBMP
+    ## Field Survey, the presence-only records of the NBN Atlas and the
+    ## outline of Great Britain, in kilometres in the data's transverse
+    ## Mercator projection (the British National Grid, in km). The file is
+    ## checked against the SHA-256 digest that Dryad publishes for it, and
+    ## the coordinates are rounded to 6 decimals.
+    "73_data_integration" = function() {
+        suppressPackageStartupMessages(library(sp))
+        dir <- "73_data_integration"
+        dir.create(dir, showWarnings = FALSE)
+        zip <- file.path(dir, "dryad.zip")
+        download.file("https://datadryad.org/api/v2/versions/228428/download", zip, mode = "wb", quiet = TRUE)
+        unzip(zip, files = "data_serotine1.RData", exdir = dir)
+        file <- file.path(dir, "data_serotine1.RData")
+        digest <- unname(tools::sha256sum(file))
+        if (digest != "d3b506f4bddbe2724f8bb73334dc3409784466fc8a9388f42fa22479f16566ae") {
+            stop("data_serotine1.RData does not match Dryad's digest")
+        }
+        serotine <- new.env()
+        load(file, envir = serotine)
+        unlink(c(zip, file))
+        pa <- as.data.frame(serotine$obs$PA)
+        out(data.frame(x = round(pa$X, 6), y = round(pa$Y, 6), npres = pa$NPres, ntrials = pa$Ntrials),
+            "73_data_integration", "presence_absence.csv")
+        po <- as.data.frame(serotine$obs$PO)
+        out(data.frame(x = round(po$X, 6), y = round(po$Y, 6)), "73_data_integration", "presence_only.csv")
+        ring <- serotine$outline@polygons[[1]]@Polygons[[1]]@coords
+        out(data.frame(x = round(ring[, 1], 6), y = round(ring[, 2], 6)), "73_data_integration", "outline.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their
