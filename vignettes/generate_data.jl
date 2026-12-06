@@ -622,6 +622,33 @@ const generators = Dict{String, Function}(
         out(DataFrame(x = first.(lattice), y = last.(lattice), field = round.(S[(n + 1):end]; digits = 6),
                       log_intensity = round.(eta[(n + 1):end]; digits = 6)), dir, "lattice.csv")
     end,
+    # Threshold exceedances at 200 sites of the unit square, after Krainski
+    # et al. (2019, sec. 6.2.2): generalised Pareto with tail ξ = 0.3 and
+    # median exp(η), η = 1 + 2x + u(s), for a standard normal covariate x
+    # and a Matérn field u (ν = 1) of range 0.7 and standard deviation 2.
+    # Unlike the book's, the field is the same for the 10 exceedances of a
+    # site. It is also written on a lattice of the square, for the maps.
+    "75_spatial_extremes" => function ()
+        rng = Xoshiro(20261275)
+        dir = "75_spatial_extremes"
+        n, m = 200, 10
+        beta0, beta1, sigma, range, xi, alpha = 1.0, 2.0, 2.0, 0.7, 0.3, 0.5
+        sites = round.(rand(rng, n, 2); digits = 6)
+        lattice = [(x, y) for y in 0:0.025:1 for x in 0:0.025:1]
+        locations = vcat([(sites[i, 1], sites[i, 2]) for i in 1:n], lattice)
+        k = length(locations)
+        distance = [hypot(a[1] - b[1], a[2] - b[2]) for a in locations, b in locations]
+        Σ = sigma^2 .* reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), k, k)
+        u = round.(cholesky(Symmetric(Σ)).L * randn(rng, k); digits = 6)
+        site = repeat(1:n; outer = m)
+        x = round.(randn(rng, n * m); digits = 6)
+        q = exp.(beta0 .+ beta1 .* x .+ u[site])
+        scale = xi .* q ./ ((1 - alpha)^(-xi) - 1)
+        y = [rand(rng, GeneralizedPareto(0.0, s, xi)) for s in scale]
+        out(DataFrame(site = site, s1 = sites[site, 1], s2 = sites[site, 2], x = x, y = round.(y; sigdigits = 8)),
+            dir, "exceedances.csv")
+        out(DataFrame(s1 = first.(lattice), s2 = last.(lattice), field = u[(n + 1):end]), dir, "lattice.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS
