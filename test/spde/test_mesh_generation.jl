@@ -57,15 +57,28 @@ end
 golden_points(i) = haskey(i, :loc) ? gmatrix(i.loc) : zeros(0, 2)
 
 # A mesh's segments against fmesher's mesh$segm, whose indices point into the
-# mesh's vertices (Segments keep the points they use): end points and groups.
+# mesh's vertices (Segments keep the points they use): end points and groups,
+# on the reference platform (elsewhere, golden.jl's close_segments).
 function same_rcdt_segments(mesh, out)
     P = gmatrix(out.loc)
     return all(((:boundary, :bnd), (:interior, :int))) do (k, r)
         s, idx = mesh.segments[k], out[r].idx
         raw = idx === nothing || isempty(idx.data) ? zeros(Int, 0, 2) : round.(Int, gmatrix(idx))
+        grp = round.(Int, gvec(something(out[r].grp, [])))
+        d = size(s.loc, 2)
+        REFERENCE_PLATFORM || return close_segments(s.loc[s.idx[:, 1], :], s.loc[s.idx[:, 2], :], s.group,
+                                                    P[raw[:, 1], 1:d], P[raw[:, 2], 1:d], grp)
         size(s.idx) == size(raw) && all(s.loc[s.idx[i, j], :] == P[raw[i, j], :] for i in axes(raw, 1), j in 1:2) &&
-            s.group == round.(Int, gvec(something(out[r].grp, [])))
+            s.group == grp
     end
+end
+# A mesh against fmesher's (on the reference platform, its vertices and
+# triangles; elsewhere, golden.jl's platform_same_mesh, with its segments).
+function same_golden_mesh(mesh, out)
+    idx(r) = !haskey(out, r) || out[r].idx === nothing || isempty(out[r].idx.data) ? zeros(Int, 0, 2) :
+             round.(Int, gmatrix(out[r].idx))
+    return platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv));
+                              segments = index_pairs(vcat(idx(:bnd), idx(:int))))
 end
 
 function golden_mesh_2d(i, numerics; exact_predicates = false)
@@ -97,13 +110,13 @@ end
             name = only(c.name)
             @testset "$name" begin
                 mesh = build(c.inputs, INLACompat())
-                @test mesh.vertices == gmatrix(c.output.loc) && mesh.triangles == round.(Int, gmatrix(c.output.tv))
+                @test same_golden_mesh(mesh, c.output)
                 @test same_rcdt_segments(mesh, c.output)
                 exact = build(c.inputs, ExactNumerics())
                 if name in MESH2D_EXACT_DIFFERS
                     @test mesh_area(exact) ≈ mesh_area(mesh) rtol = 1e-12
                 else
-                    @test exact.vertices == mesh.vertices && exact.triangles == mesh.triangles
+                    @test platform_same_mesh(exact, mesh)
                 end
             end
         end
@@ -119,7 +132,6 @@ end
     g = load_golden("fm_mesh_2d_exact_predicates")
     differ = Dict(only(c.name) => c.output for c in vcat(g.output.mesh, g.output.rcdt))
     @test length(differ) == 19
-    same(mesh, out) = mesh.vertices == gmatrix(out.loc) && mesh.triangles == round.(Int, gmatrix(out.tv))
     for (build, cases, extra) in ((golden_mesh_2d, MESH2D_GOLDEN.output.mesh, g.output.mesh),
                                   (golden_rcdt_2d, MESH2D_GOLDEN.output.rcdt, g.output.rcdt))
         names = Set(only(c.name) for c in cases)
@@ -127,7 +139,7 @@ end
             name = only(c.name)
             @testset "$name" begin
                 mesh, out = build(c.inputs, INLACompat(); exact_predicates = true), get(differ, name, c.output)
-                @test same(mesh, out) && same_rcdt_segments(mesh, out)
+                @test same_golden_mesh(mesh, out) && same_rcdt_segments(mesh, out)
             end
         end
     end
@@ -179,7 +191,6 @@ end
 # segments, and of a mesh imported from its vertices and triangles only.
 @testset "refine_mesh: fmesher's fm_refine" begin
     g = load_golden("fm_refine")
-    same(mesh, out) = mesh.vertices == gmatrix(out.loc) && mesh.triangles == round.(Int, gmatrix(out.tv))
     has_vertices(mesh, P) = issubset(Set(eachrow(P)), Set(eachrow(mesh.vertices)))
     segm(s) = Segments(gmatrix(s.loc); idx = round.(Int, gmatrix(s.idx)), boundary = only(s.is_bnd),
                        group = s.grp === nothing ? nothing : round.(Int, gvec(s.grp)))
@@ -197,7 +208,7 @@ end
                 native = mesh_2d(gmatrix(b.loc); boundary = haskey(b, :boundary) ? segm(b.boundary) : nothing,
                                  interior = haskey(b, :interior) ? segm(b.interior) : nothing,
                                  max_edge = Tuple(gvec(b.max_edge)), numerics = INLACompat())
-                @test same(native, m)
+                @test same_golden_mesh(native, m)
                 @test same_rcdt_segments(native, m)
                 imported = TriangleMesh(loc, tv; segments = native.segments)
                 push!(meshes, native, imported)
@@ -210,7 +221,7 @@ end
             end
             for mesh in meshes
                 r = refined(mesh)
-                @test same(r, c.output)
+                @test same_golden_mesh(r, c.output)
                 @test same_rcdt_segments(r, c.output)
             end
             # ExactNumerics: the mesh's vertices and domain.
@@ -264,7 +275,7 @@ end
 
 @testset "mesh_2d, rcdt_2d and refine_mesh on the sphere" begin
     g = load_golden("fm_mesh_2d_sphere")
-    same(mesh, out) = mesh isa SphereMesh && mesh.vertices == gmatrix(out.loc) && mesh.triangles == round.(Int, gmatrix(out.tv))
+    same(mesh, out) = mesh isa SphereMesh && same_golden_mesh(mesh, out)
     built = Dict{String, Any}()
     for (build, cases) in ((golden_sphere_mesh, g.output.mesh), (golden_sphere_rcdt, g.output.rcdt))
         for c in cases
@@ -278,7 +289,7 @@ end
                 @test exact isa SphereMesh
                 @test exact.radius ≈ mesh.radius rtol = 1e-12
                 @test mesh_area(exact) ≈ mesh_area(mesh) rtol = 1e-12
-                @test abs(nvertices(exact) - nvertices(mesh)) <= 3
+                @test abs(nvertices(exact) - nvertices(mesh)) <= (REFERENCE_PLATFORM ? 3 : max(3, nvertices(mesh) ÷ 10))
             end
         end
     end
@@ -311,7 +322,7 @@ end
                        cutoff = only(i.cutoff), numerics)
         @test mesh.crs == utm
         @test length_unit(mesh.crs) == length_unit(only(g.output.crs_wkt)) && "kilometre" in length_unit(mesh.crs)
-        @test mesh.vertices == gmatrix(g.output.loc) && mesh.triangles == round.(Int, gmatrix(g.output.tv))
+        @test same_golden_mesh(mesh, g.output)
     end
     # Without points_crs the points are taken to be in the mesh's CRS.
     utm = CRS(only(i.crs))

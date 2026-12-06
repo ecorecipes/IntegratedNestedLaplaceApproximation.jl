@@ -59,8 +59,14 @@ summarise(s::JointMarginalSamples; kwargs...) = hcat(DataFrame(name = copy(s.nam
   `h` becomes `max(0.0005, 0.75h)`) and `tolerance` a hundredth of the
   default 0.005 (another becomes `max(0.005², tolerance/10)`). R-INLA also
   sets the default stencil of 5 points to 9, which its program reads as 5.
+* A fit of a [`JointModel`](@ref) is refitted as a fit of [`inla`](@ref),
+  and keeps its DIC and WAIC: INLAjoint's, or R-INLA's for a fit with
+  `criteria = :all`; `refit(fit; criteria)` takes `:data` (INLAjoint's) or
+  `:all` (R-INLA's) instead.
 """
-refit(fit::INLAResult; kwargs...) = fit.iterations !== nothing ? bru_refit(fit; kwargs...) : inla_refit(fit; kwargs...)
+refit(fit::INLAResult; kwargs...) =
+    fit.iterations !== nothing ? bru_refit(fit; kwargs...) :
+    fit.args !== nothing && haskey(fit.args, :joint) ? joint_refit(fit; kwargs...) : inla_refit(fit; kwargs...)
 
 """
     delta_ic(fits...; criterion = :DIC)

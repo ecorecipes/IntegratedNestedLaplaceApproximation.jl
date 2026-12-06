@@ -47,7 +47,8 @@ mesh3d_column(v) = [isnan(x) ? missing : x for x in gvec(v)]
     # fm_sizes: R's ^0.5 is the C library's pow under INLACompat.
     sizes = mesh_sizes(mesh; numerics = INLACompat())
     @test sizes.cell == gvec(o.sizes.cell) && sizes.vertex == gvec(o.sizes.vertex)
-    @test sizes.cell_face == gmatrix(o.sizes.cell_face) && sizes.cell_edge == gmatrix(o.sizes.cell_edge)
+    @test platform_equal(sizes.cell_face, gmatrix(o.sizes.cell_face)) &&
+          platform_equal(sizes.cell_edge, gmatrix(o.sizes.cell_edge))
     exact = mesh_sizes(mesh)
     @test exact.cell_face ≈ sizes.cell_face rtol = 1e-15
     @test exact.cell_edge ≈ sizes.cell_edge rtol = 1e-15

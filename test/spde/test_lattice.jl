@@ -12,8 +12,10 @@ const EVALUATOR_GOLDEN = load_golden("fm_evaluator")
 const PIXELS_GOLDEN = load_golden("fm_pixels")
 
 # Equal as R's numbers: NA and NaN alike, and zeros of either sign (the
-# golden files drop the sign of zero).
-same_values(a, b) = size(a) == size(b) && all(((x, y),) -> x == y || (isnan(x) && isnan(y)), zip(a, b))
+# golden files drop the sign of zero); on the reference platform (elsewhere
+# the C library's last bits differ, golden.jl).
+lattice_r_equal(a, b) = size(a) == size(b) && all(((x, y),) -> x == y || (isnan(x) && isnan(y)), zip(a, b))
+same_values(a, b) = platform_equal(a, b; exact = lattice_r_equal)
 golden_ints(v) = Int[Int(x) for x in v]
 # R's seq(from, to, length.out = n), the axes of the golden lattices.
 r_seq_values(from, to, n) = lattice_axis(from, to, n, INLACompat())
@@ -109,7 +111,7 @@ function test_evaluator(e::MeshEvaluator, g, field)
     hasproperty(g, :x) && @test e.lattice === nothing ? e.points == gvec(g.x) : e.lattice.x == gvec(g.x)
     hasproperty(g, :y) && @test e.lattice.y == gvec(g.y)
     hasproperty(g, :loc) && @test same_values(e.lattice.loc, gmatrix(g.loc))
-    hasproperty(g, :A) && @test e.A == gsparse(g.A; symmetric = false)
+    hasproperty(g, :A) && @test platform_equal(e.A, gsparse(g.A; symmetric = false))
     @test findall(!, e.ok) == golden_ints(g.missed)
     @test same_values(vec(evaluate_field(e, field)), gvec(g.values))
 end

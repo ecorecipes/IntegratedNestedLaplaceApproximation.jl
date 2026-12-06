@@ -11,7 +11,7 @@ const FM_BARY = load_golden("fm_bary")
 @testset "Barycentric coordinates (fm_bary)" begin
     inp, o = FM_BARY.inputs, FM_BARY.output
     index(c) = [x === nothing || x == "NA" ? 0 : Int(x) for x in c.index]
-    same(b, c) = b.index == index(c) && isequal(b.where, gmatrix(c.where))
+    same(b, c) = b.index == index(c) && platform_equal(b.where, gmatrix(c.where); exact = isequal)
     compat = INLACompat()
     # A planar mesh: points inside, outside, at vertices, on edges, missing.
     mesh = TriangleMesh(gmatrix(inp.mesh.loc)[:, 1:2], Int.(gmatrix(inp.mesh.tv)))
@@ -29,7 +29,8 @@ const FM_BARY = load_golden("fm_bary")
     # Sphere meshes, of radius 1 and 6371, and points off the sphere.
     sphere = SphereMesh(gmatrix(inp.sphere.loc), Int.(gmatrix(inp.sphere.tv)))
     bs = barycentric_coordinates(sphere, gmatrix(inp.sphere_pts); numerics = compat)
-    @test same(bs, o.sphere) && isequal(barycentric_points(sphere, bs; numerics = compat), gmatrix(o.sphere_loc))
+    @test same(bs, o.sphere) &&
+          platform_equal(barycentric_points(sphere, bs; numerics = compat), gmatrix(o.sphere_loc); exact = isequal)
     globe = SphereMesh(gmatrix(inp.globe.loc), Int.(gmatrix(inp.globe.tv)))
     bg = barycentric_coordinates(globe, gmatrix(inp.globe_pts); numerics = compat)
     @test same(bg, o.globe) && isequal(barycentric_points(globe, bg; numerics = compat), gmatrix(o.globe_loc))

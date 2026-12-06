@@ -851,7 +851,7 @@ Base.show(io::IO, m::JointModel) =
     print(io, "JointModel($(length(m.longitudinal)) markers, $(length(m.survival)) events)")
 
 """
-    inla(model::JointModel; safe = true, kwargs...)
+    inla(model::JointModel; safe = true, criteria = :data, kwargs...)
 
 Fit a [`JointModel`](@ref) as INLAjoint does: [`inla`](@ref) of its expanded
 model with INLAjoint's options (`cmin = 0`, DIC and WAIC, R-INLA's
@@ -861,11 +861,68 @@ baselines and fixed effects, `selection`). Other keywords (`numerics`,
 [`INLACompat`](@ref), as R-INLA's safe mode that INLAjoint uses, a fit whose
 Hessian of the hyperparameters' posterior had negative eigenvalues (and so
 was made diagonal) is fitted again from its mode ([`refit`](@ref)).
+
+The time-dependent associations' pseudo-observations (observations of 0
+with a large fixed precision, see [`JointModel`](@ref)) are a likelihood of
+the expanded model, whose terms dominate R-INLA's DIC and WAIC. With
+`criteria = :data`, the default, the fit's DIC and WAIC are INLAjoint's:
+`dic.dic`, `dic.p_eff`, `waic.waic` and `waic.p_eff` sum the local values of
+the markers' and the events' observations only, and the
+pseudo-observations' local values (`local_dic`, `local_p_eff`,
+`local_waic`) are 0; the other fields, and the criteria of a model without
+pseudo-observations, are R-INLA's. With `criteria = :all` they are R-INLA's,
+over all the likelihoods. [`refit`](@ref) of the fit keeps its criteria, or
+takes `criteria` (`refit(fit; criteria = :all)` for R-INLA's).
 """
-function inla(model::JointModel; safe::Bool = true, kwargs...)
+function inla(model::JointModel; safe::Bool = true, criteria::Symbol = :data, kwargs...)
+    check_criteria(criteria)
     options = (random = model.random, family = model.family, control_fixed = model.control_fixed,
                control_predictor = (link = 1,), cmin = 0.0, dic = true, waic = true, selection = model.selection)
     model.E === nothing || (options = merge(options, (E = model.E,)))
     model.Ntrials === nothing || (options = merge(options, (Ntrials = model.Ntrials,)))
-    return inla(model.formula, model.data; merge(options, values(kwargs), (safe = safe,))...)
+    return with_criteria(model, inla(model.formula, model.data; merge(options, values(kwargs), (safe = safe,))...),
+                         criteria)
+end
+
+check_criteria(criteria::Symbol) =
+    criteria in (:data, :all) || throw(ArgumentError("`criteria` is :data or :all, not :$criteria"))
+
+# A JointModel's fit with its criteria, and the model and the criteria in its
+# arguments (`args.joint`), which `refit` keeps (joint_refit).
+function with_criteria(model::JointModel, fit::INLAResult, criteria::Symbol)
+    fit = with_field(fit, :args, merge(fit.args, (joint = (; model, criteria),)))
+    return criteria === :data ? data_criteria(model, fit) : fit
+end
+
+# `refit` of a JointModel's fit (api_names.jl): refitted as a fit of `inla`,
+# with the fit's criteria or `criteria`.
+function joint_refit(fit::INLAResult; criteria::Symbol = fit.args.joint.criteria, kwargs...)
+    check_criteria(criteria)
+    return with_criteria(fit.args.joint.model, inla_refit(fit; kwargs...), criteria)
+end
+
+# INLAjoint's DIC and WAIC: R's sums of the local values of the markers' and
+# the events' observations, the pseudo-observations' local values set to 0,
+# when the model has pseudo-observations (a likelihood that is neither a
+# marker's nor an event's); R-INLA's otherwise.
+function data_criteria(model::JointModel, fit::INLAResult)
+    observed = Set([model.parts.marker_likelihood; model.parts.event_likelihood])
+    blocks = fit.compiled.model.observations
+    length(observed) == length(blocks) && return fit
+    pseudo = falses(npredictor(fit.compiled.model))
+    for (b, block) in enumerate(blocks)
+        b in observed || (pseudo[block.rows] .= true)
+    end
+    zeroed(v) = Union{Missing, Float64}[pseudo[i] && !ismissing(x) ? 0.0 : x for (i, x) in enumerate(v)]
+    total(v) = r_sum(x for (i, x) in enumerate(v) if !pseudo[i] && !ismissing(x))
+    dic, waic = fit.dic, fit.waic
+    dic === nothing || (fit = with_field(fit, :dic, merge(dic, (dic = total(dic.local_dic),
+                                                                p_eff = total(dic.local_p_eff),
+                                                                local_dic = zeroed(dic.local_dic),
+                                                                local_p_eff = zeroed(dic.local_p_eff)))))
+    waic === nothing || (fit = with_field(fit, :waic, merge(waic, (waic = total(waic.local_waic),
+                                                                   p_eff = total(waic.local_p_eff),
+                                                                   local_waic = zeroed(waic.local_waic),
+                                                                   local_p_eff = zeroed(waic.local_p_eff)))))
+    return fit
 end

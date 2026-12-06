@@ -48,7 +48,10 @@ end
     @test close_within(r.dic.dic, gscalar(o.dic.dic); rtol = parity(exact ? 0.0 : 1e-4, STANDALONE_STAGE.criteria),
                        what = "DIC")
     @test r.waic.waic ≈ gscalar(o.waic.waic) rtol = parity(exact ? 0.0 : 1e-4, 1e-4)
-    @test collect(skipmissing(r.cpo.cpo)) ≈ gvec(o.cpo.cpo) rtol = parity(exact ? 0.0 : 1e-3, 1e-3)
+    # Without the companion, 1poissonS's CPO values are 1.1e-3 (relative) from
+    # R-INLA's on x86-64 with AVX-512, where the optimiser stops elsewhere
+    # (test/reference/README.md, "Platforms").
+    @test collect(skipmissing(r.cpo.cpo)) ≈ gvec(o.cpo.cpo) rtol = parity(exact ? 0.0 : 1e-3, REFERENCE_PLATFORM ? 1e-3 : 5e-3)
 end
 
 @testset "MData families: inla from R-INLA's mode, INLACompat ($name)" for name in MDATA_COLD_START

@@ -9,8 +9,9 @@ const CRS_GOLDEN = load_golden("fm_crs")
 
 golden_crs(s, numerics) = only(s.sf) ? CRS(only(s.spec)) :
                           CRS(only(s.spec); oblique = s.oblique === nothing ? nothing : gvec(s.oblique), numerics)
-# Equal, NaN where R has NA.
-same_points(A, B) = size(A) == size(B) && all(isequal.(A, B))
+# Equal, NaN where R has NA (on the reference platform; elsewhere PROJ's and
+# the C library's last bits differ, golden.jl).
+same_points(A, B) = platform_equal(A, B; exact = (A, B) -> size(A) == size(B) && all(isequal.(A, B)))
 
 @testset "WKT tools (fm_wkt_*)" begin
     for (name, w) in pairs(CRS_GOLDEN.output.wkt)
@@ -72,7 +73,7 @@ end
         ours = crs_bounds(CRS(String(name); numerics = INLACompat()); numerics = INLACompat())
         @test ours.type == Symbol(only(b.type))
         @test collect(ours.xlim) == gvec(b.xlim) && collect(ours.ylim) == gvec(b.ylim)
-        @test ours.polygon == gmatrix(b.polygon)
+        @test platform_equal(ours.polygon, gmatrix(b.polygon))
         ours.type === :ellipse && @test collect(ours.axis) == gvec(b.axis) && collect(ours.center) == gvec(b.center)
     end
 end
@@ -94,8 +95,8 @@ end
     britain = gmatrix(CRS_GOLDEN.output.transform.wgs84_bng.points)
     fmesher, sf = gmatrix(CRS_GOLDEN.output.transform.wgs84_bng.output), gmatrix(CRS_GOLDEN.output.bng_sf)
     @test same_points(fmesher, sf)
-    @test transform_crs(britain, CRS("EPSG:27700"); from = CRS("EPSG:4326")) == sf
-    @test transform_crs(britain, CRS(27700); from = CRS(4326)) == sf
+    @test platform_equal(transform_crs(britain, CRS("EPSG:27700"); from = CRS("EPSG:4326")), sf)
+    @test platform_equal(transform_crs(britain, CRS(27700); from = CRS(4326)), sf)
     # Polygons' vertices are transformed as points (fmesher's fork's fix 024),
     # with oblique rotations and between the unit sphere and the globe.
     p = CRS_GOLDEN.output.polygons
@@ -104,7 +105,7 @@ end
     for (to, from, golden) in ((compat(:mollweide_globe), compat(:longlat_globe), p.mollweide),
                                (compat(:longlat_norm; oblique = (30, 0)), compat(:longlat_norm), p.oblique),
                                (compat("EPSG:32630"), compat("EPSG:4326"), p.utm))
-        @test only(transform_crs(ring, to; from, numerics = INLACompat()).rings) == gmatrix(golden)
+        @test platform_equal(only(transform_crs(ring, to; from, numerics = INLACompat()).rings), gmatrix(golden))
     end
     @test !only(p.globe_fails)
     @test only(transform_crs(ring, compat(:mollweide_globe); from = compat(:longlat_norm), numerics = INLACompat()).rings) ==
@@ -120,13 +121,13 @@ end
     compat(s) = CRS(s; numerics = INLACompat())
     globe = SphereMesh(gmatrix(m.globe.loc), Int.(gmatrix(m.globe.tv)); crs = compat(:sphere))
     km = transform_crs(globe, compat(:globe); numerics = INLACompat())
-    @test km isa SphereMesh && km.vertices == gmatrix(m.globe.km) && crs(km) == compat(:globe)
+    @test km isa SphereMesh && platform_equal(km.vertices, gmatrix(m.globe.km)) && crs(km) == compat(:globe)
     planar = TriangleMesh(gmatrix(m.planar.loc), Int.(gmatrix(m.planar.tv)); crs = compat("EPSG:32630"))
     wgs84 = transform_crs(planar, compat("EPSG:4326"); numerics = INLACompat())
-    @test wgs84 isa TriangleMesh && wgs84.vertices == gmatrix(m.planar.wgs84)
+    @test wgs84 isa TriangleMesh && platform_equal(wgs84.vertices, gmatrix(m.planar.wgs84))
     segm = Segments(gmatrix(m.segm.loc); idx = Int.(gmatrix(m.segm.idx)), crs = compat("EPSG:4326"))
     utm = transform_crs(segm, compat("EPSG:32630"); numerics = INLACompat())
-    @test utm.loc == gmatrix(m.segm.utm) && utm.idx == segm.idx && crs(utm) == compat("EPSG:32630")
+    @test platform_equal(utm.loc, gmatrix(m.segm.utm)) && utm.idx == segm.idx && crs(utm) == compat("EPSG:32630")
     # A lattice over the Mollweide map's bounds, its points onto the sphere.
     lattice = Lattice2D(; dims = (9, 7), crs = compat(:mollweide_globe), numerics = INLACompat())
     @test lattice.x == gvec(m.lattice.x) && lattice.y == gvec(m.lattice.y) && lattice.loc == gmatrix(m.lattice.loc)
@@ -134,11 +135,12 @@ end
     onto = transform_crs(lattice, compat(:sphere); numerics = INLACompat())
     @test same_points(onto.loc, gmatrix(m.lattice.sphere))
     e = MeshEvaluator(globe; lattice, numerics = INLACompat())
-    @test e.A == gsparse(m.evaluator.A; symmetric = false) && e.ok == Bool.(m.evaluator.ok)
+    @test platform_equal(e.A, gsparse(m.evaluator.A; symmetric = false)) && e.ok == Bool.(m.evaluator.ok)
     # A WGS 84 lattice for the UTM mesh, over the vertices' range in
     # longitude and latitude (fmesher's fork's fix 025).
     grid = MeshEvaluator(planar; crs = compat("EPSG:4326"), dims = (5, 4), numerics = INLACompat())
-    @test grid.lattice.x == gvec(m.planar_lattice.x) && grid.lattice.y == gvec(m.planar_lattice.y) && any(grid.ok)
+    @test platform_equal(grid.lattice.x, gvec(m.planar_lattice.x)) &&
+          platform_equal(grid.lattice.y, gvec(m.planar_lattice.y)) && any(grid.ok)
     grid = MeshEvaluator(planar; crs = CRS("EPSG:4326"), dims = (5, 4))
     @test collect(extrema(grid.lattice.x)) == collect(extrema(transform_crs(planar, CRS("EPSG:4326")).vertices[:, 1]))
     @test count(grid.ok) > 0

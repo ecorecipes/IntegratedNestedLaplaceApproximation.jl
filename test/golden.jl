@@ -72,6 +72,234 @@ function gdf(df)
     return (rownames = String.(df.rownames), columns = cols)
 end
 
+# Platforms (test/reference/README.md, "Platforms"). The goldens are made on
+# macOS arm64, the reference platform, where the port follows the arithmetic
+# of R-INLA's, fmesher's, R's and PROJ's builds bit for bit: it calls the
+# platform's C maths library where they do (src/numerics/system_libm.jl) and
+# fuses products as their compilers do on arm64. Elsewhere the last bits
+# differ (glibc's libm on Linux and openlibm on Windows round otherwise than
+# Apple's, PROJ is built against them, and BLAS kernels and SIMD reductions
+# differ on x86-64), so exact comparisons with the goldens are exact on the
+# reference platform only. Elsewhere they compare floating-point values
+# within a tolerance suited to each quantity (`platform_equal`,
+# `platform_tol`), and discrete outputs that the last bits can change, such
+# as a mesh's triangles and its number of vertices, by their invariants
+# (`platform_same_mesh`). INLA_TEST_REFERENCE_PLATFORM=false runs the
+# comparisons of other platforms on this one.
+const REFERENCE_PLATFORM =
+    get(ENV, "INLA_TEST_REFERENCE_PLATFORM", string(Sys.isapple() && Sys.ARCH === :aarch64)) == "true"
+
+# A tolerance that is zero (bit for bit) on the reference platform, `tol` elsewhere.
+platform_tol(tol::Real) = REFERENCE_PLATFORM ? zero(tol) : tol
+
+"""
+    close_values(a, b; rtol = 1e-12, atol = 0)
+
+Whether `a` and `b` have the same shape and the same non-finite entries
+(`NaN` against `NaN`, the same infinities), and their finite entries differ
+by at most `atol + rtol * m`, `m` the largest finite `|b|`: relative to the
+values' scale, so that one platform's zeros may be another's rounding
+residuals. Sparse matrices compare as dense ones; tables (data frames) column
+by column, their columns of other than floating-point values exactly.
+"""
+close_values(a::Number, b::Number; kwargs...) = close_values([a], [b]; kwargs...)
+function close_values(a::AbstractArray, b::AbstractArray; rtol::Real = 1e-12, atol::Real = 0.0)
+    size(a) == size(b) || return false
+    eltype(b) <: AbstractArray && return all(close_values(x, y; rtol, atol) for (x, y) in zip(a, b))
+    eltype(b) <: AbstractFloat || return isequal(a, b)
+    a isa AbstractSparseArray && b isa AbstractSparseArray &&
+        return all(isfinite, nonzeros(a)) && all(isfinite, nonzeros(b)) &&
+               maximum(abs, nonzeros(a - b); init = 0.0) <= atol + rtol * maximum(abs, nonzeros(b); init = 0.0)
+    finite = isfinite.(b)
+    all(isfinite(x) == f && (f || isequal(x, y)) for (x, y, f) in zip(a, b, finite)) || return false
+    scale = maximum(abs, view(b, finite); init = 0.0)
+    return all(abs(x - y) <= atol + rtol * scale for (x, y, f) in zip(a, b, finite) if f)
+end
+function close_values(a, b; rtol::Real = 1e-12, atol::Real = 0.0)
+    names = propertynames(b)
+    propertynames(a) == names || return false
+    return all(names) do c
+        x, y = getproperty(a, c), getproperty(b, c)
+        eltype(y) <: AbstractFloat ? close_values(x, y; rtol, atol) : isequal(x, y)
+    end
+end
+
+"""
+    platform_equal(a, b; rtol = 1e-12, atol = 0, exact = ==)
+
+`exact(a, b)`, bit for bit, on the reference platform; elsewhere
+[`close_values`](@ref)`(a, b; rtol, atol)`.
+"""
+platform_equal(a, b; rtol::Real = 1e-12, atol::Real = 0.0, exact = ==) =
+    REFERENCE_PLATFORM ? exact(a, b) : close_values(a, b; rtol, atol)
+
+"""
+    platform_same_mesh(mesh, loc, tv; segments = Set(), margin = 0.1)
+    platform_same_mesh(mesh, reference)
+
+A mesh against a golden one's vertices `loc`, triangles `tv` and constrained
+vertex pairs `segments` (an fmesher mesh's `loc`, `graph\$tv` and segments),
+or against a `reference` mesh: equal on the reference platform. Elsewhere
+the mesh must have the invariants that the last bits cannot change
+([`mesh_invariants`](@ref), `like_invariants`): a valid triangulation with
+the golden's Euler characteristic, area and boundary length, as many
+vertices within `margin` (relative, or 3), its smallest angle and longest
+edge within 1° and 5% of the golden's, and no more edges that are not
+locally Delaunay than twice the golden's (none, for a constrained Delaunay
+triangulation). Its vertices are not compared: even with the golden's
+triangles, a refinement splits an encroached segment at a point that the
+last bits of a length can move along it (fmesher's split at a power-of-two
+fraction).
+"""
+function platform_same_mesh(mesh, loc::AbstractMatrix, tv::AbstractMatrix{<:Integer};
+                            segments = Set{Tuple{Int, Int}}(), margin::Real = 0.1)
+    V, T = mesh.vertices, mesh.triangles
+    REFERENCE_PLATFORM && return V == loc && T == tv
+    ours = mesh_invariants(V, T; segments = mesh_segment_pairs(mesh))
+    theirs = mesh_invariants(loc, tv; segments)
+    same = like_invariants(ours, theirs; margin)
+    same || @warn "The mesh differs from the golden's" ours theirs
+    return same
+end
+platform_same_mesh(mesh, reference) =
+    platform_same_mesh(mesh, reference.vertices, reference.triangles; segments = mesh_segment_pairs(reference))
+
+# The vertex pairs of a mesh's boundary and interior segments (constrained
+# edges, which need not be Delaunay).
+function mesh_segment_pairs(mesh)
+    pairs = Set{Tuple{Int, Int}}()
+    mesh.segments === nothing && return pairs
+    V = mesh.vertices
+    for s in (mesh.segments.boundary, mesh.segments.interior)
+        c = min(size(s.loc, 2), size(V, 2))
+        index = Dict(Tuple(V[i, 1:c]) => i for i in axes(V, 1))
+        for k in axes(s.idx, 1)
+            i, j = (get(index, Tuple(s.loc[s.idx[k, m], 1:c]), 0) for m in 1:2)
+            i > 0 && j > 0 && push!(pairs, minmax(i, j))
+        end
+    end
+    return pairs
+end
+# The vertex pairs of segments given by indices into the vertices (rows of `idx`).
+index_pairs(idx::AbstractMatrix{<:Integer}) = Set(minmax(i, j) for (i, j) in eachrow(idx))
+
+"""
+    mesh_invariants(V, T; segments = Set(), all_used = true)
+
+The invariants of a triangulation with vertices `V` (`n × 2` on the plane,
+`n × 3` on a sphere centred at the origin) and triangles `T`: `valid` (each
+triangle counter-clockwise, seen from outside on the sphere; each directed
+edge in one triangle at most; with `all_used`, each vertex in a triangle),
+the Euler characteristic `euler`, the `area` and boundary `length`
+(geodesic on the sphere), the number `n` of vertices in triangles, the
+smallest angle `angle` (degrees), the longest edge `edge`, and the number of
+interior edges, but the `segments`' vertex pairs, that are not locally
+Delaunay to rounding (`nondelaunay`).
+"""
+function mesh_invariants(V::AbstractMatrix, T::AbstractMatrix{<:Integer}; segments = Set{Tuple{Int, Int}}(),
+                         all_used::Bool = true)
+    sphere = size(V, 2) == 3 && any(!iszero, view(V, :, 3))
+    V = sphere ? V : V[:, 1:2]
+    n, used = size(V, 1), length(unique(T))
+    radius = sphere ? norm(V[1, :]) : 1.0
+    point(i) = V[i, :]
+    valid = all(1 <= i <= n for i in T) && (!all_used || used == n)
+    edges = Dict{Tuple{Int, Int}, Int}()                 # directed edge => its triangle
+    area, angle, longest = 0.0, 180.0, 0.0
+    for t in axes(T, 1)
+        valid || break
+        a, b, c = point(T[t, 1]), point(T[t, 2]), point(T[t, 3])
+        valid &= triangle_orientation(a, b, c, sphere) > 0
+        area += triangle_area(a, b, c, sphere, radius)
+        for k in 1:3
+            i, j = T[t, k], T[t, mod1(k + 1, 3)]
+            valid &= !haskey(edges, (i, j))
+            edges[(i, j)] = t
+            p, q, r = point(i), point(j), point(T[t, mod1(k + 2, 3)])
+            longest = max(longest, edge_length(p, q, sphere, radius))
+            u, v = q - p, r - p
+            angle = min(angle, acosd(clamp(dot(u, v) / (norm(u) * norm(v)), -1, 1)))
+        end
+    end
+    boundary, nondelaunay = 0.0, 0
+    for ((i, j), t) in edges
+        if !haskey(edges, (j, i))
+            boundary += edge_length(point(i), point(j), sphere, radius)
+        elseif valid && i < j && !(minmax(i, j) in segments)
+            k = sum(T[t, :]) - i - j
+            l = sum(T[edges[(j, i)], :]) - i - j
+            nondelaunay += !locally_delaunay(point(i), point(j), point(k), point(l), sphere)
+        end
+    end
+    nedges = count(((i, j),) -> i < j || !haskey(edges, (j, i)), keys(edges))
+    return (valid = valid, euler = used - nedges + size(T, 1), area = area, length = boundary, n = used, angle = angle,
+            edge = longest, nondelaunay = nondelaunay)
+end
+
+# Whether two meshes' invariants agree: the first valid, the same Euler
+# characteristic, area and boundary length (relative 1e-9), the numbers of
+# vertices within `margin` (relative, or 3), the smallest angle and longest
+# edge within 1° and 5%, and no more edges that are not locally Delaunay
+# than twice the second's.
+like_invariants(ours, theirs; margin::Real = 0.1) =
+    ours.valid && ours.euler == theirs.euler && isapprox(ours.area, theirs.area; rtol = 1e-9) &&
+    isapprox(ours.length, theirs.length; rtol = 1e-9, atol = 1e-12) &&
+    abs(ours.n - theirs.n) <= max(3, margin * theirs.n) && ours.angle >= theirs.angle - 1 &&
+    ours.edge <= 1.05 * theirs.edge && ours.nondelaunay <= 2 * theirs.nondelaunay
+
+"""
+    close_segments(a, b, g, a0, b0, g0; rtol = 1e-12, margin = 0.1)
+
+Segments with end points the rows of `a` and `b` and groups `g` against a
+golden's (`a0`, `b0`, `g0`), on a platform other than the reference: the same
+number of segments, their end points within `rtol` ([`close_values`](@ref))
+and the same groups; or, where the last bits have split the segments
+otherwise, as many within `margin` (relative, or 3), and each group's total
+length (geodesic on a sphere) within 1e-9, relative.
+"""
+function close_segments(a, b, g, a0, b0, g0; rtol::Real = 1e-12, margin::Real = 0.1)
+    size(a) == size(a0) && g == g0 && close_values(a, a0; rtol) && close_values(b, b0; rtol) && return true
+    sphere = size(a0, 2) == 3 && any(!iszero, view(a0, :, 3))
+    function lengths(a, b, g)
+        total = Dict{Int, Float64}()
+        for k in axes(a, 1)
+            group = g === nothing ? 0 : g[k]
+            total[group] = get(total, group, 0.0) + edge_length(a[k, :], b[k, :], sphere, norm(a[k, :]))
+        end
+        return total
+    end
+    ours, theirs = lengths(a, b, g), lengths(a0, b0, g0)
+    same = abs(size(a, 1) - size(a0, 1)) <= max(3, margin * size(a0, 1)) && keys(ours) == keys(theirs) &&
+           all(isapprox(ours[k], theirs[k]; rtol = 1e-9) for k in keys(theirs))
+    same || @warn "The segments differ from the golden's" size(a, 1) size(a0, 1) ours theirs
+    return same
+end
+
+triangle_orientation(a, b, c, sphere::Bool) =
+    sphere ? dot(a, cross(b - a, c - a)) : (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+# A spherical triangle's area by its excess, tan(E/2) = |a⋅(b×c)| / (1 + a⋅b + b⋅c + c⋅a) on the unit sphere.
+function triangle_area(a, b, c, sphere::Bool, radius)
+    sphere || return triangle_orientation(a, b, c, false) / 2
+    a, b, c = a / norm(a), b / norm(b), c / norm(c)
+    return 2 * atan(abs(dot(a, cross(b, c))), 1 + dot(a, b) + dot(b, c) + dot(c, a)) * radius^2
+end
+edge_length(p, q, sphere::Bool, radius) =
+    sphere ? 2 * radius * atan(norm(q / norm(q) - p / norm(p)), norm(q / norm(q) + p / norm(p))) : norm(q - p)
+# Whether the edge (i, j) of the triangles (i, j, k) and (j, i, l) is locally
+# Delaunay: l not inside the circumcircle of (i, j, k), to rounding (relative
+# to the magnitude of the in-circle determinant's terms). On the sphere, l
+# not above the plane of (i, j, k).
+function locally_delaunay(i, j, k, l, sphere::Bool)
+    if sphere
+        normal = cross(j - i, k - i)
+        return dot(normal, l - i) <= 1e-9 * norm(normal) * norm(l - i)
+    end
+    a, b, c = i - l, j - l, k - l
+    terms = (sum(abs2, a) * (b[1] * c[2] - c[1] * b[2]), sum(abs2, b) * (c[1] * a[2] - a[1] * c[2]),
+             sum(abs2, c) * (a[1] * b[2] - b[1] * a[2]))
+    return sum(terms) <= 1e-9 * sum(abs, terms)
+end
+
 # Comparisons with R-INLA without INLACompatGPL (the standalone run,
 # INLA_TEST_GPL=false, opted in to the MIT fallbacks): INLACompat then takes
 # the package's MIT functions where R-INLA calls GSL, its Rmath and R, which

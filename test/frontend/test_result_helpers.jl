@@ -65,6 +65,11 @@ end
     @test mean(x) ≈ 0.3 * mean(ra.marginals_fixed["x"]) + 0.7 * mean(rb.marginals_fixed["x"]) rtol = 1e-12
     @test mean(x) ≈ m.summary_fixed.mean[2] rtol = 1e-3
     @test length(m.marginals_random["t"]) == 8
+    # Shown by its number of fits, or by its mixtures' summaries.
+    @test repr(m) == "MergedFits(2 fits)"
+    shown = sprint(show, MIME"text/plain"(), m)
+    @test startswith(shown, "MergedFits of 2 fits\nFixed effects (mixture means and sds):\n") &&
+          occursin("\nHyperparameters (mixture means and sds):\n", shown) && occursin("Precision for t", shown)
 end
 
 @testset "result helpers: scopy_summary" begin
@@ -137,7 +142,8 @@ end
     o = RESULT_HELPERS.output.agaussian
     y, s = gmatrix(o.y), gmatrix(o.s)
     a = agaussian(y, s)
-    @test a.v == gvec(o.v) && a.ldet == gvec(o.ldet) && a.m == gvec(o.m) && a.n == gvec(o.n) && a.y == gvec(o.ybar)
+    @test platform_equal(a.v, gvec(o.v)) && platform_equal(a.ldet, gvec(o.ldet)) && platform_equal(a.m, gvec(o.m)) &&
+          a.n == gvec(o.n) && platform_equal(a.y, gvec(o.ybar))
     first_row = agaussian(y[1, :])
     @test [first_row.v, first_row.ldet, first_row.m, first_row.n, first_row.y] == gvec(o.plain)
     @test agaussian([y[i, :] for i in axes(y, 1)], [s[i, :] for i in axes(s, 1)]) == a

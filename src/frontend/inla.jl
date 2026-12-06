@@ -756,7 +756,8 @@ companion); it is `nothing` under [`ExactNumerics`](@ref), which calls none.
 the keywords as [`inla`](@ref)`(formula, data; kwargs...)` takes them), so
 that it can be refitted ([`refit_cpo`](@ref), [`conflict_pvalues`](@ref)); `nothing`
 for other models. It refers to the data given, not a copy: data changed
-after the fit change its refits.
+after the fit change its refits. A fit of a [`JointModel`](@ref) has also
+`joint = (model = ..., criteria = ...)`, which [`refit`](@ref) keeps.
 
 `selection` is the [`JointMarginal`](@ref) of the nodes `inla`'s `selection`
 selects (`nothing` without one).
