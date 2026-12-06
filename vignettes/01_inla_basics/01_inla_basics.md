@@ -161,7 +161,7 @@ trials, and prints a summary of the fit:
 fit = inla(formula, surg; family = Binomial(), Ntrials = :n)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean      sd       0.025quant  0.5quant  0.975quant  mode  ⋯
