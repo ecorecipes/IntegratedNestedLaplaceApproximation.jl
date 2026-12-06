@@ -4,18 +4,19 @@
 # their lines it executes, with INLACompatGPL or without it, and the GPL hooks
 # it and each of its top-level testsets reach without it (for the standalone
 # run's scope, INLA_TEST_STANDALONE_SCOPE=hooks). Runs the suite in both
-# configurations, in parallel, under julia --code-coverage;
+# configurations, in parallel (or one after the other), under julia --code-coverage;
 # test/impact/include_test.jl clears the coverage before each test file and
 # writes it after (INLA_TEST_COVERAGE), and records the hooks
 # (INLA_TEST_TIMINGS).
 #
-#   julia test/impact/build_map.jl [--out map.json] [--files "spde frontend/test_stack.jl"]
+#   julia test/impact/build_map.jl [--out map.json] [--files "spde frontend/test_stack.jl"] [--sequential]
 #
 # The map is JSON, out of git: by default INLA_TEST_IMPACT_MAP, or
 # test-impact/map.json in a directory beside the main checkout (common.jl), with the runs' logs, timings and
 # coverage beside it. It records the commit it was built from and what
 # building it cost. --files maps only these test files (INLA_TEST_FILES), for
-# a quick look. Docs: docs/src/design.md.
+# a quick look. --sequential runs the two configurations one after the other,
+# on a machine whose load allows one run at a time. Docs: docs/src/design.md.
 
 include("common.jl")
 using Dates
@@ -37,7 +38,7 @@ function read_lcov(path)
     return filter!(((file, lines),) -> !isempty(lines) && !startswith(file, ".."), hits)
 end
 
-function build_map(out; entries = String[])
+function build_map(out; entries = String[], sequential = false)
     dir = dirname(out)
     commit, main = git("rev-parse", "HEAD"), git("merge-base", "main", "HEAD")
     dirty = !isempty(git_lines("status", "--porcelain", "--untracked-files=no"))
@@ -49,14 +50,23 @@ function build_map(out; entries = String[])
         rm(r.coverage; recursive = true, force = true)
         rm(r.timings; force = true)
     end
-    @info "Running the suite in both configurations with coverage; logs in $dir"
+    @info "Running the suite in both configurations with coverage, " *
+          (sequential ? "one after the other" : "in parallel") * "; logs in $dir"
     started, load = time(), Sys.loadavg()[1]
     selection = isempty(entries) ? nothing : entries
-    tasks = map(runs) do r
+    # A run, and its outcome and minutes once it has finished.
+    function run_config(r)
+        start = time()
         p = run_suite(r.config; files = selection, r.coverage, r.timings, r.log, wait = false)
-        @async (wait(p); (passed = success(p), minutes = round((time() - started) / 60; digits = 1)))
+        wait(p)
+        return (passed = success(p), minutes = round((time() - start) / 60; digits = 1))
     end
-    results = Dict(r.config => fetch(t) for (r, t) in zip(runs, tasks))
+    results = if sequential
+        Dict(r.config => run_config(r) for r in runs)
+    else
+        tasks = [r.config => (@async run_config(r)) for r in runs]
+        Dict(config => fetch(t) for (config, t) in tasks)
+    end
     for r in runs
         results[r.config].passed || @warn "The $(r.config) run failed (log: $(r.log)); the map keeps what it recorded"
         # What the processes left at exit (Pkg.test's own included) is no test file's.
@@ -81,7 +91,7 @@ function build_map(out; entries = String[])
                        sources = JSON.Object(sort!([f => length(l) for (f, l) in hits])))
     end
     impact = (; commit, main, dirty, built = Dates.format(now(), "yyyy-mm-ddTHH:MM"), julia = string(VERSION),
-              build_minutes = round((time() - started) / 60; digits = 1),
+              build_minutes = round((time() - started) / 60; digits = 1), sequential,
               runs = Dict(c => (; results[c]..., log = basename(r.log)) for (c, r) in zip(CONFIGS, runs)),
               load_average = [round(load; digits = 1), round(Sys.loadavg()[1]; digits = 1)],
               source_files = sort!(filter(endswith(".jl"), git_lines("ls-files", "src", "ext", "gpl/INLACompatGPL/src"))),
@@ -92,7 +102,7 @@ function build_map(out; entries = String[])
 end
 
 out = option("--out", default_map())
-impact = build_map(out; entries = split(option("--files", "")))
+impact = build_map(out; entries = split(option("--files", "")), sequential = flag("--sequential"))
 println("Map of $(length(impact.test_files)) test files from $(impact.commit[1:7]) (main $(impact.main[1:7])) ",
         "in $(impact.build_minutes) min: $out")
 for (config, r) in impact.runs
