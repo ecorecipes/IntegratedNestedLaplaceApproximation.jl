@@ -371,7 +371,7 @@ only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
 program here is that of `fixes` at 0a32e95 (build tag
-`26.11.21+fixes-0a32e95`), whose code is that of da4a94a, the head of
+`26.11.21+fixes-0a32e95`), whose code is that of 2452d8f, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
 125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
@@ -1255,7 +1255,7 @@ test/reference/build_inla/build.sh install check
   with a step fixed at 1e-4, multiplied by η²):
   `fix/131-gaussian-data-large-precision-loses-digits` (254832a80, one
   commit on `fix/125`, whose `GMRFLib_newton_log_density()` it calls), on
-  `fixes` as 0a32e95 (FORK.md in da4a94a), built incrementally from
+  `fixes` as 0a32e95 (FORK.md in 2452d8f), built incrementally from
   4f38f9e's tree (4f38f9e's program kept; 01dfdd1's, the same code under a
   first commit message, wrote most of the goldens below, and its machine
   code differs from 0a32e95's in the build tag alone). For Gaussian data,
