@@ -96,7 +96,9 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids R-INLA’s default solver, sTiles, whose evaluation licence has
+expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -244,7 +246,7 @@ summary(fit_tokyo)
 ```
 
     Time used:
-        Pre = 32.5, Running = 12.8, Post = 0.432, Total = 45.8 
+        Pre = 1.33, Running = 1.03, Post = 0.0758, Total = 2.43 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -1.077 0.088     -1.249   -1.077     -0.906 -1.077   0
@@ -270,7 +272,7 @@ summary(fit_drivers)
 ```
 
     Time used:
-        Pre = 39.9, Running = 9.55, Post = 0.248, Total = 49.7 
+        Pre = 4.35, Running = 1.54, Post = 0.14, Total = 6.03 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  7.446 0.010      7.425    7.446      7.466  7.446   0
@@ -603,7 +605,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -786,7 +788,7 @@ Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 <div id="ref-wang2018bayesian" class="csl-entry">
 
 Wang, Xiaofeng, Yuryan Yue, and Julian J. Faraway. 2018. *Bayesian
-Regression Modeling with Inla*. Chapman & Hall/CRC.
+Regression Modeling with INLA*. Chapman & Hall/CRC.
 <https://doi.org/10.1201/9781351165761>.
 
 </div>

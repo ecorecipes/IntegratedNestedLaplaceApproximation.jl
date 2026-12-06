@@ -255,7 +255,7 @@ counts; `dic` and `waic` ask for DIC and WAIC.
 fit_tokyo = inla(formula_tokyo, tokyo; family = Binomial(), Ntrials = :n)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean      sd         0.025quant  0.5quant  0.975quant  mod ⋯
@@ -301,9 +301,9 @@ fit_drivers = inla(formula_drivers, drivers; family = Poisson(), control_predict
        3 │ Precision for irregular    249.774   32.4103       191.798     247.904
                                                                    2 columns omitted
 
-    log marginal likelihood: -2376.100454248895 (integration), -2376.207708835254 (Gaussian)
-    DIC: 2136.9088623888615 (effective parameters 170.50203443205987)
-    WAIC: 2096.976744179112 (effective parameters 94.48366567921288)
+    log marginal likelihood: -2376.100454238925 (integration), -2376.2077087820257 (Gaussian)
+    DIC: 2136.9088623995035 (effective parameters 170.50203443682085)
+    WAIC: 2096.9767441932213 (effective parameters 94.48366568476034)
 
 ## Results
 
@@ -584,24 +584,20 @@ comparison_table(fit_drivers, fit_compat, "drivers")
 |:---|---:|---:|---:|---:|
 | (Intercept) | 7.4458 (0.01037) | 7.4458 (0.01038) | 7.4458 (0.01038) | 7.4458 (0.01038) |
 | belt | -0.27115 (0.0458) | -0.2712 (0.04589) | -0.2712 (0.04589) | -0.2712 (0.04589) |
-| Precision for trend | 40.195 (23.87) | 40.498 (24.73) | 40.5 (24.74) | 40.5 (24.74) |
-| Precision for seasonal | 82176 (4.88e+05) | 78516 (3.659e+05) | 78647 (3.669e+05) | 78658 (3.67e+05) |
-| Precision for irregular | 249.77 (32.41) | 250.02 (32.47) | 250.02 (32.47) | 250.01 (32.47) |
+| Precision for trend | 40.195 (23.87) | 40.5 (24.74) | 40.5 (24.74) | 40.5 (24.74) |
+| Precision for seasonal | 82176 (4.88e+05) | 78658 (3.67e+05) | 78647 (3.669e+05) | 78658 (3.67e+05) |
+| Precision for irregular | 249.77 (32.41) | 250.01 (32.47) | 250.02 (32.47) | 250.01 (32.47) |
 | log marginal likelihood | -2376.10 | -2377.45 | -2377.45 | -2377.45 |
 
-`INLACompat()` reproduces the forked build’s fit of the Tokyo model bit
-for bit, and those of the drivers models too when their seasonal effect
-is not scaled. Scaled, the seasonal model has a constant that the
-package computes from R-INLA’s small ridge to first order only, and the
-fits differ by up to 3e-3 posterior standard deviations, in the
-precision of the seasonal effect, which the data hardly determine. The
-official and forked builds differ by less than 4e-4 posterior standard
-deviations, through two fixes that the R vignette’s section “Official
-and forked R-INLA” names. The default numerics differ most in the
-summaries of that precision, whose posterior has a long right tail, and
-their log marginal likelihood of the drivers model is 1.3 above
-R-INLA’s, whose estimate includes an offset that depends on its
-integration design (see [numerics and
+`INLACompat()` reproduces the forked build’s fits of the Tokyo and
+drivers models bit for bit. The official and forked builds differ by
+less than 4e-4 posterior standard deviations, through two fixes that the
+R vignette’s section “Official and forked R-INLA” names. The default
+numerics differ most in the summaries of the seasonal effect’s
+precision, which the data hardly determine and whose posterior has a
+long right tail, and their log marginal likelihood of the drivers model
+is 1.3 above R-INLA’s, whose estimate includes an offset that depends on
+its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -657,7 +653,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>
@@ -751,7 +748,7 @@ Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 <div id="ref-wang2018bayesian" class="csl-entry">
 
 Wang, Xiaofeng, Yuryan Yue, and Julian J. Faraway. 2018. *Bayesian
-Regression Modeling with Inla*. Chapman & Hall/CRC.
+Regression Modeling with INLA*. Chapman & Hall/CRC.
 <https://doi.org/10.1201/9781351165761>.
 
 </div>
