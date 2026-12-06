@@ -27,7 +27,7 @@ m15_log_posterior_tolerance(name) =
 # without INLACompatGPL to the standalone tolerances (family_standalone.jl).
 const M15_COMPAT_ARITHMETIC = ("gamma_quantile", "binomial_quantile", "binomial_pquantile", "cenpoisson", "cenpoisson2",
                                "zeroinflatedpoisson2", "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvolt",
-                               "beta_censor", "pom", "bgev", "gp", "stochvol", "gompertz", "gompertzsurv", "sn",
+                               "beta_censor", "pom", "pom_iid", "bgev", "gp", "stochvol", "gompertz", "gompertzsurv", "sn",
                                "poisson_logoffset", "poisson_logoffset_beta", "binomial_logitoffset", "tweedie")
 const M15_COMPAT_LIKELIHOODS = M15_COMPAT_ARITHMETIC
 m15_gradient_tolerance(name) = name in M15_COMPAT_ARITHMETIC ? 0.0 :

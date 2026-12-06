@@ -11,7 +11,7 @@ const M15_FAMILY_GOLDENS = ["stdgaussian", "poisson_logoffset", "poisson_logoffs
                             "weibull_quantile", "gamma_quantile", "gompertz", "gompertzsurv", "cenpoisson", "cenpoisson2",
                             "zeroinflatedpoisson2", "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvol",
                             "stochvolt", "stochvolnig", "gp", "sn", "tweedie", "weibullsurv_cure", "exponentialsurv_cure",
-                            "beta_censor", "pom", "bgev", "coxph"]
+                            "beta_censor", "pom", "pom_iid", "bgev", "coxph"]
 
 const M15_FAMILIES = Dict{String, Any}(
     "stdgaussian" => () -> (family = Likelihood(Normal; precision = (value = 1.0, fixed = true)), scale = :s),
@@ -45,9 +45,11 @@ const M15_FAMILIES = Dict{String, Any}(
                                                          beta1 = GaussianPrior(0.0, 0.1), beta2 = GaussianPrior(0.0, 0.1)),),
     "beta_censor" => () -> (family = Likelihood(Beta; censor = 0.05),),
     "pom" => () -> (family = CumulativeOrdinal,),
+    "pom_iid" => () -> (family = CumulativeOrdinal,),
     "bgev" => () -> (family = BlendedGEV,))
 
 m15_random(name) = name in ("stdgaussian", "binomial_robit", "poisson_quantile", "cenpoisson", "sn") ? [RandomTerm(:g, IID())] :
+                   name == "pom_iid" ? [RandomTerm(:g, IID(; precision = PCPrecision(3, 0.01)))] :
                    startswith(name, "stochvol") ? [RandomTerm(:t, AR1())] : RandomTerm[]
 
 function m15_family_spec(name; golden = "family_" * name)
@@ -67,7 +69,7 @@ function m15_family_spec(name; golden = "family_" * name)
         haskey(d, c) && (df[!, c] = c in (:g, :t) ? Int.(col(c)) : col(c))
     end
     formula = startswith(name, "stochvol") ? StatsModels.@formula(y ~ 1) :
-              name == "pom" ? StatsModels.@formula(y ~ 0 + x) : StatsModels.@formula(y ~ 1 + x)
+              name in ("pom", "pom_iid") ? StatsModels.@formula(y ~ 0 + x) : StatsModels.@formula(y ~ 1 + x)
     return g, formula, df, (; random = m15_random(name), M15_FAMILIES[name]()...)
 end
 
