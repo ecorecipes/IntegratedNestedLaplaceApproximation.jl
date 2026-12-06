@@ -1,6 +1,6 @@
 /*
  * The Conway-Maxwell-Poisson (COM-Poisson) likelihood for R-INLA's cloglike
- * (inla.cloglike.define), for the R companion of vignette 21:
+ * (inla.cloglike.define), for the R vignette of 77_custom_likelihood:
  *
  *     P(Y = y) = (mu^y / y!)^nu / Z(mu, nu),   Z(mu, nu) = sum_j (mu^j / j!)^nu,
  *
@@ -44,8 +44,9 @@ static double com_logpmf(double y, double log_mu, double nu, double log_z)
 	return nu * (y * log_mu - lgamma(y + 1.0)) - log_z;
 }
 
-double *inla_cloglike_compoisson(inla_cloglike_cmd_tp cmd, double *theta, inla_cgeneric_data_tp *data,
-				 int ny, double *y, int nx, double *x, double *result)
+double *inla_cloglike_compoisson(inla_cloglike_cmd_tp cmd, double *theta,
+				 inla_cgeneric_data_tp *data, int ny, double *y, int nx, double *x,
+				 double *result)
 {
 	double *ret = NULL;
 	double nu = theta ? exp(theta[0]) : NAN;

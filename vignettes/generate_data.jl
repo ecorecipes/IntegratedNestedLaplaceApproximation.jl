@@ -388,6 +388,30 @@ const generators = Dict{String, Function}(
         out(DataFrame(x = x, y = round.(1 .+ x .+ 0.2 .* randn(rng, 50); digits = 4)), "80_integration_strategies",
             "regression.csv")
     end,
+    # Counts less dispersed than the Poisson's, from the Conway-Maxwell-Poisson
+    # P(y) ∝ (μ^y / y!)^ν with log μ = 1.2 + 0.4x - 0.5z + u_g and ν = 2.5, for
+    # 300 units in 30 groups with group effects of sd 0.3 (drawn by inverting
+    # the distribution function on 0, ..., 200); and counts more dispersed,
+    # from the negative binomial with size 3 and mean μ, for the same units.
+    "77_custom_likelihood" => function ()
+        rng = Xoshiro(20261277)
+        n = 300
+        x = round.(randn(rng, n); digits = 4)
+        z = rand(rng, 0:1, n)
+        g = mod1.(1:n, 30)
+        u = 0.3 .* randn(rng, 30)
+        η = 1.2 .+ 0.4 .* x .- 0.5 .* z .+ u[g]
+        log_factorial = cumsum([0.0; log.(1:200)])
+        function compoisson(logμ, ν)
+            logp = ν .* ((0:200) .* logμ .- log_factorial)
+            p = cumsum(exp.(logp .- maximum(logp)))
+            return findfirst(>=(rand(rng) * p[end]), p) - 1
+        end
+        out(DataFrame(x = x, z = z, g = g, y = [compoisson(e, 2.5) for e in η]), "77_custom_likelihood",
+            "counts.csv")
+        out(DataFrame(x = x, z = z, g = g, y = [rand(rng, NegativeBinomial(3, 3 / (3 + exp(e)))) for e in η]),
+            "77_custom_likelihood", "overdispersed.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS

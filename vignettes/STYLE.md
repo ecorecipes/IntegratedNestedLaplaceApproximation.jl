@@ -30,7 +30,8 @@ vignettes/
 and its JLL, CSV, DataFrames, Distributions (the priors and proposals of
 `AveragedFits` and `MetropolisFits`, in 25 and 78), JSON, LinearAlgebra
 (eigenvectors, in 47), Plots, Printf, Proj (coordinate reference systems,
-through the package's extension), Random, SparseArrays, Statistics and
+through the package's extension), Random, SparseArrays, SpecialFunctions
+(`loggamma`, for a log-density written by hand, in 77), Statistics and
 StatsModels (`@formula`, for the submodels of `JointModel`, in 40, 42 and
 43). Add a package only when a vignette needs it, and add it to the
 `using` lines of `_warmup.qmd` as well.

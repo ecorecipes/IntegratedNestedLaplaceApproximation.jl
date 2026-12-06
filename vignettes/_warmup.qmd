@@ -15,6 +15,6 @@ quarto render _warmup.qmd --output -
 
 ```{julia}
 using IntegratedNestedLaplaceApproximation, INLACompatGPL
-using CSV, DataFrames, Distributions, JSON, LinearAlgebra, Plots, Printf, Proj, Random, SparseArrays, Statistics,
-    StatsModels
+using CSV, DataFrames, Distributions, JSON, LinearAlgebra, Plots, Printf, Proj, Random, SparseArrays,
+    SpecialFunctions, Statistics, StatsModels
 ```

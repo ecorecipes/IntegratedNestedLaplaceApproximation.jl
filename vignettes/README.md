@@ -21,9 +21,6 @@ are checked in so the vignettes can be browsed on GitHub; re-render them
 after changing a `.qmd` or the package. HTML and PDF renders are
 local-only build artifacts.
 
-The vignettes are being rewritten in this form. One previous vignette,
-listed after the index, is kept until its rewrite replaces it.
-
 ## Rendering
 
 From this directory (requires [Quarto](https://quarto.org), a LaTeX
@@ -239,15 +236,3 @@ in their READMEs.
 | `74_extremes` | Block maxima and threshold exceedances: the GEV in quantiles (location and spread) and R-INLA's blended GEV, whose lower tail is a Gumbel's (`bgev` with `inla.mdata(y, spread.x, tail.x)`; `BlendedGEV` with `aux = (spread_x1 = ...)`); a covariate in the spread; a trend in a river's annual maxima under the PC prior on the tail (`pc.gevtail`; `PCGevTail`, `UserScale`); return levels and return periods from joint posterior samples; the generalised Pareto with the quantile link (`gp`; `GeneralizedPareto`, `QuantileLink`) | Simulated block maxima and exceedances (generate_data.jl); annual maximum flows of the River Calder, 41 water years (NRFA station 74006, via brinla, written at render time) | Castro-Camilo (2024), the blended GEV tutorial; Faraway (2020), "Extreme values using INLA"; Krainski et al. (2019), sec. 6.2 |
 | `78_bma_inla_mcmc` | Proper CAR as `Generic0` given ρ, with its log determinant; model averaging over a grid of ρ (INLABMA/`AveragedFits`, `GridMarginal`) against `inla.merge`'s mixtures; INLA within Metropolis–Hastings (`INLAMH`/`MetropolisFits`); the two compared | North Carolina SIDS 1974–78 (spData, export_data.R) | Gómez-Rubio (2020), secs 11.4–11.6; Bivand, Gómez-Rubio and Rue (2014, 2015); Gómez-Rubio and Rue (2018) |
 | `79_spatial_econometrics` | The spatial lag, error and Durbin models as R-INLA's `slm` latent model with different design matrices (`f(idx, model = "slm", args.slm = ...)`; `SLM(X, W; Qbeta, rho_min, rho_max)`), observed with a negligible noise; the range of rho from the weights' eigenvalues and a uniform prior on it (`logitbeta`; `Beta(1, 1)`); comparison with a linear regression by the marginal likelihood; direct, indirect and total impacts from joint posterior samples | Crime, income and housing values in 49 neighbourhoods of Columbus, Ohio, in 1980 (spData, CC0) | Gómez-Rubio, Bivand and Rue (2021); Bivand, Gómez-Rubio and Rue (2014; 2015) |
-
-### Previous vignette, to be rewritten
-
-This is the earlier vignette that remains, with its R companion, which
-compares the Julia fits with R-INLA in detail, through `common.R` and
-`parity.jl`. Rendering it needs the previous version of this directory's
-`Project.toml` (with CairoMakie). Its data are simulated by its R
-companion. Wave 4 replaces it with `77_custom_likelihood`.
-
-| Vignette | Models | Data |
-|---|---|---|
-| `21_custom_likelihood` | A likelihood R-INLA lacks, the Conway–Maxwell–Poisson, as a `Family` and as R-INLA's `cloglike` in C (compiled at render time); a built-in family re-expressed | Simulated (written by the R companion) |
