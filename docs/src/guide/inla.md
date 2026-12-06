@@ -407,6 +407,19 @@ r = refit_cpo(r)                   # or refit_cpo(r; idx = [5, 18])
 R-INLA's own `inla.cpo` changes nothing in its default compact mode, whose
 refits keep the observation.
 
+The compact CPO divides the predictor's Gaussian marginal by the
+likelihood, which fails where the likelihood falls off much faster than the
+marginal's tails: the gamma-count counts of a model with strong
+overdispersion, or counts each with its own random effect. GCPO with its
+default singleton groups, `gcpo = GCPOOptions()`, removes the observation
+from the joint Gaussian approximation instead, which needs no refits: for
+a gamma-count regression of the satellites of 173 horseshoe crabs, its log
+score is 382.04, where the compact CPOs fail for 129 counts (862.95) and
+refits of these give 382.31, and it agrees with the compact CPOs where they
+hold. Under `INLACompat` R-INLA's gamma-count likelihood, whose
+probabilities are clamped at `2⁻²³`, gives compact CPOs without failures,
+but biased (387.10).
+
 [`conflict_pvalues`](@ref) (R-INLA's `inla.cut`) checks groups of observations for
 conflict with the rest of the data by node splitting: for each value of a
 data column, a p-value from refits without the group and of the group alone
