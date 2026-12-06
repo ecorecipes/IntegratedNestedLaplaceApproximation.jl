@@ -32,7 +32,7 @@ collinear.
 # A triangulation around the data locations (fmesher's fm_mesh_2d_inla).
 mesh = mesh_2d(hcat(df.sx, df.sy); max_edge = (0.1, 0.3), offset = (0.1, 0.3), numerics = INLACompat())
 
-# Within a domain's outline (fmesher's loc.domain), as vignette 05's mesh.
+# Within a domain's outline (fmesher's loc.domain), as vignette 52's mesh.
 mesh = mesh_2d(; domain = [0 0; 1 0; 1 0.7; 0.7 1; 0 1], max_edge = (0.092, 0.2))
 
 # Or import an fmesher mesh: TriangleMesh(mesh$loc, mesh$graph$tv).

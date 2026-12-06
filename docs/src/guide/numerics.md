@@ -436,7 +436,7 @@ tests.
 R-INLA also adds `FLT_EPSILON` to its matrix in the units of the nodes'
 variances, which damps its steps along a node whose variance is about that or
 less, so that its correction depends on the units of the covariates: in the
-SPDE book's rainfall model (vignette 17), it moves the coefficient of the
+SPDE book's rainfall model (vignette 55), it moves the coefficient of the
 distance to the coast by -0.088 sd with the distance in km, but by -0.0027 sd,
 the fixed point, in thousands of km. R-INLA with the fixes
 (`fix/122-vb-mean-correction-units`), and so `INLACompat`, take the steps in
