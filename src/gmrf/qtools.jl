@@ -26,12 +26,18 @@ function reordering_name(r)
 end
 
 # The elimination order `p` of a reordering: Q[p, p] is factorised.
-function reordering_permutation(U::SparseMatrixCSC, name::Symbol)
+function reordering_permutation(U::SparseMatrixCSC, name::Symbol; ties = nothing)
     n = size(U, 1)
     name === :identity && return collect(1:n)
     name === :reverseidentity && return collect(n:-1:1)
-    return inla_reordering(U)
+    return inla_reordering(U; ties)
 end
+
+# The order of METIS's equal keys under `numerics`: under ExactNumerics,
+# R-INLA's (glibc's quicksort, INLACompatGPL's) where the companion is loaded
+# and by value otherwise, without the hooks; under INLACompat, the hooks'.
+exact_ties(::ExactNumerics) = GPL_LOADED[] ? GPLBackend() : MITBackend()
+exact_ties(::Numerics) = nothing
 
 # The symmetric matrix `Q` as R-INLA's `inla` program reads it
 # (GMRFLib_tabulate_Qfunc_from_file): the values of its upper triangle, on
@@ -102,7 +108,7 @@ function qinv(Q::AbstractMatrix; constr = nothing, reordering = :auto, numerics:
     reordering_name(reordering)
     U = rinla_upper(Q)
     c = qtools_constraints(constr, size(U, 1))
-    return with_serial_blas(() -> qinv_pattern(U, c, numerics))
+    return with_serial_numerics(() -> qinv_pattern(U, c, numerics), numerics)
 end
 
 function qinv_pattern(U::SparseMatrixCSC{Float64, Int}, c, ::ExactNumerics)
@@ -144,8 +150,10 @@ function qsolve(Q::AbstractMatrix, B::AbstractVecOrMat; reordering = :auto, meth
     U = rinla_upper(Q)
     n = size(U, 1)
     size(B, 1) == n || throw(DimensionMismatch("B has $(size(B, 1)) rows, Q has $n"))
-    p = reordering_permutation(U, reordering_name(reordering))
-    X = with_serial_blas(() -> qsolve_columns(U, Matrix{Float64}(reshape(B, n, :)), p, method, numerics))
+    X = with_serial_numerics(numerics) do
+        p = reordering_permutation(U, reordering_name(reordering); ties = exact_ties(numerics))
+        return qsolve_columns(U, Matrix{Float64}(reshape(B, n, :)), p, method, numerics)
+    end
     return B isa AbstractVector ? vec(X) : X
 end
 
@@ -208,7 +216,7 @@ function qsample(n::Integer, Q::AbstractMatrix; b = nothing, mu = nothing, sampl
     X = sample === nothing ? nothing : Matrix{Float64}(reshape(sample, m, :))
     sample === nothing && n < 1 && throw(ArgumentError("the number of samples must be positive"))
     c = qtools_constraints(constr, m)
-    draws, densities, mean = with_serial_blas() do
+    draws, densities, mean = with_serial_numerics(numerics) do
         qsample_draws(U, vector(b, "b"), vector(mu, "mu"), c, X === nothing ? Int(n) : X, rng, numerics)
     end
     logdens || compute_mean || return draws
@@ -292,10 +300,14 @@ reordered matrix (GMRFLib's `remap`), and `ireordering`, the node at each
 position (its inverse). The orderings are those of [`qsolve`](@ref);
 `:metis` is METIS's nested dissection with R-INLA's options
 ([`inla_reordering`](@ref IntegratedNestedLaplaceApproximation.inla_reordering)).
+METIS orders equal keys by glibc's quicksort, which INLACompatGPL brings:
+without the companion they are ordered by value, so that the ordering, as
+good a nested dissection, may differ from R-INLA's (also [`qsolve`](@ref)'s
+under `ExactNumerics`).
 """
 function qreordering(Q::AbstractMatrix; reordering = :auto)
     name = reordering_name(reordering)
-    p = reordering_permutation(rinla_upper(Q), name)
+    p = reordering_permutation(rinla_upper(Q), name; ties = exact_ties(ExactNumerics()))
     label = name in (:auto, :default) ? :default : name
     return (name = String(label), code = RINLA_REORDERINGS[label], reordering = invperm(p), ireordering = p)
 end

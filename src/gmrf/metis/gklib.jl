@@ -167,10 +167,19 @@ does with GKlib's quicksort from glibc, whose partitioning decides the
 order of equal keys and so METIS's orderings: from INLACompatGPL (glibc's
 qsort is LGPL-2.1+; INLACompatGPL.jl/notes/PLAN.md, decision 4). Without the companion, by key
 and then value, so that METIS's orderings differ from R-INLA's where keys
-tie. METIS orders only for [`INLACompat`](@ref).
+tie. METIS orders for [`INLACompat`](@ref), through the hooks, and for the
+GMRF tools' R-INLA orderings under [`ExactNumerics`](@ref)
+([`qsolve`](@ref), [`qreordering`](@ref)), which take glibc's order where the
+companion is loaded and by value otherwise.
 """
-sort_by_key!(keys::AbstractVector{Int}, vals::AbstractVector{Int}, n::Integer) =
-    sort_by_key!(gpl_backend(), keys, vals, n)
+function sort_by_key!(keys::AbstractVector{Int}, vals::AbstractVector{Int}, n::Integer)
+    ties = TIE_ORDER[]
+    return sort_by_key!(ties === nothing ? gpl_backend() : ties, keys, vals, n)
+end
+
+# The order of equal keys in the ordering in progress: `nodend`'s `ties`, a
+# backend chosen by its caller, else the hooks' (INLACompat's computations).
+const TIE_ORDER = Base.ScopedValues.ScopedValue{Any}(nothing)
 
 function sort_by_key!(::MITBackend, keys::AbstractVector{Int}, vals::AbstractVector{Int}, n::Integer)
     p = sortperm(collect(zip(keys[1:n], vals[1:n])))
