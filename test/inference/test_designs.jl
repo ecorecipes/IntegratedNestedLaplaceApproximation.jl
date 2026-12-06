@@ -105,6 +105,19 @@ end
     end
 end
 
+# An explicit CCD (compat_ccd_mlik, R-INLA's int.strategy = "ccd"): R-INLA's
+# integrated log marginal likelihood is then that of the Gaussian with the
+# skewness corrections, the Gaussian estimate where they are scaled to
+# σ⁺σ⁻ = 1; INLACompat is R-INLA's bit for bit, that included.
+@testset "An explicit CCD's marginal likelihood, INLACompat" begin
+    g = load_golden("compat_ccd_mlik")
+    o = g.output
+    df = DataFrame(y = gvec(g.inputs.data.y), time = Int.(gvec(g.inputs.data.time)))
+    r = inla(@inlaformula(y ~ -1 + f(time, AR1())), df; design = CCDDesign(), numerics = INLACompat(), cmin = 0)
+    test_bit_for_bit(r, o; name = "compat_ccd_mlik")
+    TEST_GPL && @test r.mlik.integration == r.mlik.gaussian
+end
+
 @testset "prune_weights" begin
     w = [0.5, 0.3, 0.15, 0.04, 0.01]
     @test prune_weights(w, 0.97) ≈ [0.5, 0.3, 0.15, 0.04, 0] ./ 0.99
