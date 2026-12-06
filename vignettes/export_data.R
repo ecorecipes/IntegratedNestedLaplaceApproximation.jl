@@ -250,6 +250,11 @@ exports <- list(
     "38_frailty_recurrent" = function() {
         data(Kidney, package = "INLA")
         out(Kidney, "38_frailty_recurrent", "kidney.csv")
+    },
+    "81_compact_mode_vb" = function() {
+        data(Seeds, package = "INLA")
+        out(Seeds, "81_compact_mode_vb", "seeds.csv")
+        out(epil(), "81_compact_mode_vb", "epil.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

@@ -294,6 +294,20 @@ const generators = Dict{String, Function}(
         out(DataFrame(x = first.(lattice), y = last.(lattice), field = round.(S[(n + 1):end]; digits = 6)), dir,
             "field.csv")
     end,
+    # Sparse binary data for the variational Bayes correction, after Fong,
+    # Rue and Wakefield (2010): 60 groups of 3 binary outcomes with
+    # logit P(y = 1) = -1 + x + u_j, x standard normal and the groups'
+    # effects u_j normal with standard deviation 1.5.
+    "81_compact_mode_vb" => function ()
+        rng = Xoshiro(20261204)
+        groups, per_group = 60, 3
+        group = repeat(1:groups; inner = per_group)
+        u = 1.5 .* randn(rng, groups)
+        x = round.(randn(rng, groups * per_group); digits = 4)
+        p = 1 ./ (1 .+ exp.(-(-1 .+ x .+ u[group])))
+        y = Int.(rand(rng, groups * per_group) .< p)
+        out(DataFrame(group = group, x = x, y = y), "81_compact_mode_vb", "sparse.csv")
+    end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
     # or 1, from a beta distribution with logit mean -0.5 + 2.5z and precision
