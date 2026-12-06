@@ -419,6 +419,9 @@ export PCRange, PCStdev
 # M14: extended latent models and priors.
 export PCCorrelation1, LogTNormal, LogFlat, LogIFlat, UniformSD, LaplacePrior, JointPrior, NoPrior, WishartPrior,
     WishartCholeskyPrior, UserPrior
+# The priors' log densities on the internal scale, and the Wishart's, for
+# writing joint priors.
+export logdensity, wishart_logdensity
 export OU, AR1C, CRW2, RW2D, RW2DIID, Besag2, Generic2, Generic3, IIDWishart, IID1D, IID2D, IID3D, IID4D, IID5D, IIDKD,
     DMatern, UserLatent, GroupExchangeablePos, SCopy, IntSlope
 # Supported Distributions.jl families and GLM.jl links, re-exported (same bindings).
@@ -476,8 +479,8 @@ export TensorSpace
 # exported, as geometry packages (Meshes.jl, Manifolds.jl) have names like them.
 export barycentric_coordinates, barycentric_points
 public simplices, manifold, is_manifold, manifold_type, manifold_dim
-# R-INLA's sparse-matrix tools and inla.scale.model.
-export qinv, qsolve, qsample, qreordering, scale_model
+# R-INLA's sparse-matrix tools, inla.scale.model and inla.scale.model.internal.
+export qinv, qsolve, qsample, qreordering, scale_model, scale_model_internal
 # R-INLA's inla.cpo, control.update and inla.cut.
 export ThetaUpdatePrior
 export latent_graph, priors_used, scopy_summary, nmix_lambda_fitted, iidkd_sample, MergedFits, agaussian
@@ -521,8 +524,7 @@ public laplace, LaplaceResult, ThetaMode, find_theta_mode, LogPosterior, FiniteD
     INLAOptimizer, ThetaPosterior, theta_posterior, LatentPosterior, latent_posterior, GaussianMixtureMarginal,
     ObservationBlock, LatentGaussianModel, LatentTerm, FixedEffects, ntheta, initial_theta, theta_names, compile,
     CompiledModel, model_criteria, model_gcpo, GCPOGroup, INLADensity, tabulated_summary, exact_summary, loglik,
-    logdensity, stored_sum, scale_model_internal, wishart_logdensity, Generic2Prior, PREDEFINED_CRS, to_user,
-    to_internal, override, AnalyticDerivatives, AutomaticDerivatives, FiniteDifferenceDerivatives, MarginalVector,
+    stored_sum, Generic2Prior, PREDEFINED_CRS, to_user, to_internal, override, AnalyticDerivatives, AutomaticDerivatives, FiniteDifferenceDerivatives, MarginalVector,
     JointMarginalSamples, IterationHistory, BruObservation, BruModel, AbstractCopy, SpatialCovariate, WKTItem, wkt_tree,
     wkt_text, wkt_item, set_wkt_item
 

@@ -202,7 +202,11 @@ Two estimates of `log p(y)` up to the constants omitted from `log π̃(θ | y)`
 
 Under [`INLACompat`](@ref), `integration` is R-INLA's
 `log(dz Σⱼ e^{Lⱼ - M}) + ½ log|Σ| + ℓ*` over all design points, with
-`Lⱼ = log π̃(θⱼ) + log wⱼ` and `M = maxⱼ Lⱼ`. This is R-INLA's approximation,
+`Lⱼ = log π̃(θⱼ) + log wⱼ` and `M = maxⱼ Lⱼ`; for an explicit [`CCDDesign`](@ref)
+(R-INLA's `int.strategy = "ccd"`) it is that of the Gaussian with the
+skewness corrections, `ℓ* + (m/2) log 2π - ½ Σᵢ (log λᵢ + ½ log(σᵢ⁺² σᵢ⁻²))`,
+the Gaussian estimate where the corrections have `σᵢ⁺ σᵢ⁻ = 1` (R-INLA's
+default, `hessian.correct.skewness.only`). This is R-INLA's approximation,
 design-dependent offsets included (+0.39 for a Gaussian regression), and is
 kept as it is: it normalises the weighted densities by their maximum but
 adds back `ℓ*` (approx-inference.c), so it differs from the design sum
@@ -211,8 +215,12 @@ point outweighs the mode. The design sum is not the more accurate estimate,
 however: R-INLA's tabulated weights with `dz` overestimate the integral, and
 for the Gaussian regression golden a dense quadrature of `log π̃` gives
 -79.851, R-INLA -79.469 and the design sum -79.359. Where the optimiser stops
-at a local mode and the design reaches a much higher density (by 187 in the
-plot-sampled LGCP of vignette 07), R-INLA's value drops that excess.
+at a local mode and a design point has a much higher density, R-INLA's value
+drops that excess: for a log-Gaussian Cox process of the nests found in 28
+surveyed plots, with a Matérn field whose PC priors put `P(σ > 0.1) = 0.01`
+and `P(ρ < 0.01 km) = 0.01`, R-INLA's search stops where the field almost
+vanishes, and a design point at a range of 2 km and a standard deviation of
+1.6 has a log posterior 187 higher.
 Under [`ExactNumerics`](@ref) it is a quadrature
 that is exact for split-Gaussian posteriors: the design weights are scaled by
 the volume of their orthant (`Πₖ σₖ^±`) and normalised so that the
@@ -228,7 +236,7 @@ function log_marginal_likelihood(mode::ThetaMode, configurations, numerics::Nume
     ℓ = mode.log_posterior
     m == 0 && return (integration = ℓ, gaussian = ℓ)
     L = log_masses(design, configurations)
-    numerics isa INLACompat && return compat_log_marginal_likelihood(mode, L, dz)
+    numerics isa INLACompat && return compat_log_marginal_likelihood(mode, L, dz, design)
     half_logdet = sum(log, mode.scales)
     gaussian = ℓ + m / 2 * log(2π) + half_logdet
     design isa UserDesign && design.expert && return (integration = NaN, gaussian = gaussian)
@@ -247,14 +255,27 @@ corrected_mlik(mlik, c) = iszero(c) ? mlik : (integration = mlik.integration + c
 
 # Both estimates as approx-inference.c computes them: ½ log|Σ| as -½ Σ log λᵢ
 # of the Hessian's eigenvalues (fused, libamath's log), the weights
-# exp(Lⱼ - M) summed in design order and times dz.
-function compat_log_marginal_likelihood(mode::ThetaMode, L::AbstractVector{Float64}, dz::Real)
+# exp(Lⱼ - M) summed in design order and times dz. An explicit CCD (R-INLA's
+# int.strategy = "ccd") integrates the Gaussian with the skewness corrections
+# instead, -½ Σ (log λᵢ + ½ (log σᵢ⁺² + log σᵢ⁻²)), which is the Gaussian
+# estimate when the corrections are scaled to σᵢ⁺σᵢ⁻ = 1 (R-INLA's
+# hessian.correct.skewness.only, the default).
+function compat_log_marginal_likelihood(mode::ThetaMode, L::AbstractVector{Float64}, dz::Real,
+                                        design::IntegrationDesign = GridDesign())
     ℓ = mode.log_posterior
     gaussian = fma(0.5 * length(mode), LOG_2PI, ℓ)
     log_jacobian = 0.0
     for λ in mode.eigenvalues
         gaussian = fma(-0.5, amath_log(λ), gaussian)
         log_jacobian = fma(-0.5, amath_log(λ), log_jacobian)
+    end
+    if design isa CCDDesign
+        integration = fma(0.5 * length(mode), LOG_2PI, ℓ)
+        for (λ, σp, σm) in zip(mode.eigenvalues, mode.σplus, mode.σminus)
+            corrections = amath_log(σp * σp) + amath_log(σm * σm)
+            integration = fma(-0.5, fma(0.5, corrections, amath_log(λ)), integration)
+        end
+        return (integration = integration, gaussian = gaussian)
     end
     M = maximum(L)
     integral = 0.0

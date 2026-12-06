@@ -12,7 +12,8 @@ model, `Normal()` the ordered probit.
 
 As a family it is R-INLA's `pom`, with the identity link (the model has no
 intercept: the cut-points absorb it) and options `classes = K` (from the data
-by default) and `cdf = :logit` or `:probit` (`control.pom\$cdf`). Its
+by default, or from a [`DirichletCutpoints`](@ref) prior given for `theta1`)
+and `cdf = :logit` or `:probit` (`control.pom\$cdf`). Its
 hyperparameters are `θ₁ = α₁` and `θₖ = log(αₖ - αₖ₋₁)`, `k ≥ 2`, with a
 Dirichlet prior on the class probabilities at `η = 0`
 ([`DirichletCutpoints`](@ref)) and initial values putting `αₖ` at
@@ -126,6 +127,9 @@ end
 
 function builtin_family(::Type{CumulativeOrdinal}; classes::Integer = 0, cdf::Symbol = :logit, kwargs...)
     ordinal_latent(cdf)
+    # The number of classes of a Dirichlet prior given before the data.
+    prior = get(kwargs, :theta1, nothing)
+    classes == 0 && prior isa DirichletCutpoints && (classes = prior.classes)
     return (CumulativeOrdinalFamily(classes, cdf), kwargs)
 end
 family_name(::CumulativeOrdinalFamily) = "pom"

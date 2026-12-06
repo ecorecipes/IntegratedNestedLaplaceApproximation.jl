@@ -162,6 +162,31 @@ end
     @test abs(exact.summary_fixed.mean[1] - compat.summary_fixed.mean[1]) < 0.01 * compat.summary_fixed.sd[1]
 end
 
+# An SPDE term indexed by node without a stack (compat_spde_node_index.R),
+# R-INLA's f(i, model = spde) with data at every node: one column of numbers
+# indexes a planar model by node, where a column of points gives coordinates.
+@testset "SPDE terms indexed by node, as R-INLA's index" begin
+    g = load_golden("compat_spde_node_index")
+    o = g.output
+    mesh = TriangleMesh(gmatrix(g.inputs.mesh_loc), Int.(gmatrix(g.inputs.mesh_tv)))
+    n = nbasis(mesh)
+    df = DataFrame(y = gvec(g.inputs.y), i = 1:n)
+    pcmatern(numerics) = spde2_pcmatern(mesh; prior_range = (0.3, 0.5), prior_sigma = (1.0, 0.01), numerics)
+    spde_compat = pcmatern(INLACompat())
+    compat = inla(@inlaformula(y ~ 1 + f(i, spde_compat)), df; numerics = INLACompat(), cmin = 0, dic = true)
+    test_bit_for_bit(compat, o)
+    @test compat.summary_random["i"].ID == 0:(n - 1)
+    @test close_within(compat.dic.dic, gscalar(o.dic.dic); rtol = parity(0.0, STANDALONE_STAGE.criteria), what = "DIC")
+    # By node and by the nodes' coordinates, the same model.
+    spde = pcmatern(ExactNumerics())
+    df.sx, df.sy = mesh.vertices[:, 1], mesh.vertices[:, 2]
+    nodes = inla(@inlaformula(y ~ 1 + f(i, spde)), df)
+    coordinates = inla(@inlaformula(y ~ 1 + f((sx, sy), spde; name = "i")), df)
+    @test nodes.summary_hyperpar.mean ≈ coordinates.summary_hyperpar.mean rtol = 1e-8
+    @test nodes.summary_random["i"].mean ≈ coordinates.summary_random["i"].mean rtol = 1e-8 atol = 1e-10
+    @test_throws ArgumentError inla(@inlaformula(y ~ 1 + f(i, spde)), DataFrame(y = [1.0, 2.0], i = [1, n + 1]))
+end
+
 # A non-stationary spde2.matern with six θ (compat_spde2_nonstationary.R).
 # R-INLA computes the field's parameters at the nodes by ArmPL's dgemv('T')
 # of seven rows, which INLACompat reproduces (armpl_gemv_t_kind) for any

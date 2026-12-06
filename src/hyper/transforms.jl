@@ -82,7 +82,11 @@ exchangeable variables, `ρ ∈ (-1/(n - 1), 1)`, i.e.
 struct ExchangeableTransform <: HyperTransform
     n::Int
 end
-to_user(t::ExchangeableTransform, θ) = (exp(θ) - 1) / (exp(θ) + t.n - 1)
+function to_user(t::ExchangeableTransform, θ)
+    e = exp(θ)
+    isinf(e) && return one(θ)                 # the limit, where the quotient would be NaN
+    return (e - 1) / (e + t.n - 1)
+end
 to_internal(t::ExchangeableTransform, ρ) = log((1 + (t.n - 1) * ρ) / (1 - ρ))
 log_jacobian(t::ExchangeableTransform, θ) = θ + log(t.n) - 2 * log(exp(θ) + t.n - 1)
 
@@ -105,7 +109,9 @@ end
 function to_user(t::RangeTransform, θ)
     t.low == t.high && return θ
     isinf(t.high) && return t.low + exp(θ)
-    return t.low + (t.high - t.low) * exp(θ) / (1 + exp(θ))
+    e = exp(θ)
+    isinf(e) && return t.high + zero(θ)       # the limit, where the quotient would be NaN
+    return t.low + (t.high - t.low) * e / (1 + e)
 end
 function to_internal(t::RangeTransform, β)
     t.low == t.high && return β

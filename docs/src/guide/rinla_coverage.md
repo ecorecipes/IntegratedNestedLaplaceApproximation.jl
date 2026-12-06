@@ -139,7 +139,7 @@ for those are not applicable.
 | `inla.rgeneric.q`, `inla.cgeneric.q` | n/a | `UserLatent`'s functions are Julia functions, callable directly |
 | `inla.rgeneric.wrapper`, `inla.rgeneric.ar1.model`, `inla.rgeneric.ar1.model.opt`, `inla.rgeneric.iid.model` | n/a | R's internal wrapper and example models (`AR1()` and `IID()` are built in) |
 | `inla.cloglike.define` | covered | `UserLikelihood` |
-| `inla.jp.define` | covered | `JointPrior` |
+| `inla.jp.define` | covered | the function itself, `control_expert = (jp = f,)` (see `jp` below) |
 | `inla.rprior.define` | covered | `UserPrior` |
 | `inla.scopy.define` | covered | `SCopy` |
 | `inla.scale.model`, `inla.scale.model.internal` | covered | `scale_model`, `scale_model_internal` (exact under `ExactNumerics`, R-INLA's bit for bit under `INLACompat`) |
@@ -427,7 +427,7 @@ R-INLA's S3 methods are:
 
 | Entry | Status | Julia, or why not |
 |:--|:--|:--|
-| `jp` | covered | `JointPrior` |
+| `jp` | covered | `control_expert = (jp = f,)`: the joint log prior `f(θ)`, or `f(θ, names)`, of all the free hyperparameters on the internal scale, in place of their own priors; a `UserPrior` of them all serves too. (A model's joint prior of its own hyperparameters is a `JointPrior`, such as `AR`'s `PCPacf`) |
 | `cpo.manual`, `cpo.idx` | covered | `refit_cpo(fit; idx = ...)`, which refits without the observations (R-INLA reads these in classic mode only) |
 | `globalconstr` | covered | `control_expert = (globalconstr = (A = A, e = e),)`: linear constraints on the whole latent field, in R-INLA's order of its nodes |
 | `disable.gaussian.check` | covered | `control_expert = (disable_gaussian_check = true,)`: Gaussian data treated as any other (Newton iterations, the VB correction), R-INLA's fit bit for bit under `INLACompat` |

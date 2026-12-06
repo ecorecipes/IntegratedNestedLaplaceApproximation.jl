@@ -1,7 +1,9 @@
 using IntegratedNestedLaplaceApproximation: BinomialLogit, log_probabilities, logit_probability, loglik_derivatives,
-    expansion, inla_stencil_derivatives, taylor_coefficients, hyperparameters, family, GaussianFamily, PoissonFamily
+    expansion, inla_stencil_derivatives, taylor_coefficients, hyperparameters, family, GaussianFamily, PoissonFamily,
+    check_response
 using Distributions: logpdf, cdf, mean, var
 using SpecialFunctions: erfc
+using DataFrames: DataFrame
 
 bigprobit(η) = erfc(-big(η) / sqrt(big(2))) / 2
 
@@ -56,6 +58,36 @@ end
           logpdf(Binomial(10, 1 / (1 + exp(-0.8))), 3) rtol = 1e-14
     @test loglik(Likelihood(Binomial; link = ProbitLink()), 2, 0.3, Float64[], (Ntrials = 4,)) ≈
           logpdf(Binomial(4, Float64(bigprobit(0.3))), 2) rtol = 1e-13
+end
+
+@testset "Poisson counts at exposure 0, as R-INLA's poisson" begin
+    # R-INLA drops y log E at E = 0, leaving y log λ - log y!.
+    ℓ = Likelihood(Poisson)
+    @test loglik(ℓ, 1, 0.7, Float64[], (E = 0.0,)) ≈ 0.7 rtol = 1e-14
+    @test loglik(ℓ, 3, 0.7, Float64[], (E = 0.0,)) ≈ 2.1 - log(6) rtol = 1e-14
+    @test check_response(ℓ, 2, Float64[], (E = 0.0,), 1) === nothing
+    @test_throws DomainError check_response(ℓ, 1.5, Float64[], (E = 0.0,), 1)
+    @test_throws DomainError check_response(ℓ, 1, Float64[], (E = -1.0,), 1)
+    # A point at exposure 0 adds η to the log-likelihood: the posterior of one
+    # count more at another observation.
+    data = DataFrame(y = [2, 0, 3, 1, 4], E = [1.0, 2.0, 1.5, 1.0, 2.5])
+    points = vcat(data, DataFrame(y = [1], E = [0.0]))
+    more = DataFrame(y = data.y .+ [1, 0, 0, 0, 0], E = data.E)
+    for numerics in (ExactNumerics(), INLACompat())
+        a, b = (inla(@inlaformula(y ~ 1), df; family = Poisson(), E = :E, numerics) for df in (points, more))
+        @test a.summary_fixed.mean ≈ b.summary_fixed.mean rtol = 1e-6
+        @test a.summary_fixed.sd ≈ b.summary_fixed.sd rtol = 1e-6
+    end
+    # R-INLA's fit of such data (compat_poisson_zero_exposure), bit for bit.
+    g = load_golden("compat_poisson_zero_exposure")
+    d, o = g.inputs.data, g.output
+    df = DataFrame(y = gvec(d.y), x = gvec(d.x), E = gvec(d.E), g = Int.(gvec(d.g)))
+    r = inla(@inlaformula(y ~ 1 + x + f(g, IID())), df; family = Poisson(), E = :E, numerics = INLACompat(), cmin = 0,
+             dic = true, waic = true, cpo = true)
+    test_bit_for_bit(r, o)
+    @test close_within([r.dic.dic, r.waic.waic], [gscalar(o.dic.dic), gscalar(o.waic.waic)];
+                       rtol = parity(0.0, STANDALONE_STAGE.criteria), what = "DIC, WAIC")
+    @test criteria_match(r.cpo.cpo, gvec(o.cpo.cpo); what = "CPO")
 end
 
 @testset "derivative methods ($(nameof(typeof(method))))" for (method, tol) in (

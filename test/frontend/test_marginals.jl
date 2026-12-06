@@ -3,7 +3,8 @@
 # of results, and exact marginals. Uses golden_fit and golden_column from
 # test_inla.jl.
 
-using IntegratedNestedLaplaceApproximation: inla_marginal_grid, quadgk
+using IntegratedNestedLaplaceApproximation: inla_marginal_grid, quadgk, GaussianINLADensity, RangeTransform,
+    HurstTransform, to_user, to_internal, log_jacobian
 
 # R computes these with the C library's exp and log, which the utilities call
 # too: R's values are reproduced bit for bit. Without INLACompatGPL, R's
@@ -114,6 +115,39 @@ end
     table = marginal_table(m)
     @test length(table.x) == 43 && issorted(table.x)
     @test rand(Random.Xoshiro(2), m) isa Float64
+end
+
+@testset "Marginals of results, ExactNumerics: transformed and bounded" begin
+    # The salmonella counts of the BUGS "Salm" example (Breslow 1984), with
+    # R-INLA's default gamma prior on the plates' precision: its marginal has
+    # a long upper tail, where its spline's distribution function stops short
+    # of 1 - 1e-15, from which σ's densities were bracketed (and threw).
+    dose = repeat([0, 10, 33, 100, 333, 1000]; inner = 3)
+    salm = DataFrame(y = [15, 21, 29, 16, 18, 21, 16, 26, 33, 27, 41, 60, 33, 38, 41, 20, 27, 42],
+                     ldose = log.(dose .+ 10), dose1000 = dose ./ 1000, rand = 1:18)
+    fit = inla(@inlaformula(y ~ ldose + dose1000 + f(rand, IID())), salm; family = Poisson(),
+               control_fixed = (prec_intercept = 1e-6, prec = 1e-6))
+    τ = fit.marginals_hyperpar["Precision for rand"]
+    internal = fit.internal_marginals_hyperpar["Log precision for rand"]
+    σ = transform_marginal(t -> 1 / sqrt(t), τ)
+    for s in (0.05, 0.2, 0.5)
+        @test pdf(σ, s) ≈ pdf(internal, -2 * log(s)) * 2 / s rtol = 1e-8
+    end
+    @test pdf(σ, 0.0) == 0 && pdf(τ, 0.0) == 0                 # the ends of the support
+    table = smoothed_density(σ)
+    @test length(table.x) == 400 && issorted(table.x) && table.density == pdf.(σ, table.x)
+    @test (first(table.x), last(table.x)) == (quantile(σ, 1e-5), quantile(σ, 1 - 1e-5))
+    # Hyperparameters on bounded scales (a tail parameter, the Hurst
+    # parameter): the ends of their support are to_user's limits at ±∞, which
+    # were NaN and left every point outside it.
+    for (t, ends, x) in ((RangeTransform(0, 0.5), (0.0, 0.5), 0.2), (HurstTransform(), (0.5, 1.0), 0.8))
+        @test (to_user(t, -Inf), to_user(t, Inf)) == ends
+        m = PosteriorMarginal(GaussianINLADensity(0.0, 1.0, 0.3, 0.4), t)
+        @test (minimum(m), maximum(m)) == ends
+        θ = to_internal(t, x)
+        @test pdf(m, x) ≈ pdf(Normal(0.3, 0.4), θ) / exp(log_jacobian(t, θ)) rtol = 1e-12
+        @test first(quadgk(y -> pdf(m, y), ends...)) ≈ 1 rtol = 1e-8
+    end
 end
 
 # `cdf` adds P(X ≤ c) columns after the mode, on each table's scale (not to the

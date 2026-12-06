@@ -296,7 +296,9 @@ end
     hexagon_lattice(polygon; edge_len = nothing, buffer = 0.49, align = :origin)
 
 The points of a hexagonal lattice in a [`Polygon`](@ref) (fmesher's
-`fm_hexagon_lattice`), a row each: rows of points `edge_len` apart (by
+`fm_hexagon_lattice`), or in the region that boundary [`Segments`](@ref)
+enclose (a hull of [`nonconvex_hull`](@ref) or [`nonconvex_hulls`](@ref),
+fmesher's `fm_extensions`), a row each: rows of points `edge_len` apart (by
 default a 250th of the polygon's width), each row shifted by half a step
 from the last and `√3/2 edge_len` above it, aligned with the origin
 (`:origin`), the centre of the polygon's bounding box (`:bbox`), its
@@ -327,6 +329,16 @@ function hexagon_lattice(polygon::Polygon; edge_len = nothing, buffer::Real = 0.
     inside = [polygon_location((P[i, 1], P[i, 2]), polygon) !== :outside &&
               boundary_distance(polygon, (P[i, 1], P[i, 2])) >= d for i in axes(P, 1)]
     return P[inside, :]
+end
+
+hexagon_lattice(boundary::Segments; kwargs...) = hexagon_lattice(enclosed_polygon(boundary); kwargs...)
+
+# The region boundary segments enclose, as one polygon (its parts' rings,
+# which the even-odd rule reads as their union).
+function enclosed_polygon(boundary::Segments)
+    parts = polygons(boundary)
+    isempty(parts) && throw(ArgumentError("the segments enclose no region"))
+    return length(parts) == 1 ? only(parts) : Polygon(reduce(vcat, [p.rings for p in parts]); crs = boundary.crs)
 end
 
 # A polygon's centroid as GEOS's Centroid computes it (sf's st_centroid):

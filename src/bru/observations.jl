@@ -325,8 +325,8 @@ response_values(y) = [isabsent(v) ? missing : response_value(v) for v in y]
 # cure coefficients, and the options the family reads from its responses or
 # from the auxiliary data given (`aux_names`).
 function observation_likelihood(family, y::AbstractVector, aux_names)
-    family isa AbstractLikelihood && return family
     observed = [v for v in y if !ismissing(v)]
+    family isa AbstractLikelihood && return likelihood_for_data(family, observed, aux_names)
     f = front_end_family(family; survival = any(v -> v isa SurvivalTime, observed))
     return Likelihood(family_for_data(f, observed, aux_names); cure = cure_count(observed))
 end

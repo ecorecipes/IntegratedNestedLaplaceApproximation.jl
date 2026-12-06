@@ -23,7 +23,8 @@ A latent Gaussian model ready for inference.
   `constraints` given.
 * `theta_prior`, if given, is a joint prior of all the free hyperparameters,
   which replaces their own priors (R-INLA's `control.update`, see
-  [`ThetaUpdatePrior`](@ref)): `logdensity(theta_prior, θ, numerics)`.
+  [`ThetaUpdatePrior`](@ref), or `control.expert`'s `jp`, see
+  [`ExpertJointPrior`](@ref)): `logdensity(theta_prior, θ, numerics)`.
 * With a `control.predictor` matrix `pA`, `A = [pA A₀; A₀]`: the first
   `n_apredictor` rows are R-INLA's `APredictor` (the observations), the rest
   its `Predictor`.
@@ -56,6 +57,11 @@ LatentGaussianModel(terms, fixed, ranges, A, offset, observations, constraints, 
                     n_apredictor::Integer = 0, theta_prior = nothing) =
     LatentGaussianModel(terms, fixed, ranges, A, offset, observations, constraints, hyper, free, structure, n_apredictor,
                         theta_prior, true)
+
+# The model with another joint prior of all its hyperparameters.
+with_theta_prior(m::LatentGaussianModel, prior) =
+    LatentGaussianModel(m.terms, m.fixed, m.ranges, m.A, m.offset, m.observations, m.constraints, m.hyper, m.free,
+                        m.structure, m.n_apredictor, prior, m.gaussian_check)
 
 function LatentGaussianModel(terms::AbstractVector{<:LatentTerm}, fixed::FixedEffects,
                              A::AbstractMatrix, observations::AbstractVector{<:ObservationBlock};

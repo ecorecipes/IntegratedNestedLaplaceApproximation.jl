@@ -87,6 +87,25 @@ end
     test_bit_for_bit(r, o; correction, name)
 end
 
+# R-INLA's obsolete 2diid (latent_2diid.R) is iid2d with a prior for each
+# hyperparameter and each unit's two nodes adjacent: IID2D with those priors,
+# its nodes in blocks. Under INLACompat iid2d takes only its Wishart prior, as
+# R-INLA evaluates the first hyperparameter's prior at all of them.
+@testset "2diid as IID2D with a prior for each hyperparameter" begin
+    g = load_golden("latent_2diid")
+    o = g.output
+    k = Int.(gvec(g.inputs.data.idx))
+    units = gint(g.inputs.n)
+    df = DataFrame(y = gvec(g.inputs.data.y), node = [cld(i, 2) + (iseven(i) ? units : 0) for i in k])
+    model = IID2D(2units; hyper = [LogGamma(1.0, 5e-5), LogGamma(1.0, 5e-5), GaussianPrior(0.0, 0.15)])
+    r = inla(@inlaformula(y ~ 1 + f(node, model)), df; cmin = 0)
+    columns = ("mean", "sd", "0.025quant", "0.5quant", "0.975quant")
+    @test summary_agrees(r.summary_hyperpar, o.summary_hyperpar; tol = 1e-2, columns)
+    @test summary_agrees(r.summary_fixed, o.summary_fixed; tol = 1e-2, columns)
+    @test r.mlik.gaussian ≈ gvec(o.mlik)[2] atol = 0.01
+    @test_throws ArgumentError inla(@inlaformula(y ~ 1 + f(node, model)), df; numerics = INLACompat(), cmin = 0)
+end
+
 @testset "intslope: random intercepts and slopes (R-INLA goldens)" begin
     precision, laplace = IntegratedNestedLaplaceApproximation.precision, IntegratedNestedLaplaceApproximation.laplace
     for (name, hyper) in (("intslope", nothing), ("intslope_gamma", [nothing, nothing, nothing, nothing, (fixed = false,)]))

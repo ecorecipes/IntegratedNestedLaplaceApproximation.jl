@@ -66,6 +66,31 @@ control_update_fit(df; kwargs...) =
     @test_throws ArgumentError control_update_fit(second; control_update = (fit = r1,))
 end
 
+@testset "control_expert's jp: a joint prior of all the hyperparameters" begin
+    df = control_update_data(1:60)
+    formula = @inlaformula(y ~ 1 + x + f(g, IID(; precision = GaussianPrior(1, 0.5))) + f(t, RW1(); values = 1:15))
+    fit(; kwargs...) = inla(formula, df; family = Poisson(), E = :E, kwargs...)
+    reference = fit()
+    # The terms' own priors given jointly, in the order of the internal
+    # hyperparameters, in place of theirs: the same posterior.
+    jp(θ) = logdensity(GaussianPrior(1, 0.5), θ[1]) + logdensity(LogGamma(1, 5e-5), θ[2])
+    joint = fit(; control_expert = (jp = jp,))
+    @test joint.summary_hyperpar.mean ≈ reference.summary_hyperpar.mean rtol = 1e-8
+    @test joint.mlik.integration ≈ reference.mlik.integration rtol = 1e-8
+    @test fit(; control_expert = (jp = UserPrior(jp, 2),)).summary_hyperpar.mean ≈ joint.summary_hyperpar.mean rtol = 1e-12
+    # With two arguments, the hyperparameters' names too (R-INLA's .theta.desc).
+    seen = String[]
+    named = fit(; control_expert = (jp = (θ, names) -> (isempty(seen) && append!(seen, names); jp(θ)),))
+    @test seen == theta_names(joint.compiled.model) && length(seen) == 2
+    @test named.summary_hyperpar.mean ≈ joint.summary_hyperpar.mean rtol = 1e-12
+    # In place of the terms' priors, not added to them: the priors swapped
+    # give another posterior.
+    swapped = fit(; control_expert = (jp = θ -> jp(reverse(θ)),))
+    @test !isapprox(swapped.summary_hyperpar.mean, joint.summary_hyperpar.mean; rtol = 1e-3)
+    @test_throws ArgumentError fit(; control_expert = (jp = jp,), control_update = (result = reference,))
+    @test_throws DimensionMismatch fit(; control_expert = (jp = UserPrior(jp, 3),))
+end
+
 # control_update with a Wishart prior (test/reference/R/control_update_wishart.R):
 # the update's density replaces the Wishart prior and its Jacobian, whose
 # Jacobian R-INLA adds even so (fixed in R-INLA with the fixes,

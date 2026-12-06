@@ -352,8 +352,8 @@ end
 
 # A submodel's likelihood, as inla() sets it up for its responses.
 function joint_likelihood(f, y::AbstractVector, auxkeys)
-    f isa AbstractLikelihood && return f
     observed = [v for v in y if !ismissing(v)]
+    f isa AbstractLikelihood && return likelihood_for_data(f, observed, auxkeys)
     family = front_end_family(f; survival = any(v -> v isa SurvivalTime, observed))
     return Likelihood(family_for_data(family, observed, auxkeys); cure = cure_count(observed))
 end

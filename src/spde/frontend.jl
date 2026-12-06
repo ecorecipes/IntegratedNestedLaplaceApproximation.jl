@@ -61,6 +61,15 @@ end
 
 has_term_design(::SPDEModel) = true
 
+# One column of numbers indexes a planar, spherical or 3-D model by node
+# (1, …, n), as R-INLA's f(i, model = spde) does; points, or two or three
+# columns, are coordinates (as one column is for a 1-D mesh).
+function node_indexed(m::SPDEModel, column, data)
+    (column isa Symbol && !(m.mesh isa IntervalMesh)) || return false
+    v = getproperty(data, column)
+    return nonmissingtype(eltype(v)) <: Real || all(x -> ismissing(x) || x isa Real, v)
+end
+
 # Indexed by node (with a predictor matrix, as in R-INLA): values 1, …, n,
 # reported as 0, …, n - 1.
 nvalues(m::SPDEModel) = nlatent(m)

@@ -19,6 +19,10 @@ end
     @test !((0.0, 0.5) in square) && !((0.25, 0.5) in square) && !((1.0, 1.0) in square)   # on the boundary
     closed = Polygon([0 0; 1 0; 0 1; 0 0])
     @test (0.2, 0.2) in closed && !((0.6, 0.6) in closed)
+    # in(polygon) as a predicate, as for any collection.
+    points = [(0.1, 0.5), (0.5, 0.5), (0.9, 0.9), (1.5, 0.5)]
+    @test findall(in(square), points) == [1, 3] == findall(p -> p in square, points)
+    @test filter(in(square), points) == points[[1, 3]] && count(in(square), points) == 2
 end
 
 @testset "Integration points: 1-D meshes (fm_int)" begin

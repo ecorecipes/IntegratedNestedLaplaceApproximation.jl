@@ -36,7 +36,10 @@ are placed after all other terms, as R-INLA does.
 A spatial model ([`SPDE2`](@ref), [`SPDE3`](@ref)) is indexed by coordinates
 instead: a tuple of columns, such as `(:x, :y)`, or one column of points; see
 [`term_design`](@ref). Its groups and replicates take the projector's rows
-to their blocks, as R-INLA's `inla.spde.make.A` does. With a predictor
+to their blocks, as R-INLA's `inla.spde.make.A` does. One column of numbers
+indexes a planar, spherical or 3-D model by node number `1, …, n`, as
+R-INLA's `f(i, model = spde)` does (a 1-D mesh's one column is its
+coordinate). With a predictor
 matrix (an [`INLAStack`](@ref) or `control_predictor`, see [`compile`](@ref))
 every term is indexed by its column's values as in R-INLA, an SPDE model by
 node numbers `1, …, n`.
@@ -287,11 +290,24 @@ treats Gaussian observations with the identity link as any others: Newton
 iterations rather than one exact step, and the VB correction (R-INLA's
 `disable.gaussian.check`, the model's `gaussian_check = false`).
 
+`control_expert = (jp = f,)` is R-INLA's `control.expert = list(jp =
+inla.jp.define(f))`: a joint prior of all the free hyperparameters, in place
+of their own priors. `f(θ)` returns its log density at the internal values
+`θ`, in the order of `fit.internal_summary_hyperpar`; `f(θ, names)` also
+receives their names. A [`UserPrior`](@ref) of them all serves too.
+
+```julia
+# independent N(0, 1) priors on the two log precisions, and a penalty on their difference
+jp(θ) = -0.5 * (θ[1]^2 + θ[2]^2 + 4 * (θ[1] - θ[2])^2)
+inla(formula, data; control_expert = (jp = jp,))
+```
+
 `control_update = (result = fit,)` is R-INLA's `control.update =
 list(result = fit)`: the posterior of the hyperparameters of an earlier fit
 of a model with the same hyperparameters is their joint prior, in place of
 their own priors (see [`ThetaUpdatePrior`](@ref), which `result` can also
-be).
+be). A fit takes `control_update` or `control_expert`'s `jp`, not both, as
+R-INLA does.
 
 `control_predictor = (A = A,)` is R-INLA's `control.predictor = list(A = A)`
 (see [`INLAStack`](@ref)): the formula's predictor `η` (fixed effects and
@@ -371,7 +387,7 @@ function compile(formula::StatsModels.FormulaTerm, data; random::AbstractVector 
     end
     A = hcat(blocks..., sparse(X))
     indexed = pA !== nothing
-    if !indexed && (projected = rinla_projector_layout(random_terms, blocks, names, numerics)) !== nothing
+    if !indexed && (projected = rinla_projector_layout(random_terms, blocks, names, effects, numerics)) !== nothing
         pA, A = projected
         n = size(A, 1)
     end
@@ -395,16 +411,20 @@ function compile(formula::StatsModels.FormulaTerm, data; random::AbstractVector 
     lp_index = scales === nothing ? zeros(Int, length(response)) : [k == 0 ? 0 : searchsortedfirst(used, k) for k in scales]
     observations = observation_blocks(family, index, response, aux_data, obs_weights; lp_scale = lp_index)
     constraints = global_constraints(control_expert, random, latent_terms, length(names))
-    theta_prior = update_prior(control_update)
+    theta_prior = theta_joint_prior(control_update, control_expert)
     model = model_ini(LatentGaussianModel(latent_terms, fixed, A, observations; offset = model_offset,
                                           constraints = constraints, n_apredictor = pA === nothing ? 0 : m,
                                           lp_scale = [lp_scale_hyperparameter(k, control_lp_scale) for k in used],
                                           theta_prior = theta_prior,
                                           gaussian_check = !get(control_expert, :disable_gaussian_check, false)),
                       numerics)
+    if haskey(control_expert, :jp)
+        theta_prior = expert_joint_prior(control_expert.jp, theta_names(model))
+        model = with_theta_prior(model, theta_prior)
+    end
     nprior = ntheta_prior(theta_prior)
     nprior === nothing || nprior == ntheta(model) ||
-        throw(DimensionMismatch("control_update's prior is of $nprior hyperparameters, the model has $(ntheta(model))"))
+        throw(DimensionMismatch("the joint prior is of $nprior hyperparameters, the model has $(ntheta(model))"))
     links = predictor_links(get(control_predictor, :link, nothing), observations, aux_data, m, n, pA !== nothing)
     return CompiledModel(model, names, term_values, response, pA === nothing ? 0 : m, links, terms, random_terms,
                          term_layouts, indexed)
@@ -421,10 +441,10 @@ end
 # `I + L` or a row outside the mesh, would scale the intercept, and keep the
 # term's own columns (R-INLA's `A.local` with a missing index).
 # Returns the projector and the formula's rows, or nothing.
-function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
+function rinla_projector_layout(random_terms, blocks, names, table, numerics::Numerics)
     (numerics isa INLACompat && length(random_terms) == 1) || return nothing
     r = only(random_terms)
-    (r.A !== nothing || has_term_design(r.model)) || return nothing
+    (r.A !== nothing || designed_term(r, table)) || return nothing
     (r.group === nothing && r.replicate === nothing && r.weights === nothing) || return nothing
     names in (String[], ["(Intercept)"]) || return nothing
     P = only(blocks)
@@ -512,11 +532,16 @@ are indexed by the values of a column.
 """
 has_term_design(::AbstractLatentModel) = false
 
+# Whether the term `r` builds its own columns from `table` (term_design): a
+# spatial model at coordinates, not by node.
+designed_term(r::RandomTerm, table) = has_term_design(r.model) && !node_indexed(r.model, r.column, table)
+node_indexed(::AbstractLatentModel, column, table) = false
+
 # The LatentTerm, columns of A and summary IDs of one f() term. `layouts`
 # holds (locations, N, ngroup, nrep, ids) of the terms compiled so far, for copies.
 function compile_term(r::RandomTerm, table, n::Integer, layouts, numerics; indexed::Bool = false)
     r.A === nothing || return compile_matrix_term(r, table, n, numerics)
-    if has_term_design(r.model) && !indexed
+    if !indexed && designed_term(r, table)
         block, model, ids = term_design(r, r.model, table, n; numerics = numerics)
         options = (; (k => getfield(r, k) for k in LATENT_TERM_OPTIONS if getfield(r, k) !== nothing)...)
         N = nlatent(model)
@@ -594,7 +619,7 @@ function term_block(r::RandomTerm, layout, table, n::Integer; indexed::Bool = fa
     r.A === nothing ||
         throw(ArgumentError("f($(r.name); A = ...) is given by its matrix, so it cannot be evaluated at new data"))
     locations, N, ng, nr, _ = layout
-    if has_term_design(r.model) && !indexed
+    if !indexed && designed_term(r, table)
         block = first(term_design(r, r.model, table, n; numerics = numerics))
         return r.group === nothing && r.replicate === nothing ? block : grouped_block(r, block, N, ng, nr, table, n)
     end
@@ -663,8 +688,8 @@ function observation_blocks(family, index, response, aux::AbstractDict, weights;
     survival = any(v -> v isa SurvivalTime, response)
     family_rows = [[i for i in eachindex(response) if index[i] == k && !ismissing(response[i])] for k in eachindex(families)]
     likelihoods = map(zip(families, family_rows)) do (f, rows)
-        f isa AbstractLikelihood && return f
         y = [response[i] for i in rows]
+        f isa AbstractLikelihood && return likelihood_for_data(f, y, keys(aux))
         family = front_end_family(f; survival = survival)
         return Likelihood(family_for_data(family, y, keys(aux)); cure = cure_count(y))
     end
