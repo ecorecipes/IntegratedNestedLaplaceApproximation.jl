@@ -214,7 +214,9 @@ deviations of the mixture (`summary_fixed`, `summary_random`,
 `summary_lincomb_derived`), the mixed `cpo` (with `pit` and `failure`) and
 `po`, and as properties the mixture marginals (`marginals_fixed`, ...,
 Distributions.jl `MixtureModel`s). The fitted values, DIC and WAIC are not
-merged, as in R-INLA.
+merged, as in R-INLA. It shows as its number of fits, or in full (as the
+REPL displays it) as the mixture's summaries of the fixed effects and the
+hyperparameters.
 """
 struct MergedFits
     fits::Vector{INLAResult}
@@ -312,6 +314,22 @@ function Base.getproperty(m::MergedFits, s::Symbol)
         return Dict(name => [mix([q[name][i] for q in parts]) for i in eachindex(first(parts)[name])]
                     for name in keys(first(parts)))
     return Dict(name => mix([q[name] for q in parts]) for name in keys(first(parts)))
+end
+
+function Base.show(io::IO, ::MIME"text/plain", m::MergedFits)
+    print(io, "MergedFits of ", counted(length(getfield(m, :fits)), "fit"))
+    show_mixture_summaries(io, m)
+end
+Base.show(io::IO, m::MergedFits) = print(io, "MergedFits(", counted(length(getfield(m, :fits)), "fit"), ")")
+
+# The fixed effects' and hyperparameters' summaries of merged fits (a
+# MergedFits, AveragedFits or MetropolisFits), each on its own lines.
+function show_mixture_summaries(io::IO, m)
+    for (what, table) in (("Fixed effects", m.summary_fixed), ("Hyperparameters", m.summary_hyperpar))
+        nrow(table) > 0 || continue
+        print(io, "\n", what, " (mixture means and sds):\n")
+        show(io, table; summary = false, eltypes = false)
+    end
 end
 
 """
