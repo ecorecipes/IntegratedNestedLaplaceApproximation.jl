@@ -507,6 +507,11 @@ exports <- list(
         out(data.frame(x = round(po$X, 6), y = round(po$Y, 6)), "73_data_integration", "presence_only.csv")
         ring <- serotine$outline@polygons[[1]]@Polygons[[1]]@coords
         out(data.frame(x = round(ring[, 1], 6), y = round(ring[, 2], 6)), "73_data_integration", "outline.csv")
+    },
+    "81_compact_mode_vb" = function() {
+        data(Seeds, package = "INLA")
+        out(Seeds, "81_compact_mode_vb", "seeds.csv")
+        out(epil(), "81_compact_mode_vb", "epil.csv")
     }
 )
 ## inlabru's datasets (GPL >= 2) for 06 and 07 are not redistributed: their

@@ -1,0 +1,6 @@
+# Written by R/60_spatially_varying_coefficients.qmd when it is rendered: the
+# robin counts of inlabru's robins_subset (GPL; Audubon's terms), the states'
+# outlines and the grid of the maps.
+robins.csv
+states.csv
+grid.csv

@@ -30,9 +30,9 @@ Matrix, ggplot2, sf, spdep, ragg, callr, jsonlite, knitr and rmarkdown,
 and, for some vignettes, survival, lme4, smcure, boot, mgcv, scales,
 readxl, faraway (1.0.9), glmm (1.4.5), ordinal, betareg (3.2.4), INLAjoint,
 INLABMA, mice, spatstat.data, terra, excursions, geoR (1.9.6), geodata (0.6.9),
-rnaturalearth (1.2.0), rnaturalearthdata (1.0.0) and rjags with JAGS
-(4.3.1) installed on the system; `export_data.R` also needs spData and
-sp):
+rnaturalearth (1.2.0), rnaturalearthdata (1.0.0), patchwork (1.3.2),
+spData and rjags with JAGS (4.3.1) installed on the system;
+`export_data.R` also needs sp):
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
@@ -173,10 +173,13 @@ Julia package.
 | `82_gmrf_toolbox/germany_graph.csv` | R-INLA's `demodata/germany.graph`, the districts' neighbours, as its edges `i < j` (as 44) | MIT (R-INLA) |
 | `72_lgcp_dual_mesh/points.csv`, `lattice.csv`, `75_spatial_extremes/exceedances.csv`, `lattice.csv` | simulated by `generate_data.jl` | MIT (this repository) |
 | `73_data_integration/presence_absence.csv`, `presence_only.csv`, `outline.csv` | The serotine bat in Great Britain, 2005–2015: detections at the 666 sites of the National Bat Monitoring Programme's Field Survey and 1374 verified records of the National Biodiversity Network Atlas, with the island's outline, in km in the British National Grid (Dambly et al., 2023, *Ecography*, e06391; Dryad, doi:10.5061/dryad.zgmsbcch5), written by `export_data.R` | CC0 (Dryad) |
+| `60_spatially_varying_coefficients/svc.csv`, `svc_truth.csv`, `81_compact_mode_vb/sparse.csv` | simulated by `generate_data.jl` | MIT (this repository) |
+| `81_compact_mode_vb/seeds.csv` | R-INLA's `Seeds` (as 12) | MIT (R-INLA) |
+| `81_compact_mode_vb/epil.csv` | R-INLA's `Epil` (as 04 and 09) | MIT (R-INLA) |
 
 Each vignette's own `README.md` describes its data in full. The data that
 02, 03, 06, 13, 14, 15, 16, 19, 20, 21, 22, 24, 25, 26, 27, 28, 29, 34, 35,
-36, 37, 38, 39, 43, 54, 63, 64, 65, 66, 67, 68, 69, 70, 72 and 74 take from R
+36, 37, 38, 39, 43, 54, 60, 63, 64, 65, 66, 67, 68, 69, 70, 72 and 74 take from R
 packages under the GPL (astsa, betareg, brinla, faraway, frailtypack, geoR,
 glmm, HRW, inlabru, JMbayes2, lme4, longmemo, mice, ordinal, smcure,
 spatstat.data and unmarked; brinla's data
@@ -255,6 +258,7 @@ READMEs.
 | `57_spacetime_spde` | Separable SPDE × AR(1) fields; grouped projectors; maps over time; validation; exceedance of a limit; temporal knots | A field simulated at the Paraná gauges (export_data.R); Piemonte PM10 (Cameletti et al. 2013, downloaded) | Krainski et al. (2019) ch. 7; Cameletti et al. (2013); Blangiardo and Cameletti (2015) §7.2 |
 | `58_barrier` | Barrier model: a mesh that follows a wall with an opening, the barrier triangles, `barrier_pcmatern` against the stationary model, correlations across the wall (`barrier_fem`, `barrier_q`); R-INLA's barrier code without INLAspacetime | Simulated (generate_data.jl) | Bakka (2019), BTopic103; Bakka et al. (2019); Krainski et al. (2019), §5.2 |
 | `59_nonstationary_spde` | Log range as a regression on a coordinate (B_tau, B_kappa); correlations from the precision matrix; estimation from the field at the nodes and at scattered points; posterior range along the coordinate; `spde2_matern_sd_basis` | Simulated (generate_data.jl) | Krainski et al. (2019), §5.1; Lindgren and Rue (2015); Ingebrigtsen et al. (2014) |
+| `60_spatially_varying_coefficients` | An intercept, effort exponent and trend as three SPDE fields, through weighted components (inlabru `weights`) and weighted projector matrices (`inla.spde.make.A(weights = )`, `basis(...; weights)`); negative binomial counts with site effects; empirical Bayes; maps of the coefficients; local trends and probability of decline from posterior samples (`predict`, `tau_eval`); WAIC against constant coefficients; a simulated check that both routes give the same model and how well a slope surface is recovered | Christmas Bird Counts of American robins (inlabru `robins_subset`, written at render time); state outlines (spData); simulated (generate_data.jl) | Meehan et al., R-INLA vignette and inlabru article "Spatially varying coefficient models"; Meehan, Michel and Rue (2019); Gelfand et al. (2003) |
 | `61_preferential_sampling` | A marked log-Gaussian Cox process; integration points (`fm_int`); the usual model of the marks against the joint model of locations and marks sharing the field through a scaled copy; the preferential-sampling parameter; bias of the marks' surface | Simulated (generate_data.jl) | Krainski et al. (2019), §4.1 and §4.3; Diggle et al. (2010); Pennino et al. (2019) |
 | `62_change_of_support` | Areal averages of an SPDE field from integration points and a block predictor matrix; plug-in, feed-forward (`MergedFits`) and joint (`Copy`) estimates of an exposure effect | NC counties (spData, CC0); simulated (generate_data.jl) | Cameletti et al. (2019); Gómez-Rubio (2020), §6.2; Gotway and Young (2002) |
 | `63_inlabru_1d` | inlabru components and mappers; Poisson counts and a 1-D LGCP with an SPDE field on a 1-D mesh; predict and generate; expected and realised numbers of points; comparison with a GAM (R) | Poisson2_1D (inlabru, written at render time) | Lindgren (2025), "Random fields in one dimension"; Borchers and Lindgren (2026), "LGCPs – an example in one dimension"; Seaton (2024) |
@@ -275,4 +279,5 @@ READMEs.
 | `78_bma_inla_mcmc` | Proper CAR as `Generic0` given ρ, with its log determinant; model averaging over a grid of ρ (INLABMA/`AveragedFits`, `GridMarginal`) against `inla.merge`'s mixtures; INLA within Metropolis–Hastings (`INLAMH`/`MetropolisFits`); the two compared | North Carolina SIDS 1974–78 (spData, export_data.R) | Gómez-Rubio (2020), secs 11.4–11.6; Bivand, Gómez-Rubio and Rue (2014, 2015); Gómez-Rubio and Rue (2018) |
 | `79_spatial_econometrics` | The spatial lag, error and Durbin models as R-INLA's `slm` latent model with different design matrices (`f(idx, model = "slm", args.slm = ...)`; `SLM(X, W; Qbeta, rho_min, rho_max)`), observed with a negligible noise; the range of rho from the weights' eigenvalues and a uniform prior on it (`logitbeta`; `Beta(1, 1)`); comparison with a linear regression by the marginal likelihood; direct, indirect and total impacts from joint posterior samples | Crime, income and housing values in 49 neighbourhoods of Columbus, Ohio, in 1980 (spData, CC0) | Gómez-Rubio, Bivand and Rue (2021); Bivand, Gómez-Rubio and Rue (2014; 2015) |
 | `80_integration_strategies` | Integration designs (grid, CCD, empirical Bayes), interpolators of the hyperparameters' marginals, user and user.expert designs, merged fits (`MergedFits`, `inla.merge`) | Simulated AR(1) and regression (Rue's vignette); Epil | Rue (2023) "User defined integration points"; Gómez-Rubio (2020) §2.5.1; Rue, Martino and Chopin (2009) §6.5 |
+| `81_compact_mode_vb` | Compact mode and the low-rank VB correction of the means: Seeds and sparse binary data with and without it (`control.vb`, `vb`), the variance correction, `f.enable.limit` and per-term `vb.correct`; classic mode (fitted in R, read by Julia); comparison with long JAGS runs; restarting from a mode, rerunning and fixing hyperparameters (`control.mode`/`inla.rerun`, `control_mode`/`refit`) on Epil | Seeds, Epil (R-INLA); simulated sparse binary data (generate_data.jl) | van Niekerk et al. (2023); van Niekerk and Rue (2024); Rustand et al. (2026), §1.3; Fong, Rue and Wakefield (2010) |
 | `82_gmrf_toolbox` | GMRF tools: SPDE precision, METIS reordering and fill-in, solves, partial inversion (marginal variances), sampling with and without constraints, log densities, scaling an intrinsic model | Mesh from SPDEtoy's locations; Germany's graph | Rue and Held (2005) chs 2–3; Rue (2001); Rue and Martino (2007); R-INLA manual pages |
