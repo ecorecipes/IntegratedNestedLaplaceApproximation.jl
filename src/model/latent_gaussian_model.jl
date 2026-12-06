@@ -367,7 +367,7 @@ function log_extra(m::LatentGaussianModel, θ::AbstractVector, numerics::INLACom
         first_priors = compat_priors_first(t.model)
         first_priors && priors!(1:nm)
         priors!((nm + 1):length(free))
-        value = compat_add_constant(value, t, full[c], pre === nothing ? nothing : pre.term_symbolic[i])
+        value = compat_add_constant(value, t, full[c], pre === nothing ? nothing : pre.term_symbolic[i], priors)
         if compat_joint_prior(t.model)
             priors && (value = compat_add_joint_prior(value, t.model, m.hyper[c][1:nm], free[1:nm], full[c]))
         elseif !first_priors
@@ -417,6 +417,11 @@ function compat_add_constant(value, t::LatentTerm, θ, symbolic)
     c === nothing && return value + log_normalizing_constant(t, θ; with_mean = false)
     return fma(Float64(t.nrep), c, value)
 end
+
+# With `priors`, a term whose case of extra() evaluates its priors with its
+# constant (intslope, rgeneric and cgeneric) adds them too; without (a
+# control_update prior, extra()'s evaluate_hyper_prior = 0), only the constant.
+compat_add_constant(value, t::LatentTerm, θ, symbolic, priors::Bool) = compat_add_constant(value, t, θ, symbolic)
 
 # Whether extra() evaluates a model's hyperparameter priors jointly after its
 # constant: compat_add_joint_prior with the model's hyperparameters as
