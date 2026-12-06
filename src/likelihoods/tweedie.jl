@@ -126,19 +126,21 @@ distribution(ℓ::Likelihood{TweedieFamily}, η, θ, aux) =
     Tweedie(inverse_link(ℓ, η, θ, aux), exp(θ[2]) / aux.scale, 1 + logistic(θ[1]); check_args = false)
 
 """
-    inla_tweedie_series(y, φ, p, jlevel)
+    inla_tweedie_series(y, φ, p, jstar)
 
 R-INLA's series for the Tweedie density at `y > 0` (`dtweedie2`,
 inlaprog/src/tweedie2.c), in its build's arithmetic: `(log y, Σ, w)` with
 `log Σⱼ Wⱼ = w + log Σ`, `log Wⱼ = j log z - log j! - log Γ(-αj)` (log j! the
 running sum of log j it caches, as [`inla_lnfact`](@ref), log Γ by
 `inla_lgamma_fast_m`), scaled by the largest, `w`, and summed by
-`GMRFLib_dsum`. The sum runs between bounds found by stepping from
-`jₘ = max(10, j*)`, `j* = y^{2-p}/(φ(2 - p))` the largest term, by 5, 7, 9,
+`GMRFLib_dsum`. The sum runs between bounds found by stepping by 5, 7, 9,
 … until the Stirling estimate `j(c - log(j)/(p - 1))` of `log Wⱼ` falls 30
-below that of `jlevel`.
+below that of the largest term, `j* = y^{2-p}/(φ(2 - p))` (`jstar`):
+upwards from `jₘ = max(10, j*)` and downwards from `j*`, as R-INLA with its
+fork's fix 003 does
+([`fix/003-tweedie-series-drops-largest-terms`](https://github.com/ecorecipes/r-inla/tree/fix/003-tweedie-series-drops-largest-terms)).
 """
-function inla_tweedie_series(y::Float64, φ::Float64, p::Float64, jlevel::Float64)
+function inla_tweedie_series(y::Float64, φ::Float64, p::Float64, jstar::Float64)
     p1, p2 = p - 1.0, 2.0 - p
     α, a1 = -p2 / p1, 1.0 / p1
     ly = amath_log(y)
@@ -146,7 +148,7 @@ function inla_tweedie_series(y::Float64, φ::Float64, p::Float64, jlevel::Float6
     jmax = c_fmax(10.0, amath_pow(y, p2) / (φ * p2))
     logz = fma(-α, ly, -(a1 * amath_log(φ))) + cc
     c = fma(α, amath_log(-α), logz + a1)
-    level = a1 * jlevel - 30.0
+    level = a1 * jstar - 30.0
     below(j) = j * fma(-a1, amath_log(Float64(j)), c) < level
     upper, inc = unsafe_trunc(Int, jmax), 5
     while true
@@ -154,7 +156,7 @@ function inla_tweedie_series(y::Float64, φ::Float64, p::Float64, jlevel::Float6
         below(upper) && break
         inc += 2
     end
-    lower, inc = unsafe_trunc(Int, jmax), 5
+    lower, inc = unsafe_trunc(Int, jstar), 5
     while true
         lower -= inc
         (lower < 1 || below(lower)) && break
@@ -184,11 +186,13 @@ end
 R-INLA's Tweedie log-density (`dtweedie2`), used under [`INLACompat`](@ref),
 in its arithmetic: the series of [`inla_tweedie_series`](@ref) with its
 terms down to 30 below the Stirling estimate of the largest, `j*/(p - 1)`.
-R-INLA compares with `jₘ/(p - 1)` instead, which is wrong when `jₘ` is
-clamped at 10: for small `y` (where `j* < 10`) the search can then stop at
-`j = 5` and drop the largest terms, so that its log-density is too small,
-by up to tens of nats (`inlaprog/src/tweedie2.c`, lines 139–165). That bug
-is corrected here.
+R-INLA compares with `jₘ/(p - 1)` instead, and searches downwards from
+`jₘ`, which are wrong when `jₘ` is clamped at 10: for small `y` (where
+`j* < 10`) the search then stops at `j = 5` and drops the largest terms, so
+that its log-density is too small, by up to tens of nats
+(`inlaprog/src/tweedie2.c`, lines 139–165). As R-INLA with its fork's fix
+003, the package compares with the largest term and searches downwards from
+it.
 """
 function inla_tweedie_logpdf(y::Real, μ::Real, φ::Real, p::Real)
     y, φ, p = Float64(y), Float64(φ), Float64(p)

@@ -91,6 +91,34 @@ end
     @test_throws DimensionMismatch fit(; control_expert = (jp = UserPrior(jp, 3),))
 end
 
+# control_update with a Wishart prior (test/reference/R/control_update_wishart.R):
+# the update's density replaces the Wishart prior and its Jacobian, whose
+# Jacobian R-INLA adds even so (fixed in R-INLA with the fixes,
+# fix/129-update-prior-keeps-wishart-jacobian).
+@testset "control_update with a Wishart prior: R-INLA's fits" begin
+    g = load_golden("control_update_wishart")
+    d = g.inputs.data
+    df = DataFrame(id = Int.(gvec(d.id)), t = gvec(d.t), y = gvec(d.y), slope = Int.(gvec(d.slope)))
+    first, second = df[df.id .<= 10, :], df[df.id .> 10, :]
+    iid2d(data; kwargs...) =
+        inla(@inlaformula(y ~ 1 + t + f(id, IID2D(32; prior = WishartPrior(4, [1.0 0.0; 0.0 1.0]))) +
+                          f(slope, Copy(:id); weights = t)), data; numerics = INLACompat(), cmin = 0, kwargs...)
+    intslope(data; kwargs...) =
+        inla(@inlaformula(y ~ 1 + f(idx, IntSlope(data.id, ones(Int, nrow(data)), data.t))),
+             DataFrame(y = data.y, idx = 1:nrow(data)); numerics = INLACompat(), cmin = 0, kwargs...)
+    r1 = iid2d(first)
+    test_bit_for_bit(r1, g.output.iid2d.first)
+    test_bit_for_bit(iid2d(second; control_update = (result = r1,)), g.output.iid2d.second)
+    # INLACompat's intslope fit parts from R-INLA's on these data (the first
+    # fit's θ optimiser at its evaluation 18, by 2e-6 in log π̃, the noise of
+    # intslope's precision of 1e8), so the update's fit agrees to 2e-3 only;
+    # with the Wishart prior added under the update, it was 3.5 off in mlik.
+    s2 = intslope(second; control_update = (result = intslope(first),))
+    o = g.output.intslope.second
+    @test within("θ", maximum(abs.(s2.theta.best_θ .- gvec(o.mode.theta))), parity(0.01, STANDALONE_FIT.theta))
+    @test within("mlik", maximum(abs.(collect(values(s2.mlik)) .- gvec(o.mlik))), parity(0.01, STANDALONE_FIT.mlik))
+end
+
 function inla_cut_data(big = false)
     d = load_golden("inla_cut").inputs
     df = DataFrame(x = gvec(d.data.x), g = Int.(gvec(d.data.g)), E = gvec(d.data.E), y = gvec(d.data.y))

@@ -370,18 +370,20 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 80a32a9 (build tag
-`26.11.21+fixes-80a32a9`), whose code is that of 6b0fb8f, the head of
+program here is that of `fixes` at 3a8d374 (build tag
+`26.11.21+fixes-3a8d374`), whose code is that of 078b6f9, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
-125, e2fe1f1 126 and 80a32a9 127, all in the program's C code only). The
-goldens below were written with the program of 0200c03, which differs from
-80a32a9's only in 118 to 127 (`hyper_interpolators`, the one golden 118
-changes, was written again with cb17bd8's, the two that 120 changes with
-3f9a4f0's, the 462 that 122 and 123 change with d763295's, the 84 that 124
-changes with d03d4cd's, the one that 125 changes and the two it adds with
-b745bff's, and the 18 that 126 and 127 change and the five they add with
-80a32a9's; below),
+125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129 and
+3a8d374 128, all in the program's C code only). The goldens below were
+written with the program of 0200c03, which differs from 3a8d374's only in
+118 to 129 and 003's rest (`hyper_interpolators`, the one golden 118 changes, was
+written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
+462 that 122 and 123 change with d763295's, the 84 that 124 changes with
+d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
+18 that 126 and 127 change and the five they add with 80a32a9's, the two
+that 003's rest changes and the one it adds with dfb9368's, and the one
+that 129 adds with 515ff58's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1157,3 +1159,71 @@ test/reference/build_inla/build.sh install check
   and the 18 written again agree bit for bit where their tests compare bit
   for bit; ExactNumerics agrees with them within 0.004 sd, and fits the
   late entries in days and in years alike.
+
+* **003, completed** (the tweedie series' lower bound searched from the
+  largest term): `fix/003-tweedie-series-drops-largest-terms`, amended
+  (7384f884c, one commit on b696fc7), and on `fixes` as a follow-up of its
+  first version (dfb9368, then FORK.md in 0e3e7f3), built incrementally
+  (80a32a9's program kept as `Version_26.11.21-fixes-80a32a9`). The first
+  version compared with the largest term's Stirling estimate, `a1 j*`, but
+  still searched downwards from `jmax = max(10, j*)`. For `j* < 10` the terms
+  rise from `jmax` towards `j*`, and when `j = 5`'s is already 30 below the
+  largest the search stops there and leaves out `j = 1..4`, the largest: at
+  `y = 0.00023, mu = 0.55, p = 1.544, phi = 1.88` the log-density is
+  −33.78 with 80a32a9's program (and the official one's), 0.4857 with
+  dfb9368's, the series' value (small observations, p below about 1.55 and
+  a large dispersion: a rainfall series to four significant digits). The
+  downward search now starts at `j*`; nothing changes when `j* >= 10`.
+  Machine code (80a32a9 against dfb9368): 5,388 functions identical, 15
+  differ, 14 only in the placement of the data they address and
+  `dtweedie2` in its instructions (the same kinds of floating-point
+  operations in other numbers).
+  * Goldens: `family_tweedie` and `criteria_tweedie` (the same fit) move by
+    up to 1.6e-3 sd (the θ mode by 9e-4 in `p`'s internal scale, the mlik
+    by 2.7e-4), and the new `family_tweedie_small` (p = 1.54, phi = 1.9,
+    three trace amounts among 60 observations) is the regime the first
+    version missed. The package's INLACompat follows (`inla_tweedie_series`
+    searches downwards from `j*`), bit for bit with the companion.
+
+* **129** (the Wishart prior's Jacobian under `control.update`):
+  `fix/129-update-prior-keeps-wishart-jacobian` (426d9a675, one commit on
+  b696fc7), on `fixes` as 515ff58 (FORK.md in 79cce68), built incrementally
+  from dfb9368's tree (dfb9368's program kept). With `control.update`,
+  `extra()` sets `evaluate_hyper_prior = 0`, which zeroes every
+  `PRIOR_EVAL()`, but the Wishart models (`iid2d` to `iid5d`, `intslope`)
+  added their Jacobian outside it, so the update's density was multiplied
+  by ∏ τᵢ ∏ (1 − ρᵢⱼ²)/2. The fix adds the Jacobian only with the prior.
+  Found through vignette 11's conflict p-values (`inla.cut()` on the BUGS
+  rats, `iid2d` and a copy): its within-group fits differed from the first
+  evaluation by θ₂ + θ₃ + log((1 − ρ²)/2); with the fix INLACompat's refits
+  and p-values are R-INLA's bit for bit, and the 30 p-values move by up to
+  0.0043. Machine code (dfb9368 against 515ff58's twin built as
+  `dfb9368-upd`): 5,385 functions identical, 18 differ, 13 only in the
+  placement of the data they address, four in the line numbers they pass
+  to their error messages (`__LINE__`, 7 lines further down; one also in
+  the offset of a constant it loads) and `extra` in its instructions.
+  * Goldens: no golden changes (`control_update` and `inla_cut`, the two
+    with `control.update`, have no Wishart model, and are bit-identical
+    when written again); the new `control_update_wishart` (an `iid2d` with
+    a copy, and an `intslope`, fitted to ten subjects and updated with six)
+    has the fix's case. The package's INLACompat followed already for
+    `iid2d`; it added `intslope`'s Wishart prior and a user model's prior
+    with the term's constant even under the update, and now leaves them
+    out. `iid2d` is bit for bit; `intslope`'s first fit parts from
+    R-INLA's at evaluation 18 by 2e-6 in log π̃ (intslope's precision of
+    1e8 makes its log density that noisy), so its update agrees to 2e-3.
+
+* **128** (`iniparser_getline()` wrote the terminating `'\0'` one byte past
+  its buffer for every line of `Model.ini` of `BUFSIZ` − 1 characters or
+  more, 1023 on macOS, as `iidkd`'s Wishart parameters): `fix/128-iniparser-getline-heap-overflow`
+  (509101207, one commit on b696fc7), on `fixes` as 3a8d374 (FORK.md in
+  078b6f9), built incrementally from 515ff58's tree (515ff58's program
+  kept). It changes no result: it stops the heap corruption that crashed
+  `inla.run.many()`, and so INLAjoint's `predict()`, in about one run of
+  three. Machine code (515ff58 against 3a8d374): 5,402 functions identical,
+  and `iniparser_getline` alone differs (no floating point). The 59 goldens
+  of `control_update_wishart`, `control_update`, `compat_safe`,
+  `likelihood_criteria_m15` (`criteria_tweedie` among them),
+  `compat_latent2` (`iidkd`'s long line among them), `result_helpers` and
+  `likelihood_families_m15` (the Tweedie and pom goldens among them),
+  written again with 3a8d374's program, are bit-identical to those here.

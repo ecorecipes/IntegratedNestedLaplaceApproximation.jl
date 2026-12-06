@@ -880,9 +880,8 @@ function inla(model::JointModel; safe::Bool = true, criteria::Symbol = :data, kw
                control_predictor = (link = 1,), cmin = 0.0, dic = true, waic = true, selection = model.selection)
     model.E === nothing || (options = merge(options, (E = model.E,)))
     model.Ntrials === nothing || (options = merge(options, (Ntrials = model.Ntrials,)))
-    fit = with_criteria(model, inla(model.formula, model.data; merge(options, values(kwargs))...), criteria)
-    safe && fit.theta.numerics isa INLACompat && diagonal_hessian(fit) && (fit = refit(fit))
-    return fit
+    return with_criteria(model, inla(model.formula, model.data; merge(options, values(kwargs), (safe = safe,))...),
+                         criteria)
 end
 
 check_criteria(criteria::Symbol) =
@@ -926,13 +925,4 @@ function data_criteria(model::JointModel, fit::INLAResult)
                                                                    local_waic = zeroed(waic.local_waic),
                                                                    local_p_eff = zeroed(waic.local_p_eff)))))
     return fit
-end
-
-# R-INLA's test in inla.core.safe: a diagonal covariance of the
-# hyperparameters, not the identity, comes from a Hessian with negative
-# eigenvalues.
-function diagonal_hessian(fit::INLAResult)
-    S = fit.theta.mode.covariance
-    size(S, 1) > 1 || return false
-    return all(iszero(S[i, j]) for i in axes(S, 1), j in axes(S, 2) if i < j) && !all(isone, diag(S))
 end

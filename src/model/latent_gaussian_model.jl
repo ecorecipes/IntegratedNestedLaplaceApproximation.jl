@@ -244,9 +244,12 @@ end
 # Whether any of the hyperparameters that the JointPrior of a component's
 # hyperparameter j covers is free; the values it takes, those of the
 # component from j on (all of them, a group model's included, for the first).
-joint_prior_free(hs::AbstractVector{Hyperparameter}, j::Integer) =
-    any(h -> !h.fixed, hs[j:(j - 1 + min(joint_size(hs[j].prior), length(hs) - j + 1))])
+joint_prior_covered(hs::AbstractVector{Hyperparameter}, j::Integer) =
+    hs[j:(j - 1 + min(joint_size(hs[j].prior), length(hs) - j + 1))]
+joint_prior_free(hs::AbstractVector{Hyperparameter}, j::Integer) = any(h -> !h.fixed, joint_prior_covered(hs, j))
 joint_prior_theta(θ::AbstractVector, j::Integer) = j == 1 ? θ : θ[j:end]
+joint_prior_partly_fixed(hs::AbstractVector{Hyperparameter}, j::Integer) =
+    any(h -> h.fixed, joint_prior_covered(hs, j)) && any(h -> !h.fixed, joint_prior_covered(hs, j))
 
 """
     prior_linear_term(model, full, numerics = ExactNumerics())
@@ -305,7 +308,8 @@ end
 # The terms of log π̃(θ | y) besides the Laplace approximation: the log priors
 # of the hyperparameters and the latent normalising constants. Under
 # INLACompat they are added as inla.c's extra() adds them: the likelihoods'
-# priors, the fixed effects' constants, then for each term the priors of its
+# priors (a joint one, as pom's Dirichlet prior, where its first
+# hyperparameter is read), the fixed effects' constants, then for each term the priors of its
 # group model (_SET_GROUP_RHO), its constant and its own priors (or its joint
 # prior, as for spde2's pc.matern; or its own priors first for the models
 # whose case reads and evaluates them first, compat_priors_first). A term
@@ -321,8 +325,11 @@ function log_extra(m::LatentGaussianModel, θ::AbstractVector, numerics::INLACom
     nobs = length(m.observations)
     joint(c) = !isempty(m.hyper[c]) && first(m.hyper[c]).prior isa JointPrior
     priors = m.theta_prior === nothing
+    # A likelihood's joint prior of free and fixed hyperparameters (extra() passes it the free ones only) is
+    # added as log_hyperprior adds it.
     priors &&
-        (any(joint, 1:nobs) || any(k -> joint(nobs + k) && !compat_joint_prior(m.terms[k].model), eachindex(m.terms))) &&
+        (any(c -> joint(c) && joint_prior_partly_fixed(m.hyper[c], 1), 1:nobs) ||
+         any(k -> joint(nobs + k) && !compat_joint_prior(m.terms[k].model), eachindex(m.terms))) &&
         return log_hyperprior(m, θ, numerics) + log_latent_normalizing_constant(m, θ; with_mean = false)
     full = component_theta(m, θ)
     pre = compat_preopt(m)
@@ -330,7 +337,12 @@ function log_extra(m::LatentGaussianModel, θ::AbstractVector, numerics::INLACom
     k = 1
     function add_priors!(c)
         while k <= length(m.free) && first(m.free[k]) == c
-            priors && (value += logdensity(m.hyper[c][last(m.free[k])].prior, θ[k], numerics))
+            j = last(m.free[k])
+            prior = m.hyper[c][j].prior
+            if priors
+                value += prior isa JointPrior ? logdensity(prior, joint_prior_theta(full[c], j), numerics) :
+                         logdensity(prior, θ[k], numerics)
+            end
             k += 1
         end
     end
@@ -361,7 +373,7 @@ function log_extra(m::LatentGaussianModel, θ::AbstractVector, numerics::INLACom
         first_priors = compat_priors_first(t.model)
         first_priors && priors!(1:nm)
         priors!((nm + 1):length(free))
-        value = compat_add_constant(value, t, full[c], pre === nothing ? nothing : pre.term_symbolic[i])
+        value = compat_add_constant(value, t, full[c], pre === nothing ? nothing : pre.term_symbolic[i], priors)
         if compat_joint_prior(t.model)
             priors && (value = compat_add_joint_prior(value, t.model, m.hyper[c][1:nm], free[1:nm], full[c]))
         elseif !first_priors
@@ -411,6 +423,11 @@ function compat_add_constant(value, t::LatentTerm, θ, symbolic)
     c === nothing && return value + log_normalizing_constant(t, θ; with_mean = false)
     return fma(Float64(t.nrep), c, value)
 end
+
+# With `priors`, a term whose case of extra() evaluates its priors with its
+# constant (intslope, rgeneric and cgeneric) adds them too; without (a
+# control_update prior, extra()'s evaluate_hyper_prior = 0), only the constant.
+compat_add_constant(value, t::LatentTerm, θ, symbolic, priors::Bool) = compat_add_constant(value, t, θ, symbolic)
 
 # Whether extra() evaluates a model's hyperparameter priors jointly after its
 # constant: compat_add_joint_prior with the model's hyperparameters as
