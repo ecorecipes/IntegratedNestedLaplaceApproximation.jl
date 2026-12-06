@@ -370,20 +370,23 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 3a8d374 (build tag
-`26.11.21+fixes-3a8d374`), whose code is that of 078b6f9, the head of
+program here is that of `fixes` at 0a32e95 (build tag
+`26.11.21+fixes-0a32e95`), whose code is that of 2452d8f, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
-125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129 and
-3a8d374 128, all in the program's C code only). The goldens below were
-written with the program of 0200c03, which differs from 3a8d374's only in
-118 to 129 and 003's rest (`hyper_interpolators`, the one golden 118 changes, was
+125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
+3a8d374 128, 4f38f9e 132 and 0a32e95 131, all in the program's C code
+only). The goldens below were written with the program of 0200c03, which
+differs from 0a32e95's only in 118 to 132 and 003's rest
+(`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
 d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
 18 that 126 and 127 change and the five they add with 80a32a9's, the two
-that 003's rest changes and the one it adds with dfb9368's, and the one
-that 129 adds with 515ff58's; below),
+that 003's rest changes and the one it adds with dfb9368's, the one
+that 129 adds with 515ff58's, and the 111 that 131 changes and the two
+it adds with 01dfdd1's and 0a32e95's, whose machine code is the same;
+below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1227,3 +1230,130 @@ test/reference/build_inla/build.sh install check
   `compat_latent2` (`iidkd`'s long line among them), `result_helpers` and
   `likelihood_families_m15` (the Tweedie and pom goldens among them),
   written again with 3a8d374's program, are bit-identical to those here.
+
+* **132** (`mfunc_cgeneric()` asserted that the names of the other
+  hyperparameters were set, which only `Qfunc_cgeneric()` did, on its first
+  call, while `GMRFLib_bfunc_eval()` evaluates a model's mean before its
+  precision: with `internal.opt = FALSE`, which skips the timing runs that
+  evaluate a precision first, every `cgeneric` model aborted):
+  `fix/132-cgeneric-mean-before-precision-abort` (111d74e6c, one commit on
+  b696fc7), on `fixes` as 4f38f9e (FORK.md in 7199d51), built incrementally
+  from 3a8d374's tree (3a8d374's program kept). It changes no result: both
+  functions now set the names through one helper. Machine code (3a8d374
+  against 4f38f9e): 5,370 functions identical; `Qfunc_cgeneric` and
+  `mfunc_cgeneric` differ in their instructions, and the helper is new; 19
+  others differ only in the line numbers they pass to their error messages
+  (6 lines further down) or in their alignment, and 12 in the placement of
+  the data they address, all with the same floating-point operations. The
+  40 goldens of `rgeneric_mean`, `gaussian_regression`, `control_update`,
+  `compat_latent2` and `extended_models`, written again with 4f38f9e's
+  program, are bit-identical to those here.
+
+* **131** (all-Gaussian data's log posterior of the hyperparameters from
+  the likelihood's expansion about 0: its terms, about κΣy²/2 for a
+  precision κ, cancel, and its constants come from a three-point difference
+  with a step fixed at 1e-4, multiplied by η²):
+  `fix/131-gaussian-data-large-precision-loses-digits` (254832a80, one
+  commit on `fix/125`, whose `GMRFLib_newton_log_density()` it calls), on
+  `fixes` as 0a32e95 (FORK.md in 2452d8f), built incrementally from
+  4f38f9e's tree (4f38f9e's program kept; 01dfdd1's, the same code under a
+  first commit message, wrote most of the goldens below, and its machine
+  code differs from 0a32e95's in the build tag alone). For Gaussian data,
+  `GMRFLib_ai_marginal_hyperparam()` now takes the log density of the
+  latent field and the data at the mode minus the Gaussian approximation's
+  there, which is the same in exact arithmetic; the recomputation of the
+  constants at the mode is left in place, unused. 131's reproducer
+  (deterministic): the log marginal likelihood's error with ρ and τ fixed
+  is −4.2e-7 (data of about 2) and 2.6e-7 (ten times those) at every
+  precision from e^10 to e^25, against −42.9 and 4340 at e^25 with
+  3a8d374's program; what remains is the 7 significant digits of the fixed
+  τ and ρ in `Model.ini` (the exact value at those agrees to 2e-9).
+  `slm`'s documented example (Boston, ρ and τ free, "zero variance" e^25)
+  gives a log marginal likelihood of 103.37 (−612.55 with 3a8d374's
+  program; 103.34 at e^10), and INLABMA's `sem.inla()` on the Columbus
+  crime rates at e^25 fits every ρ of its grid, within 0.5 of the log
+  marginal likelihoods at e^10, where with 3a8d374's program they were
+  about 150,950 below them and one fit aborted. Machine code (4f38f9e
+  against 01dfdd1): 5,359 functions
+  identical; `GMRFLib_ai_marginal_hyperparam` (with
+  `GMRFLib_newton_log_density` inlined) alone differs in its
+  floating-point operations; 29 others differ in the line numbers they pass
+  to their error messages (36 lines further down) or in their layout
+  (`GMRFLib_gcpo`'s branches), and 15 in the placement of their data.
+  * The golden survey, all 170 scripts with 01dfdd1's and 0a32e95's
+    programs, one R process at a time (`build-inla-fixes/goldens-01dfdd1`,
+    7.9 hours on a loaded machine, and the four that main added since in
+    `goldens-0a32e95-main`): 111 goldens change, every one a fit with
+    Gaussian data or computed from one, as the probe (part 4 of the fix's
+    specification: INLACompat with the change, a full run of the suite)
+    predicted, with three more of the same kind that it had not listed
+    (`compat_lincomb_apredictor`, `latent_rw_cyclic_scaled` and
+    `excursions`'s AR(1) fit); the known others differ as before in their
+    random draws (`bru_api_predict`, `bru_diagnostics_lgcp`,
+    `joint_predict_*`, `marginal_utilities`; main's kept).
+    The first evaluations of log π(θ | y) differ by 3e-10 to 1.5e-4, most
+    by 1e-8 to 1e-5, and the θ optimiser carries that along its path:
+    89 move their posterior means by at most 1e-4 sd, and five
+    more by at most 7.4e-4 sd (`barrier`'s fit of 52 evaluations,
+    `latent_mec_default`, `intslope_gamma`, `inla_cpo`'s Gaussian fit and
+    `spde_fractional_gaussian`). The others are path-sensitive, and their
+    shifts are not corrections:
+    * the improper posteriors (by design: an rw1 without its constraint
+      next to an intercept, posterior sds of order 1e6)
+      `compat_group_rw1_noconstr_iid_intercept` and
+      `compat_group_rw1_noconstr_ar1_intercept`: their first evaluations
+      differ by 3.9e-5 and 8e-5 (the expansion at 0 rounds along the
+      improper direction), their paths part at evaluations 3 and 5 (13 and
+      24 evaluations, where there were 10 and 12), θ̂ moves by 0.73 and
+      0.45, the log marginal likelihood by 0.24 and 4.8, and the means by
+      up to 48 and 23 sd: not a regression;
+    * pc.ar's fit in `prior_gaps`: its partial autocorrelations sit at the
+      PC prior's cusp at 0, where the Hessian of log π(θ | y) has no limit
+      (second differences of −2.2e4 and −1.7e5 at steps 0.005 and 0.001),
+      and the AR's precision is nearly flat; the first evaluation differs
+      by 1.6e-6, the path parts at evaluation 5, θ̂ moves by 0.0098 and
+      the log marginal likelihood by 1.5;
+    * M18's `latent_log1exp` (first difference 7.5e-8, parting at
+      evaluation 3; θ̂ 0.012, mlik 0.11, means 0.11 sd), `latent_sigm`
+      (0.0038 and 0.0021) and `latent_revsigm`; their fitted values, nearly
+      deterministic given θ (sds of 4e-9), move by up to 2e7 of those sds;
+    * the fgn fits `latent_fgn` and `compat_latent_fgn` (mlik 0.0096),
+      `bru_fgn` (first difference 9.8e-8, parting at evaluation 2; mlik
+      0.017, means 0.009 sd) and `bru_fgn2`, and the copies of
+      `latent_copy` and `compat_latent_copy` (first difference 4.7e-7,
+      parting at evaluation 3; mlik 0.012, means 0.005 sd);
+    * inlabru's iterated fits (`bru_nonlinear_m2`, `_m3`, `bru_rerun_m2`,
+      `bru_eval`), whose last iteration starts from the previous one's
+      mode: up to 0.0066 in θ̂, 0.0017 sd in the means.
+    One shift is the fix's: intslope's update in `control_update_wishart`,
+    whose precision of 1e8 made the expansion at 0 cancel, moves by 0.14
+    at its first evaluation (its path parts at evaluation 5; means move by
+    0.003 sd). INLACompat now follows that update bit for bit, where its
+    noise had let it agree to 2e-3 only (above, 129).
+  * Two new goldens, `slm_zero_variance` and `gaussian_large_precision`
+    (all reruns' noise 0): 131's reproducer's model with ρ and τ fixed at e^20 and
+    e^25, its data and ten times those, and free; a queen grid whose ρ
+    bounds come from W's eigenvalues, which R writes to `Model.ini` to 7
+    significant digits; and iid effects observed with precision e^18, data
+    of about 30. With the hyperparameters fixed, the log marginal
+    likelihoods are exact to 2e-9 (slm) and 1.2e-7 (iid and intercept,
+    whose posterior is ill-conditioned) at the hyperparameters as
+    `Model.ini` holds them.
+
+  The package's INLACompat follows: `compat_newton_mode` takes
+  `CompatNewtonLogDensity` at the mode, with the caller's diagonal, minus
+  `gmrflib_logdensity_at` there, and the CHOLMOD path the same. The prior's
+  quadratic form there evaluates each model's Qfunc at both orders of a
+  pair, and `inla_spde3_Qfunction(i, j)` is not symmetric to the bit (the
+  terms of M₁, and its M₃ sum over the neighbours of i on ties):
+  `spde3_gaussian` parted from the fixed program at evaluation 5, by 1 to 3
+  ulps in that form alone (the instrumented build of
+  `diagnosis/build_trace.sh`, which now builds from `fixes` too, gave the
+  log-likelihood, η and the mode equal), until INLACompat took spde3's values
+  below the diagonal in that order (`compat_transposed_precision`). With
+  the companion, every golden written again and the two new ones agree bit
+  for bit; ExactNumerics agrees with the new ones' exact values. Under
+  INLACompat, `slm`'s bounds of ρ are now rounded to 7 significant digits
+  as R writes them (`ini_latent`): the documented example's fits, whose
+  bounds come from eigenvalues, are then R-INLA's bit for bit, where they
+  differed by 5e-4 from the first evaluation.

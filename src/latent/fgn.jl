@@ -24,7 +24,11 @@ R-INLA's `map_H`: the Hurst parameter `H = 1/2 + 1/2 · exp(θ)/(1 + exp(θ)) �
 i.e. `θ = log((2H - 1)/(2(1 - H)))`.
 """
 struct HurstTransform <: HyperTransform end
-to_user(::HurstTransform, θ) = 0.5 + 0.5 * exp(θ) / (1 + exp(θ))
+function to_user(::HurstTransform, θ)
+    e = exp(θ)
+    isinf(e) && return one(θ)                 # the limit, where the quotient would be NaN
+    return 0.5 + 0.5 * e / (1 + e)
+end
 to_internal(::HurstTransform, H) = log((2H - 1) / (2 * (1 - H)))
 log_jacobian(::HurstTransform, θ) = θ - log(2) - 2 * log1pexp(θ)
 

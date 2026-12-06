@@ -220,9 +220,12 @@ end
 
 """
     smoothed_density(m)
+    smoothed_density(m::PosteriorMarginal; n = 400)
 
-The smoothed table `(x, density)` behind a [`TabulatedMarginal`](@ref)
-(R-INLA's `inla.smarginal`), for plotting.
+A smooth table `(x, density)` of the marginal `m`, for plotting (R-INLA's
+`inla.smarginal`): the smoothed table behind a [`TabulatedMarginal`](@ref),
+and the exact density of a [`PosteriorMarginal`](@ref) at `n` points evenly
+spaced between its 10⁻⁵ and 1 - 10⁻⁵ quantiles, the range of R-INLA's tables.
 """
 smoothed_density(m::TabulatedMarginal) = (x = m.smooth_x, density = m.smooth_density)
 

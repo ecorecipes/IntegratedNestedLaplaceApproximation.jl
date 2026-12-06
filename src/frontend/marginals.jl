@@ -137,18 +137,24 @@ function support_bounds(m::PosteriorMarginal)
 end
 
 # The base value whose image is y: closed forms for the maps above, otherwise
-# bisection between base quantiles (the map is monotone).
+# bisection, from the kernel's mean ± sd widened until it brackets y (the
+# map is monotone; the kernel's extreme quantiles need not be computable: a
+# spline's distribution function, from integrals, may never reach 1 - 1e-15).
+# At an end of the image the base value is infinite.
 base_value(m::PosteriorMarginal, y) = map_inverse(m.map, y)
 function base_value(m::PosteriorMarginal{K, <:ComposedMap}, y) where {K}
-    lo, hi = kernel_quantile(m.kernel, 1e-15), kernel_quantile(m.kernel, 1 - 1e-15)
+    μ, σ = kernel_location(m.kernel)
+    lo, hi = μ - σ, μ + (σ > 0 ? σ : one(σ))
     increasing = map_increasing(m.map)
     below(x) = (map_value(m.map, x) < y) == increasing
-    while below(hi)
+    while isfinite(hi) && below(hi)
         hi += hi - lo
     end
-    while !below(lo)
+    while isfinite(lo) && !below(lo)
         lo -= hi - lo
     end
+    isfinite(hi) || return hi
+    isfinite(lo) || return lo
     for _ in 1:200
         mid = (lo + hi) / 2
         (mid == lo || mid == hi) && break
@@ -157,9 +163,14 @@ function base_value(m::PosteriorMarginal{K, <:ComposedMap}, y) where {K}
     return (lo + hi) / 2
 end
 
+kernel_location(k::GaussianMixtureMarginal) = (mean(k), std(k))
+kernel_location(k::Normal) = (k.μ, k.σ)
+kernel_location(k::SplineKernel) = (k.mean, k.sd)
+
 function Distributions.logpdf(m::PosteriorMarginal, y::Real)
     insupport(m, y) || return -Inf
     x = base_value(m, y)
+    isfinite(x) || return -Inf
     return kernel_logpdf(m.kernel, x) - map_log_derivative(m.map, x)
 end
 Distributions.pdf(m::PosteriorMarginal, y::Real) = exp(logpdf(m, y))
@@ -212,6 +223,11 @@ export. A [`TabulatedMarginal`](@ref) returns its own table.
 marginal_table(m::TabulatedMarginal) = (x = m.x, density = m.density)
 function marginal_table(m::PosteriorMarginal; probabilities = LAYOUT_PROBABILITIES)
     x = [quantile(m, p) for p in probabilities]
+    return (x = x, density = [pdf(m, xi) for xi in x])
+end
+
+function smoothed_density(m::PosteriorMarginal; n::Integer = 400)
+    x = collect(range(quantile(m, first(LAYOUT_PROBABILITIES)), quantile(m, last(LAYOUT_PROBABILITIES)); length = n))
     return (x = x, density = [pdf(m, xi) for xi in x])
 end
 

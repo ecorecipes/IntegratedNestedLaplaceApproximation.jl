@@ -72,6 +72,15 @@ end
     TEST_GPL && @test fit.theta.best_θ == gvec(g.inputs.mode_theta)
     TEST_GPL && @test fit.theta.opt_directions == gmatrix(g.inputs.opt_directions)
     test_control_inla_fit(refit(fit), g.output; name = "control_inla_rerun")
+    # Under ExactNumerics R-INLA's tighter settings, which its optimiser does
+    # not read, are not added, so the refit warns of the user's own only.
+    exact = control_inla_fit(g.inputs.data; numerics = ExactNumerics())
+    again = @test_logs refit(exact)
+    @test again.theta.best_θ ≈ exact.theta.best_θ rtol = 1e-6
+    own = @test_logs (:warn, r"control_inla: h only set R-INLA's algorithm") control_inla_fit(g.inputs.data;
+                                                                                        numerics = ExactNumerics(),
+                                                                                        control_inla = (h = 0.01,))
+    @test_logs (:warn, r"control_inla: h only set R-INLA's algorithm") refit(own)
 end
 
 # The Student-t model with outliers of compat_control_inla_bstrategy and _cmin_inf.

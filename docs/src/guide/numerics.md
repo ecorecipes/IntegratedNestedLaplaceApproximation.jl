@@ -97,9 +97,10 @@ This reproduces R-INLA's compact mode, including its approximations:
 * the Newton iteration's tolerance and its restart with a trust region;
 * the floating-point evaluation of `log π̃(θ | y)` in R-INLA's arm64 build:
   libamath's `exp` and `log`, fused multiply-adds, its summation order and
-  log-factorials, and, with Gaussian data, its finite-difference constants;
+  log-factorials;
 * the inputs as R-INLA's C program reads them from `Model.ini`: initial
-  values and fixed-effect priors rounded to 7 significant digits, prior
+  values, fixed-effect priors and the arguments that R writes with `cat`
+  (`slm`'s bounds of ρ) rounded to 7 significant digits, prior
   parameters to 15 ([`model_ini`](@ref IntegratedNestedLaplaceApproximation.model_ini)),
   and the numbers of `control.inla` (`inla`'s `control_inla`, see
   [`ControlINLA`](@ref IntegratedNestedLaplaceApproximation.ControlINLA)) to 7;
@@ -397,7 +398,14 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   [`SurvivalTime`](@ref));
 * lognormalsurv's censored and truncated observations, whose probabilities
   R-INLA takes from an approximation of Φ, wrong by 8.5% in `S` at 2 sd and
-  96% at 6 sd (`fix/127-lognormalsurv-approximate-normal-cdf`).
+  96% at 6 sd (`fix/127-lognormalsurv-approximate-normal-cdf`);
+* the log posterior of θ with all-Gaussian data, which R-INLA takes from the
+  likelihood's expansion about 0: its terms cancel and its constants come
+  from three-point differences multiplied by η², so that with a large
+  precision (`slm`'s "zero variance", e^25) the marginal likelihood loses its
+  digits (`fix/131-gaussian-data-large-precision-loses-digits`; `INLACompat`
+  takes the log densities at the mode, as R-INLA with the fixes does, see
+  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace)).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that

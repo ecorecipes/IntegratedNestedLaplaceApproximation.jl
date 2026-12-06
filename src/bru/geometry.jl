@@ -37,6 +37,9 @@ Polygon(rings::AbstractVector{<:AbstractMatrix{<:Real}}; crs::Union{Nothing, CRS
     Polygon([Matrix{Float64}(r) for r in rings]; crs)
 
 Base.in(point, polygon::Polygon) = polygon_location(point, polygon) === :inside
+# A polygon is a region, not a collection: the points of `x` in it, where
+# Base's method for `in(collection)` would collect the polygon into a set.
+Base.findall(inside::Base.Fix2{typeof(in), Polygon}, x::AbstractArray) = findall(p -> inside(p), x)
 
 """
     Polyline(parts...; crs = nothing)

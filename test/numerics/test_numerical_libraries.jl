@@ -220,6 +220,15 @@ end
         # A fit's marginals keep its MIT functions (R's splines, optimize()).
         m = fit.marginals_fixed["x"]
         @test isfinite(mode(m)) && hpd_interval(m, 0.95)[1] < quantile(m, 0.5) < hpd_interval(m, 0.95)[2]
+        # The GMRF tools need the companion only under INLACompat: METIS's
+        # orderings break their ties without glibc's quicksort otherwise.
+        T = spdiagm(-1 => fill(-1.0, 5), 0 => fill(2.5, 6), 1 => fill(-1.0, 5))
+        Q = kron(T, sparse(1.0I, 6, 6)) + kron(sparse(1.0I, 6, 6), T)
+        b = collect(1.0:36.0)
+        @test qsolve(Q, b) ≈ Q \ b rtol = 1e-12
+        @test isperm(qreordering(Q).reordering)
+        @test_throws INLA.CompanionRequiredError qsolve(Q, b; numerics = INLACompat())
+        @test qsolve(Q, b; numerics = INLACompat(fallbacks = true)) ≈ Q \ b rtol = 1e-12
         # ExactNumerics needs no opt-in and reaches no hook, so it computes the
         # same with or without the companion.
         rng = Xoshiro(7)

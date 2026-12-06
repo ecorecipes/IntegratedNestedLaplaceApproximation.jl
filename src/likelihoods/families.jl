@@ -59,6 +59,22 @@ function distribution(f::PoissonFamily, μ, θ, aux)
     return f.normal_approximation ? RoundedNormal(m, sqrt(m)) : Poisson(m)
 end
 
+# R-INLA's poisson, `y log E + y log λ - E λ - log y!` with `y log E` dropped
+# at E = 0, from log λ itself (η with the log link): a count at exposure 0
+# contributes `y log λ - log y!`, as an observed point does in a point
+# process's likelihood, where the distribution Poisson(0) would rule it out;
+# and the derivatives stay finite where `E λ` underflows (the tails of a
+# Mix's integral), where those of the distribution's log density are NaN.
+function loglik(ℓ::Likelihood{PoissonFamily}, y, η, θ, aux)
+    ℓ.family.normal_approximation && return logpdf(distribution(ℓ, η, θ, aux), y)
+    isinteger(y) && y >= 0 || return oftype(float(η), -Inf)
+    return logpdf(XPoisson(log_inverse_link(ℓ, η, θ, aux), Float64(aux.E)), y)
+end
+
+# Any count at exposure 0, as R-INLA accepts it.
+family_check(f::PoissonFamily, y, μ, θ, aux) =
+    iszero(aux.E) && !f.normal_approximation ? isinteger(y) && y >= 0 : nothing
+
 # The quantile link maps η to the Poisson rate (parameterised_links.jl); R-INLA
 # has none for npoisson.
 check_link(f::PoissonFamily, link::Link) =

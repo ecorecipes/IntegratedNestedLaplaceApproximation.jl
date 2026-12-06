@@ -91,8 +91,8 @@ end
         θ = gvec(k.theta)
         Qp = gsparse(k.Qprior)
         rt, ru = latent_range(cf, "t"), latent_range(cf, "u")
-        worst_t = max(worst_t, relerr(Matrix(precision(t, [θ[2]])), Matrix(Qp[rt, rt])))
-        worst_u = max(worst_u, relerr(Matrix(precision(u, [θ[3]])), Matrix(Qp[ru, ru])))
+        worst_t = max(worst_t, relerr(Matrix(precision(t, [θ[2]], numerics)), Matrix(Qp[rt, rt])))
+        worst_u = max(worst_u, relerr(Matrix(precision(u, [θ[3]], numerics)), Matrix(Qp[ru, ru])))
     end
     tol_t, tol_u = numerics isa INLACompat ? (0.0, 0.0) : (2e-8, 5e-7)
     @test worst_t <= tol_t

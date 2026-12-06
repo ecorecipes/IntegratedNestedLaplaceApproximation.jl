@@ -4,7 +4,7 @@ using IntegratedNestedLaplaceApproximation: loglik_derivatives, log_incomplete_b
     inla_logcdf_normal_fast, excess_zero_probability, bgev_parameters, cutpoints, builtin_family, family_for_data,
     fitted_map, map_value, map_log_derivative, distribution, hyperparameters, likelihood_cdf
 using Distributions: logpdf, logcdf, logccdf, cdf, ccdf, pdf, mean, var, quantile, cquantile, skewness,
-    GeneralizedExtremeValue
+    GeneralizedExtremeValue, params
 using SpecialFunctions: loggamma, logfactorial
 using LogExpFunctions: logistic, logit
 using ForwardDiff
@@ -144,6 +144,19 @@ end
     nig = distribution(Likelihood(StochVol(NormalInverseGaussian)), 0.3, [0.4, 0.2], (;))
     @test quadgk(y -> y * pdf(nig, y), -Inf, Inf)[1] ≈ 0 atol = 1e-10
     @test quadgk(y -> y^2 * pdf(nig, y), -Inf, Inf)[1] ≈ v rtol = 1e-9
+    @test logpdf(nig, 0.8) ≈ logpdf(nig.noise, 0.8 / sqrt(v)) - log(v) / 2 rtol = 1e-13
+    # A large return at a small variance (η = -45): Distributions' Bessel
+    # function underflows, then throws (Amos), where the log density is finite
+    # and differentiable, here against its asymptotic form, the Bessel
+    # function's leading term.
+    ℓnig = Likelihood(StochVol(NormalInverseGaussian))
+    lead(η) = (d = distribution(ℓnig, η, [0.4, 0.2], (;)); (μ, α, β, δ) = params(d.noise); x = 2.5 / sqrt(d.variance);
+               q = hypot(δ, x - μ); log(α * δ / π) + δ * sqrt(α^2 - β^2) + β * (x - μ) + log(π / (2α * q)) / 2 - α * q -
+               log(q) - η / 2)
+    @test loglik(ℓnig, 2.5, -45.0, [0.4, 0.2], (;)) ≈ lead(-45.0) rtol = 1e-9
+    d1 = ForwardDiff.derivative(η -> loglik(ℓnig, 2.5, η, [0.4, 0.2], (;)), -45.0)
+    @test d1 ≈ ForwardDiff.derivative(lead, -45.0) rtol = 1e-6
+    @test isfinite(loglik(ℓnig, 2.5, -10.0, [0.4, 0.2], (;)))          # K₁(850) underflows
     # Generalised Pareto: σ = q ξ/((1 - α)^(-ξ) - 1), q = exp(η).
     ξ = 0.5 * logistic(-1.0)
     σ = exp(0.4) * ξ / ((1 - 0.8)^(-ξ) - 1)
@@ -232,6 +245,10 @@ end
     @test quadgk(t1 -> quadgk(t2 -> exp(logdensity(p, [t1, t2])), -12, 6; rtol = 1e-9)[1], -12, 8; rtol = 1e-8)[1] ≈ 1 rtol = 1e-6
     @test family_for_data(first(builtin_family(CumulativeOrdinal)), [1.0, 3.0, 2.0], ()).classes == 3
     @test_throws ArgumentError Likelihood(CumulativeOrdinal)
+    # A Dirichlet prior gives the number of classes.
+    flat = Likelihood(CumulativeOrdinal(); theta1 = DirichletCutpoints(1, 5))
+    @test flat.family.classes == 5 && length(hyperparameters(flat)) == 4 &&
+          hyperparameters(flat)[1].prior == DirichletCutpoints(1, 5)
     # Under INLACompat, R-INLA's arithmetic, and its default initial values as
     # its C program computes them (R passes NA), unlike the user's, which pass
     # through Model.ini's 7 digits.

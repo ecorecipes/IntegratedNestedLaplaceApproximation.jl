@@ -15,8 +15,10 @@ function inla_refit(fit::INLAResult; plain::Bool = false, safe::Bool = true)
                tolerance = tolerance == tolerance₀ ? 0.01 * tolerance : max(tolerance₀^2, 0.1 * tolerance))
     fixed = a.kwargs.control_mode === nothing ? false : get(a.kwargs.control_mode, :fixed, false)
     mode = (theta = tp.best_θ, x = tp.latent_mode, restart = true, fixed = fixed)
+    # The tighter settings are R-INLA's optimiser's, which only INLACompat reads.
+    settings = tp.numerics isa INLACompat ? merge(control, tighter) : control
     return fit_dynamically(inla, a.formula, a.data;
-                           merge(a.kwargs, (control_mode = mode, control_inla = merge(control, tighter), safe = safe))...)
+                           merge(a.kwargs, (control_mode = mode, control_inla = settings, safe = safe))...)
 end
 
 # R-INLA's test in inla.core.safe: a diagonal covariance of the

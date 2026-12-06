@@ -1,0 +1,392 @@
+# Changelog
+
+## Unreleased
+
+Since 0.1.0 the package also covers three more R packages:
+
+- excursions, for excursion sets and contour maps;
+- INLABMA, for Bayesian model averaging and INLA within MCMC;
+- INLAjoint, for joint models of longitudinal and time-to-event data.
+
+Each is written from its papers and documentation. AR(1) gains R-INLA's mean
+hyperparameter. A failure in a fit is never silent. Under `INLACompat` the
+package follows R-INLA with its fork's fixes 125 to 129, 131 and 132. The test suite is
+bit for bit on macOS arm64 and within tolerances elsewhere, and Linux now
+gates CI.
+
+### Added
+
+- **Excursion sets, contour credible regions and contour maps, as R's
+  excursions package computes them.** `excursions(μ, Q; u, type, alpha)`
+  covers a Gaussian vector given by its mean and sparse precision (Bolin
+  and Lindgren 2015, 2018). It returns:
+
+  - the positive and negative excursion sets;
+  - the contour avoiding sets and contour credible regions;
+  - their excursion functions.
+
+  The joint probabilities come from one pass of a sequential importance
+  sampler over a Cholesky factor of the precision, reordered for sparsity.
+  `gaussian_probability` (R's `gaussint`) exposes that sampler.
+  `excursions(fit, name)` and `excursions(fit, stack, tag)` take a fit's
+  latent terms, fixed effects or linear predictor, with the methods EB, QC,
+  NI, NIQC and iNIQC. They keep the model's linear constraints, and with
+  `u_link = true` the level is on the data's scale. `contour_map` gives
+  contour maps and their quality measures P0, P1 and P2 (Bolin and Lindgren
+  2017), for Gaussian vectors and fits. excursions is GPL-3, so the port
+  follows the papers and the documentation. The guide "Excursion sets and
+  contour maps" lists where the R package's results differ, and why.
+- **Excursion sets and contour maps on continuous domains.**
+  `continuous_sets(result, geometry)` turns the sets of an `Excursions` or
+  `ContourMap` into sets of the domain, as R's `continuous` does (Bolin and
+  Lindgren 2017, section 3.2). The geometry is a `TriangleMesh`, or a
+  `Lattice2D` whose cells are split into triangles. The result's function is
+  interpolated within each triangle: log-linearly by default, linearly, or by
+  the step to its smallest corner. Triangles whose corners lie in different
+  level sets go to the credible region. The sets come out as `Polygon`s,
+  with the function given on the mesh split `subdivisions` times. For a
+  contour map, the measure `P0` is integrated exactly. With R's own excursion
+  functions on the JSS paper's example, the sets' areas and the interpolated
+  functions are R's to rounding.
+- **AR(1)'s mean.** `AR1(; mean)` adds R-INLA's third AR(1) hyperparameter,
+  the mean around which the process varies, with R-INLA's prior and initial
+  value. It is fixed at zero by default, which leaves the model as it was.
+  `mean = (fixed = false,)` frees it, for example for the level of a
+  stochastic volatility model's log volatility. It enters the prior of the
+  nodes as R-INLA's `mfunc` does.
+- **Bayesian model averaging and INLA within Metropolis–Hastings, as R's
+  INLABMA package does them.** Some models are latent Gaussian models once
+  a few parameters are fixed: a proper CAR model's spatial autocorrelation,
+  or a spatial econometrics model's. Two methods fit them conditionally on
+  those parameters:
+
+  - `AveragedFits` averages the fits over a grid of their values, weighted
+    by marginal likelihood and prior (Bivand, Gómez-Rubio and Rue 2014,
+    2015). Their posterior is a `GridMarginal`.
+  - `MetropolisFits` runs a Metropolis–Hastings chain over them, with a fit
+    at each step (Gómez-Rubio and Rue 2018). `keep = :marginals` keeps only
+    what the averages need.
+
+  Both merge the conditional fits into a `MergedFits`, whose summaries and
+  marginals are the mixtures' (R-INLA's `inla.merge`). On Gómez-Rubio's
+  (2020) proper CAR model of the SIDS data, under `INLACompat`, the
+  conditional fits are R-INLA's bit for bit, and the weights and averaged
+  means are INLABMA's to 8 digits. The guide explains why INLABMA's
+  averaged standard deviations are too small.
+- **Joint models of longitudinal and time-to-event data, as R's INLAjoint
+  package builds them.** `JointModel(Longitudinal(...), TimeToEvent(...);
+  association)` builds INLAjoint's expanded latent Gaussian model from the
+  package's parts, and `inla(model)` fits it with INLAjoint's options. It
+  covers:
+
+  - markers of any family, with random effects written as MixedModels.jl
+    writes them;
+  - proportional hazards with random-walk or parametric baselines,
+    frailties, left truncation and recurrent events;
+  - INLAjoint's associations of markers with events (`:SRE_ind`, `:SRE`,
+    `:CV`, `:CS` and `:CV_CS`);
+  - competing risks and multi-state models (Rustand et al. 2024; van
+    Niekerk, Bakka and Rue 2021).
+
+  `predict(model, fit, newdata; horizon)` gives the dynamic predictions of
+  new subjects from their measurements: their markers' trajectories, and
+  their hazards, survival and cumulative incidences. `fit.dic` and
+  `fit.waic` are INLAjoint's criteria, and `criteria = :all` gives R-INLA's.
+  `refit` keeps whichever the fit has. Under `INLACompat`, with the
+  companion, the fits of eight of INLAjoint's models are R-INLA's bit for
+  bit. INLAjoint is GPL-3, so the builder follows the papers and the
+  documentation, and the model that INLAjoint returns when run.
+- **R-INLA's safe mode.** R-INLA makes the hyperparameters' Hessian diagonal
+  where it has negative eigenvalues. Under `INLACompat`,
+  `inla(...; safe = true)` (R-INLA's default) then refits once from the
+  mode, as R-INLA's `inla.rerun` does, and both runs are R-INLA's bit for
+  bit. `refit` takes `safe` too.
+- **A joint prior of the hyperparameters, as R-INLA's `control.expert$jp`.**
+  `control_expert = (jp = f,)` replaces the free hyperparameters' own priors
+  by `f(θ)`, the log density of all of them at their internal values.
+  `f(θ, names)` also receives their names, as R-INLA passes `theta.desc`,
+  and a `UserPrior` serves too. As in R-INLA, a fit takes `jp` or
+  `control_update`, not both. A joint prior used to need an undocumented
+  `control_update = (result = UserPrior(f, n),)`.
+- **SPDE terms indexed by mesh node.** In `f(i, spde)`, one column of
+  integers indexes a planar, spherical or 3-D SPDE field by node, as
+  R-INLA's `f(i, model = spde)` does, without a projector matrix or a
+  stack. The column used to be read as points, and the fit failed. Points,
+  and two or three coordinate columns, are still coordinates. Under
+  `INLACompat` such a fit is R-INLA's bit for bit.
+- **Plots recipes for geometries.** With Plots loaded, `plot` draws a
+  `Polygon`, or a vector of them, as a shape of all its rings, a `Polyline`
+  as a path and a `MultiPoint` as a scatter. The recipes are an extension
+  on RecipesBase, which Plots loads.
+- **Smaller additions.**
+
+  - StatsModels' `@formula` is re-exported, the binding that GLM.jl and
+    MixedModels.jl share.
+  - `coxph_expansion` takes the formulas of `@inlaformula`.
+  - A user `Family`'s `compat` can give the log survival function
+    (`logccdf`), from which `INLACompat` computes censored and truncated
+    survival terms.
+  - `MergedFits` has a compact `show`, and `AveragedFits` and
+    `MetropolisFits` show the hyperparameters' summaries.
+  - `hexagon_lattice` takes the boundary `Segments` that `nonconvex_hulls`
+    returns, as fmesher's `fm_hexagon_lattice` takes `fm_extensions`'
+    hulls.
+  - `smoothed_density` takes a `PosteriorMarginal`.
+  - `Inflated` takes its number of covariates from its priors or its data,
+    and `CumulativeOrdinal` its number of classes from a
+    `DirichletCutpoints` prior, so that neither needs to be given.
+  - `logdensity`, `wishart_logdensity` and `scale_model_internal` are
+    exported.
+  - R-INLA's obsolete `2diid` is `IID2D` with a prior for each
+    hyperparameter, as the INLA guide shows.
+
+### Fixed
+
+- **Nothing that fails is silent.** A failed Laplace approximation used to
+  become a NaN that later computations passed on without a word. It, and a
+  log posterior that is not finite, are now handled where they occur. Under
+  `ExactNumerics`:
+
+  - the θ optimiser backs off;
+  - a finite-difference gradient takes the one-sided difference from the
+    other neighbour;
+  - a point of the integration design is left out, and the others' weights
+    are normalised without it;
+  - a point of the skewness correction keeps the Hessian's scales.
+
+  Each gives a warning once per fit, or once per computation outside a fit.
+  Where a value is needed (the mode, the Hessian at the mode), the error
+  names θ. The variational-Bayes correction of the mean warns where it
+  stops short of its fixed point or gives up. A joint model's predictions
+  fail with the subject's name instead of using a point that is not the
+  mode. Under `INLACompat`, the package stops with an error where R-INLA's
+  program stops. The numerics guide describes each case.
+- **`ExactNumerics`' Newton iterations reach the mode where they used to
+  stop.** With `cmin = -Inf` (the default), a Student-t likelihood's
+  curvature far from the data made the Newton precision indefinite. Every
+  Laplace approximation at the optimiser's first points then failed, and the
+  fit stopped with an error. Such steps now floor the curvature at zero and
+  are halved until the log density rises. Where Newton's method diverges or
+  stalls, Levenberg–Marquardt steps that increase the log density take over
+  until it converges. They replace R-INLA's trust region, whose damping pulls
+  towards zero; `INLACompat` keeps that trust region. The iterations'
+  rounding floor is relative to the size of `x`, so that a linear
+  convergence finishes. Models with copies and pseudo-observations
+  (INLAjoint's) no longer stop in the damped recovery far from the mode.
+- **Marginal densities decrease beyond their knots.** Under
+  `ExactNumerics`, R-INLA's linear extrapolation of a tabulated density
+  could rise again beyond its last knot. For one Cox model, the posterior
+  mean of its random-walk baseline's precision came out at 1.4e13, against
+  R-INLA's 9809. The extrapolated slope is now bounded, and the mean is
+  9877. `INLACompat` keeps R-INLA's extrapolation.
+- **Failed compact CPOs take the Gaussian approximation's values.** Under
+  `ExactNumerics`, where an observation's leave-one-out density fails, its
+  CPO and PIT now come from the Gaussian approximation without it, as
+  GCPO's singleton groups compute them. The failure flag stays, for
+  `refit_cpo`. The failed densities gave values far off: for a gamma-count
+  regression of 173 horseshoe crabs' satellites, a log score of 862.95,
+  against 382.04 now and 382.31 with refits. `INLACompat` keeps R-INLA's
+  values. The INLA guide notes that some wrong compact CPOs carry no flag,
+  in R-INLA or here, and that GCPO is then the safer criterion.
+- **The GMRF tools work without the companion.** `qsolve` and `qreordering`
+  reorder the graph by R-INLA's METIS, whose sort of ties is a hook of
+  INLACompatGPL. Without the companion they threw a
+  `CompanionRequiredError`, even under `ExactNumerics`. METIS's ties now
+  follow the caller's numerics, and `qinv`, `qsolve`, `qsample` and
+  `scale_model_internal` follow their numerics' policy.
+- **Hyperparameters' marginals on bounded scales.** `RangeTransform`,
+  `ExchangeableTransform` and `HurstTransform` map ±∞ to the ends of their
+  ranges. The user-scale densities of a GEV tail or a Hurst parameter were
+  0 everywhere. `pdf` of `transform_marginal` no longer throws for
+  σ = 1/√τ under the default gamma prior.
+- **Poisson counts at exposure 0, and Poisson mixtures at their mode.**
+  Under `ExactNumerics` the Poisson log-likelihood comes from log λ, as
+  R-INLA computes it. Both numerics accept a count at exposure 0, a point
+  of a point process, as R-INLA's `poisson` does. The derivatives stay
+  finite where Eλ underflows, so that `Mix(Poisson(), :loggamma)` fits no
+  longer stop at wrong modes.
+- **`StochVol(NormalInverseGaussian)` fits large returns.** Its density is
+  computed in logs, with the Bessel function's asymptotic expansion far
+  out. Distributions' density underflowed to 0 for a large return at a
+  small variance, such as the NYSE's in 1987, and threw an
+  `AmosException` further out.
+- **`INLACompat` fits that differed from R-INLA's now match them.**
+
+  - A term's own matrix `A` whose rows do not sum to one, such as
+    `f(i, IID(); A = I + L)`, keeps the term's columns, as R-INLA's
+    `A.local` does. The intercept came out at half its value.
+  - The scaled seasonal model's constant is computed as R-INLA computes it,
+    with GMRFLib's ridge.
+  - `spde2` fields with more than two θ (non-stationary fields) follow
+    ArmPL's `dgemv` for any number of rows, where they stopped with an
+    error.
+  - A likelihood's joint prior, such as pom's Dirichlet prior on its
+    cut-points, is added where R-INLA adds it.
+  - Zero `f()` weights are left out of the predictor matrix, as R-INLA
+    leaves them out, so that the graph and the last bits are R-INLA's.
+  - An explicit CCD design's marginal likelihood is R-INLA's: the Gaussian
+    integral with the skewness corrections, which is its Gaussian estimate.
+    `INLACompat` summed the design's weights, as R-INLA does for its other
+    designs.
+  - `SLM`'s bounds of ρ are rounded to 7 significant digits, as R writes
+    them to R-INLA's model file. With bounds from the weights' eigenvalues,
+    as in `slm`'s documented example, the fits differed from R-INLA's from
+    the first evaluation, by 5e-4 in the log posterior.
+- **Other fixes.**
+
+  - Missing `f()` weights count as zero, as R-INLA's `NA` weights do. The
+    fake zeros of a copied linear predictor used to fail.
+  - `dic = true` works for log-logistic survival fits: the search for the
+    saturated log-likelihood no longer throws where the rate overflows.
+  - `INLAStack` accepts R's list forms, `A = [1]` with `effects = [(...)]`.
+    These failed with a confusing `DimensionMismatch`.
+  - A random walk bound to its own positions, such as `RW1(cutpoints)`,
+    keeps them as its term's locations. A Cox baseline lost its last
+    cut-point.
+  - `log1mexp` has finite automatic second derivatives far in the tails.
+    Without them, interval-censored survival times and the cloglog and
+    loglog links stopped the Newton iterations.
+  - A fit's printed summary counts one hyperparameter, node or run in the
+    singular.
+  - `findall(in(polygon), points)` works, as
+    `findall(p -> p in polygon, points)` did.
+  - `refit` of an `ExactNumerics` fit no longer warns that R-INLA's tighter
+    optimiser settings are ignored. It warns only of the user's own
+    settings that it drops.
+  - Under `INLACompat`, `iid2d` to `iid5d` and `iidkd` with a prior other
+    than their Wishart prior raise an `ArgumentError`, not a `FieldError`.
+
+### R-INLA's fixes under `INLACompat`
+
+- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131 and
+  132, and the rest of 003, bit for bit.** The package fixes these bugs under both
+  numerics, and the goldens come from R-INLA with the fixes. [Upstream bugs
+  and fixes](docs/src/upstream_fixes.md) lists every fix with its branch:
+
+  - [`fix/125-unbounded-curvature-newton-abort`](https://github.com/ecorecipes/r-inla/tree/fix/125-unbounded-curvature-newton-abort):
+    without a bound on the likelihood's curvature, R-INLA's Newton
+    iterations aborted where the precision is not positive definite. Such a
+    step now has the curvature bounded at zero and is halved until the log
+    density rises. Where the trust region ends early, the iterations go on
+    without the damping, instead of returning the damped approximation as
+    the posterior's.
+  - [`fix/126-survival-truncation-precision-loss`](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)
+    and
+    [`fix/127-lognormalsurv-approximate-normal-cdf`](https://github.com/ecorecipes/r-inla/tree/fix/127-lognormalsurv-approximate-normal-cdf):
+    censored and truncated survival observations are computed from each
+    family's log survival function. R-INLA subtracted CDFs clamped to
+    `[ε, 1 - ε]`, which lose their digits where the survival function is
+    small. lognormalsurv's come from Rmath's normal distribution function,
+    instead of an approximation that is wrong in the tails.
+  - [`fix/128-iniparser-getline-heap-overflow`](https://github.com/ecorecipes/r-inla/tree/fix/128-iniparser-getline-heap-overflow):
+    a heap overflow in R-INLA's reading of long lines of its model files,
+    which made INLAjoint's `predict()` crash. No results change.
+  - [`fix/129-update-prior-keeps-wishart-jacobian`](https://github.com/ecorecipes/r-inla/tree/fix/129-update-prior-keeps-wishart-jacobian):
+    the prior of `control_update` (R-INLA's `control.update`) is the
+    update's density alone. R-INLA still added the Wishart prior's
+    Jacobian, which moved `inla.cut()`'s conflict p-values. `INLACompat`
+    also stops adding `intslope`'s and user models' priors under the
+    update.
+  - [`fix/131-gaussian-data-large-precision-loses-digits`](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits):
+    with all-Gaussian data, log π̃(θ | y) is taken at the mode, from the
+    log densities of the latent field and the data and of the Gaussian
+    approximation there. R-INLA took it from the likelihood's expansion
+    about zero, whose terms cancel and whose constants come from
+    three-point differences. With a large fixed precision, as in `slm`'s
+    documented "zero variance", the log marginal likelihood was off by tens
+    to thousands. Other Gaussian fits move in their last digits, and more
+    where their optimiser's path is sensitive to them.
+  - [`fix/132-cgeneric-mean-before-precision-abort`](https://github.com/ecorecipes/r-inla/tree/fix/132-cgeneric-mean-before-precision-abort):
+    with `internal.opt = FALSE`, R-INLA aborted on every `cgeneric` model.
+    The package's `UserLatent` has no counterpart, and no results change.
+  - [`fix/003-tweedie-series-drops-largest-terms`](https://github.com/ecorecipes/r-inla/tree/fix/003-tweedie-series-drops-largest-terms),
+    amended: the tweedie series searches for its lower bound from its
+    largest term. For small observations it could still leave out the
+    largest terms.
+
+### Tests and CI
+
+- **Bit for bit on macOS arm64, tolerances and invariants elsewhere.** The
+  goldens are made on macOS arm64. There the port follows the arithmetic of
+  R-INLA's, fmesher's, R's and PROJ's builds down to the C maths library
+  they call. Elsewhere those bits differ: 130 of the standalone suite's
+  checks failed on Linux and 211 on Windows. The suite now compares bit for
+  bit on the reference platform only. Elsewhere it compares each quantity
+  within a tolerance relative to its scale, and checks meshes, whose
+  triangles the last bits can change, by their invariants:
+
+  - a valid, constrained Delaunay triangulation;
+  - the golden's Euler characteristic, area and boundary length;
+  - as many vertices within 10%;
+  - its smallest angle and longest edge.
+
+  `test/reference/README.md`, "Platforms", states the policy.
+- **The Linux job gates.** The suite without the companion runs on macOS
+  arm64, Linux and Windows. Linux gates like macOS after four consecutive
+  green runs on `main`, and Windows stays experimental. A manually
+  dispatched run can take a subset of the test files (`test_files`), and
+  each job prints the runner's CPU, on which x86-64's BLAS kernels depend.
+- **The coverage map can be built one configuration at a time.**
+  `test/impact/build_map.jl --sequential` runs the map's two coverage runs,
+  with the companion and without it, one after the other, for a machine
+  that can afford one run of the suite at a time. The list of slow test
+  files that `INLA_TEST_SKIP_SLOW` leaves out is rewritten from the map's
+  runs. It now has 15 files, the joint models' the slowest.
+- **New goldens and tests** cover:
+
+  - the excursions package's results on its papers' examples;
+  - INLABMA's on the SIDS example;
+  - INLAjoint's eight models and its predictions;
+  - R-INLA's survival terms deep in their tails;
+  - its safe mode;
+  - `control.update` with Wishart priors;
+  - AR(1)'s mean, free and fixed;
+  - Poisson counts at exposure 0, SPDE terms indexed by node, R-INLA's
+    `2diid` and an explicit CCD design's marginal likelihood;
+  - compact CPOs that fail, against GCPO.
+
+### Documentation
+
+- **New guides:** "Excursion sets and contour maps", "Joint models" and
+  "Model averaging and INLA within MCMC", with their API pages.
+- **The numerics guide covers more cases:**
+
+  - `ExactNumerics`' Newton recovery and its densities' tails;
+  - the Newton steps without a bound on the curvature;
+  - the scaled seasonal model's constant;
+  - how each failure is reported.
+
+  It also describes a fit whose `log π̃` has two modes: an AR(1) effect with
+  a covariate, fitted through a stack. Without the companion, the
+  package's optimiser reached the mode where the AR(1) effect is switched
+  off.
+- **Vignettes (landing before 0.2.0).** 82 tutorials that follow published
+  tutorials and books, each with an R vignette that runs the same analysis
+  with R-INLA on the same data, and a documentation page that lists them.
+
+## 0.1.0 (2026-12-04)
+
+The first release: integrated nested Laplace approximation in pure Julia.
+It ports the algorithms of R-INLA and inlabru rather than their code, and
+fmesher's meshes and tools.
+
+- **R-INLA's compact mode:**
+
+  - Gaussian approximations with the variational-Bayes correction of the
+    mean;
+  - R-INLA's θ optimiser and integration designs;
+  - its likelihoods, latent models and priors, several likelihoods in one
+    model, and `inla.stack`;
+  - model criteria, posterior sampling and the marginal utilities.
+- **inlabru's layer:** components and mappers, non-linear predictors fitted
+  by iterated INLA, several observation models, prediction, and log-Gaussian
+  Cox processes.
+- **fmesher's meshes, bases, integration rules and coordinate reference
+  systems**, in files that keep fmesher's MPL-2.0.
+- **Two numerics.** `ExactNumerics`, the default, uses analytic or automatic
+  derivatives and the exact log-likelihood at the latent mode.
+  `INLACompat` follows R-INLA's arithmetic. With the GPL-licensed companion
+  INLACompatGPL, it reproduces R-INLA 26.11.21's results bit for bit on
+  macOS arm64. It also follows the forks of R-INLA, fmesher and inlabru
+  that fix the bugs the package found ([Upstream bugs and
+  fixes](docs/src/upstream_fixes.md)).

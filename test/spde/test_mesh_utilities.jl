@@ -47,6 +47,11 @@ const MESH_UTILS = load_golden("fm_mesh_utils")
     hex = Polygon(gmatrix(inp.hex))
     @test IntegratedNestedLaplaceApproximation.polygon_centroid(hex) == Tuple(gvec(o.hex_centroid))
     @test hexagon_lattice(hex; edge_len = 0.2, align = :centroid) == gmatrix(o.hexagon_centroid)
+    # A hull's boundary segments, as fmesher's fm_hexagon_lattice takes
+    # fm_extensions' hulls: the region they enclose.
+    hulls = nonconvex_hulls(gmatrix(inp.hex); convex = (1.0, 2.0))
+    @test hexagon_lattice(hulls[2]; edge_len = 0.3) == hexagon_lattice(only(polygons(hulls[2])); edge_len = 0.3)
+    @test size(hexagon_lattice(hulls[1]; edge_len = 0.3), 1) < size(hexagon_lattice(hulls[2]; edge_len = 0.3), 1)
     # The sphere: fmesher's C library atan2 and pow under INLACompat.
     s2 = subdivide_mesh(globe, 1; numerics = INLACompat())
     @test platform_equal(s2.mesh.vertices, gmatrix(o.subdivide_s2.loc)) &&

@@ -51,7 +51,7 @@ function scale_model_internal(Q::AbstractMatrix; constr = nothing, eps::Real = s
     factor = ones(n)
     variances = ones(n)
     singletons = Int[]
-    with_serial_blas() do
+    with_serial_numerics(numerics) do
         for nodes in connected_components(adjacency_matrix(S))
             if length(nodes) == 1
                 push!(singletons, only(nodes))

@@ -36,7 +36,7 @@ factors, interactions and functions such as `log(x)`), with latent terms
 | `control_mode` | `control.mode`: `(theta = θ, x = x, restart = true, fixed = false)`, or `(result = fit, restart = false)` to continue from a fit |
 | `control_inla` | `control.inla`'s other entries, with `_` for `.`: e.g. `(h = 0.002, tolerance = 0.001, optimise_strategy = "plain", stencil = 7, interpolator = "gaussian")` (see [`ControlINLA`](@ref IntegratedNestedLaplaceApproximation.ControlINLA)); [`refit`](@ref) is `inla.rerun` |
 | `control_predictor` | `control.predictor = list(A = ..., link = ..., quantiles = ..., cdf = ...)`: `(A = A, link = 1, quantiles = [0.5], cdf = [0])`; or pass an [`INLAStack`](@ref) as `data`. The fitted values' cdf columns are at `g⁻¹(c)`, as in R-INLA |
-| `control_expert` | `control.expert`'s `globalconstr`: `(globalconstr = (A = A, e = e),)`, constraints `A x = e` on the whole latent field (see [`global_constraints`](@ref IntegratedNestedLaplaceApproximation.global_constraints)); and `disable.gaussian.check`: `(disable_gaussian_check = true,)` |
+| `control_expert` | `control.expert`'s `globalconstr`: `(globalconstr = (A = A, e = e),)`, constraints `A x = e` on the whole latent field (see [`global_constraints`](@ref IntegratedNestedLaplaceApproximation.global_constraints)); `disable.gaussian.check`: `(disable_gaussian_check = true,)`; and `jp` (`inla.jp.define(f)`): `(jp = f,)`, the joint log prior `f(θ)` of all the hyperparameters on the internal scale, in place of their own priors (see [`inla`](@ref)) |
 | `control_update` | `control.update = list(result = fit)`: `(result = fit,)`, an earlier fit's posterior of the hyperparameters as their joint prior ([`ThetaUpdatePrior`](@ref)) |
 
 Missing responses become predictions: their rows appear in
@@ -66,6 +66,16 @@ Missing responses become predictions: their rows appear in
 | `mec`, `meb` | `MEC(; scale)`, `MEB(; scale)` with `values = w` |
 | `prw2` | `PRW2()` |
 | `clinear`, `sigm`, `revsigm`, `log1exp`, `logdist` | `CLinear(; range)`, `Sigm()`, `RevSigm()`, `Log1Exp()`, `LogDist()` |
+
+R-INLA's `2diid`, which its documentation calls obsolete, is not ported. It
+is `iid2d` with a prior for each hyperparameter, `loggamma(1, 5e-5)` for
+both log precisions and `normal(0, 0.15)` for the correlation's internal
+value, and each unit's two nodes adjacent (`2j - 1` and `2j`): under
+`ExactNumerics`, `IID2D(n; hyper = [LogGamma(1, 5e-5), LogGamma(1, 5e-5), GaussianPrior(0, 0.15)])`
+fits the same model with unit `j`'s nodes at `j` and `n/2 + j`. Under
+`INLACompat`, `iid2d` … `iid5d` and `iidkd` take only their Wishart priors,
+as in R-INLA, which evaluates the first hyperparameter's prior at all of
+them.
 
 `control_group` takes `GroupExchangeable()`, `GroupExchangeablePos()`,
 `GroupAR1()`, `GroupAR(p)`, `GroupRW1()`, `GroupRW2()`, `GroupBesag(graph)` or
@@ -396,6 +406,24 @@ r = refit_cpo(r)                   # or refit_cpo(r; idx = [5, 18])
 
 R-INLA's own `inla.cpo` changes nothing in its default compact mode, whose
 refits keep the observation.
+
+The compact CPO divides the predictor's Gaussian marginal by the
+likelihood, which fails where the likelihood falls off much faster than the
+marginal's tails: the gamma-count counts of a model with strong
+overdispersion, or counts each with its own random effect. Where it fails,
+`ExactNumerics` takes the CPO and PIT of the Gaussian approximation without
+the observation, as GCPO's singleton groups (`gcpo = GCPOOptions()`)
+compute them, and keeps the failure flag, which `refit_cpo` acts on. For a
+gamma-count regression of the satellites of 173 horseshoe crabs, whose
+compact CPOs fail for 129 counts, the log score is then GCPO's, 382.04,
+against 382.31 with refits of those counts (and 862.95 from the failed
+densities). Under `INLACompat` the values are R-INLA's: its gamma-count
+likelihood, whose probabilities are clamped at `2⁻²³`, gives compact CPOs
+without failures, but biased (387.10). Not every wrong compact CPO is
+flagged, in R-INLA or here: in a Poisson model with an `iid` effect for
+each crab, 171 of the 173 fail, and the CPOs of the other two, counts of 14
+and 15, are 3.7 and 115 times below those of refits. GCPO is the safer
+criterion for such models.
 
 [`conflict_pvalues`](@ref) (R-INLA's `inla.cut`) checks groups of observations for
 conflict with the rest of the data by node splitting: for each value of a

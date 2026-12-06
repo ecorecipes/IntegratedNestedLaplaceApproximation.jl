@@ -1,5 +1,5 @@
 """
-    inla_reordering(Q; global_node_factor = 2.0, global_node_degree = typemax(Int32))
+    inla_reordering(Q; global_node_factor = 2.0, global_node_degree = typemax(Int32), ties = nothing)
 
 R-INLA's fill-reducing ordering of the graph of the symmetric sparse matrix
 `Q` (its stored off-diagonal entries), as a permutation `p`: `Q[p, p]` is
@@ -19,7 +19,9 @@ for small subgraphs.
 
 METIS is that of R-INLA's binaries, 5.2.1, ported to Julia (`Metis521`)
 with the C library random numbers of R-INLA's macOS build, so that the
-ordering is R-INLA's.
+ordering is R-INLA's. It orders equal keys by glibc's quicksort, from
+INLACompatGPL, through the hooks ([`gpl_backend`](@ref)); `ties` names
+another backend for them (`MITBackend()`: by value).
 
 With global nodes, R-INLA's own code (smtp-taucs.c:713) writes the other
 nodes' ordering inverted and in the numbering of the subgraph, which is not
@@ -30,16 +32,16 @@ others, which form a path) and `control.inla = list(global.node.factor =
 default settings fit. This function gives the intended ordering.
 """
 function inla_reordering(Q::SparseMatrixCSC; global_node_factor::Real = 2.0,
-                         global_node_degree::Integer = typemax(Int32))
+                         global_node_degree::Integer = typemax(Int32), ties = nothing)
     n = size(Q, 1)
     G = offdiagonal_pattern(Q)
     degree = diff(G.colptr)
     maximum(degree; init = 0) == 0 && return collect(1:n)
     limit = min(trunc(Int, (n - 1) * global_node_factor), global_node_degree)
-    maximum(degree) >= limit || return metis_nodend(G)
+    maximum(degree) >= limit || return metis_nodend(G; ties)
     local_nodes = findall(<(limit), degree)
     global_nodes = findall(>=(limit), degree)
-    p = isempty(local_nodes) ? Int[] : local_nodes[metis_nodend(G[local_nodes, local_nodes])]
+    p = isempty(local_nodes) ? Int[] : local_nodes[metis_nodend(G[local_nodes, local_nodes]; ties)]
     # GMRFLib sorts them with a stable sort, so ties keep their order.
     return append!(p, global_nodes[sortperm(degree[global_nodes]; alg = MergeSort)])
 end
@@ -55,4 +57,4 @@ end
 # METIS_NodeND on the off-diagonal pattern G, whose adjacency lists are
 # sorted, as GMRFLib passes them, with GMRFLib's options (taucs_ccs_metis5,
 # smtp-taucs.c). METIS's `perm` maps new to old indices.
-metis_nodend(G::SparseMatrixCSC) = first(Metis521.nodend(G.colptr, rowvals(G)))
+metis_nodend(G::SparseMatrixCSC; ties = nothing) = first(Metis521.nodend(G.colptr, rowvals(G); ties))

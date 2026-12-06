@@ -268,17 +268,23 @@ end
 const LOG_2PI_GMRFLIB = 1.8378770664093453
 
 """
-    gmrflib_logdensity_at_zero(p::GMRFLibProblem)
+    gmrflib_logdensity_at(p::GMRFLibProblem, rows, x)
+    gmrflib_logdensity_at_zero(p::GMRFLibProblem, rows)
 
-The log-density of the constrained Gaussian at `x = 0` as `GMRFLib_evaluate`
-computes it: `-½ n log 2π + ½ log|Q| - ½ μᵀQμ` with the quadratic form by
-`GMRFLib_Qx` and `GMRFLib_ddot`, then the constraints' terms
-`-½ log|AAᵀ| + ½ nc log 2π + ½ log|AQ⁻¹Aᵀ + δI| + ½ tᵀ(AQ⁻¹Aᵀ + δI)⁻¹t`,
-`t = Aμ - e`, with the fused multiply-adds of R-INLA's compiled code.
+The log-density of the constrained Gaussian at `x` (or at `x = 0`) as
+`GMRFLib_evaluate` computes it, `rows` its precision by rows: `-½ n log 2π +
+½ log|Q| - ½ (x - μ)ᵀQ(x - μ)` with the quadratic form by `GMRFLib_Qx` and
+`GMRFLib_ddot`, then the constraints' terms `-½ log|AAᵀ| + ½ nc log 2π +
+½ log|AQ⁻¹Aᵀ + δI| + ½ tᵀ(AQ⁻¹Aᵀ + δI)⁻¹t`, `t = Aμ - e`, with the fused
+multiply-adds of R-INLA's compiled code. `μ` is the unconstrained mean, and
+the constraints' terms do not depend on `x`.
 """
-function gmrflib_logdensity_at_zero(p::GMRFLibProblem, rows::SparseMatrixCSC{Float64, Int})
+gmrflib_logdensity_at_zero(p::GMRFLibProblem, rows::SparseMatrixCSC{Float64, Int}) =
+    gmrflib_logdensity_at(p, rows, zeros(length(p.mean)))
+
+function gmrflib_logdensity_at(p::GMRFLibProblem, rows::SparseMatrixCSC{Float64, Int}, x::AbstractVector{Float64})
     n = length(p.mean)
-    xx = 0.0 .- p.mean
+    xx = x .- p.mean
     sqrterm = gmrflib_ddot(gmrflib_Qx(rows, xx), xx)
     value = fma(-0.5, sqrterm, fma(-0.5 * n, LOG_2PI_GMRFLIB, p.log_normc))
     c = p.constraint

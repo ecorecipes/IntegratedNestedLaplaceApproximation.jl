@@ -252,7 +252,10 @@ end
 on the model's [`CompatPreopt`](@ref): the linear predictor, the
 likelihood's expansion, the precision and linear term, the factorisation
 and the constrained mean of each iteration in R-INLA's order, and
-`log π̃(θ | y)` from the last iteration's Gaussian approximation.
+`log π̃(θ | y)` from the last iteration's Gaussian approximation: from the
+expansion at 0, or for all-Gaussian data from the log densities at the mode
+([`CompatNewtonLogDensity`](@ref) and `gmrflib_logdensity_at`), as
+R-INLA with the fixes does (fix/131-gaussian-data-large-precision-loses-digits).
 
 Where an iteration's precision is not positive definite (its first diagonal
 element negative, which R-INLA's tabulation tests, or its factorisation
@@ -320,9 +323,16 @@ function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::Abstr
         end
         newton_update!(x, step, x̂, setting.numerics)
         if converged
-            setting.gaussian_data && (a = compat_gaussian_data_constants(setting, pre, x))
-            lp = ((gmrflib_dsum(a) - gmrflib_logdensity_at_zero(problem, sparse(Q'))) +
-                  compat_mean_constant(model, setting.full)) + log_extra(model, setting.θ, setting.numerics)
+            lp = if setting.gaussian_data
+                # R-INLA with the fixes takes all-Gaussian data's log density at the mode, with the diagonal
+                # of the caller (not the trust region's damping): the same as the expansion's at 0 in exact
+                # arithmetic, without its cancellation (fix/131-gaussian-data-large-precision-loses-digits)
+                F = CompatNewtonLogDensity(setting, pre, added_diagonal(setting, nothing, N))
+                F(x̂) - gmrflib_logdensity_at(problem, sparse(Q'), x̂)
+            else
+                gmrflib_dsum(a) - gmrflib_logdensity_at_zero(problem, sparse(Q'))
+            end
+            lp = (lp + compat_mean_constant(model, setting.full)) + log_extra(model, setting.θ, setting.numerics)
             Qfull = with_values(s, compat_full_values(pre, Q, nnz(s.pattern)))
             g = try
                 ConditionedGaussian(Qfull, SparseCholesky(Qfull, true), compat_linear_term(pre, b, setting.bp),
@@ -370,7 +380,10 @@ program computes it: the log-likelihood of each observation at its
 predictor, in the order of the predictor, accumulated as `fma(dᵢ, vᵢ, L)`;
 for each node `i`, `v = (Qᵢᵢ + cᵢ)xᵢ` and `v = fma(Qᵢⱼ, xⱼ, v)` over its
 neighbours `j` in R-INLA's graph (ascending), `q = fma(xᵢ, v, q)` and
-`l = fma(bᵢ, xᵢ, l)`; then `fma(-0.5, q, L + l)`.
+`l = fma(bᵢ, xᵢ, l)`; then `fma(-0.5, q, L + l)`. `Qᵢⱼ` is the model's
+value at the ordered pair, which below the diagonal is not the value above
+to the bit where its Qfunc's arithmetic depends on the order of its
+arguments ([`compat_transposed_precision`](@ref)).
 """
 struct CompatNewtonLogDensity{S <: NewtonSetting}
     setting::S
@@ -380,6 +393,47 @@ struct CompatNewtonLogDensity{S <: NewtonSetting}
     neighbours::Vector{Vector{Int}}
     prior_values::Vector{Vector{Float64}}
     c::Vector{Float64}
+end
+
+"""
+    compat_transposed_precision(model, θ, numerics)
+
+R-INLA's Qfunc of `model` at every ordered pair (row, column) of its
+precision's pattern, where its arithmetic depends on the order of its
+arguments, so that below the diagonal its value is not the value above to
+the bit (`spde3`); `nothing` for the models whose Qfunc is symmetric, the
+default. A term's ([`LatentTerm`](@ref)) wraps its model's as its precision
+does. The prior's quadratic form of [`CompatNewtonLogDensity`](@ref)
+evaluates the Qfunc at both orders.
+"""
+compat_transposed_precision(::AbstractLatentModel, θ, numerics::Numerics) = nothing
+function compat_transposed_precision(t::LatentTerm, θ, numerics::Numerics)
+    θm, θg = split_theta(t, θ)
+    Q = compat_transposed_precision(t.model, θm, numerics)
+    Q === nothing && return nothing
+    t.group === nothing || (Q = kron(group_precision(t.group, θg, numerics), Q))
+    t.nrep > 1 && (Q = kron(sparse(1.0I, t.nrep, t.nrep), Q))
+    return Q
+end
+
+# The prior's values on the model's pattern with, below the diagonal, the
+# terms' Qfunc at those ordered pairs (compat_transposed_precision); `nothing`
+# where every term's Qfunc is symmetric.
+function compat_transposed_prior_values(setting::NewtonSetting)
+    model = setting.model
+    s = model.structure
+    nobs = length(model.observations)
+    values = nothing
+    for (k, (t, θ)) in enumerate(zip(model.terms, setting.full[(nobs + 1):end]))
+        QT = compat_transposed_precision(t, θ, setting.numerics)
+        QT === nothing && continue
+        values === nothing && (values = copy(setting.prior_values))
+        support = s.supports[k]
+        for (i, j, v) in zip(findnz(QT)...)
+            i > j && (values[pattern_position(s.pattern, support[i], support[j])] = v)
+        end
+    end
+    return values
 end
 
 function CompatNewtonLogDensity(setting::NewtonSetting, pre::CompatPreopt, adds)
@@ -393,6 +447,7 @@ function CompatNewtonLogDensity(setting::NewtonSetting, pre::CompatPreopt, adds)
     prior_diagonal = zeros(n)
     neighbours = [Int[] for _ in 1:n]
     prior_values = [Float64[] for _ in 1:n]
+    lower = compat_transposed_prior_values(setting)
     for j in 1:n, q in nzrange(P, j)
         i = rowvals(P)[q]
         p = pre.latent[q]
@@ -401,7 +456,7 @@ function CompatNewtonLogDensity(setting::NewtonSetting, pre::CompatPreopt, adds)
             prior_diagonal[i] = v
         else
             push!(neighbours[j], i)
-            push!(prior_values[j], v)
+            push!(prior_values[j], p > 0 && lower !== nothing ? lower[pattern_position(model.structure.pattern, j, i)] : v)
             push!(neighbours[i], j)
             push!(prior_values[i], v)
         end
@@ -452,23 +507,6 @@ function compat_uphill_step(F::CompatNewtonLogDensity, x, x̂, step)
         step *= 0.5
     end
     return step
-end
-
-# gaussian_data_constants on the compat predictor of the new point.
-function compat_gaussian_data_constants(setting, pre::CompatPreopt, x)
-    model = setting.model
-    η = compat_likelihood_predictor(pre, x)
-    a = zeros(likelihood_rows(pre))
-    for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
-        aux = observation_aux(block.aux, i)
-        o = model.offset[row]
-        scales = observation_scales(model, setting.full, k)
-        f(t) = scales === nothing ? loglik(block.likelihood, block.y[i], o + t, setting.full[k], aux, setting.numerics) :
-               lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], t, setting.full[k], aux, setting.numerics)
-        f0, df, ddf = inla_three_point_derivatives(f, η[row])
-        a[row] = first(inla_taylor_coefficients(f0, df, ddf, η[row], block.weights[i]))
-    end
-    return a
 end
 
 # The diagonal entry of node i in the pre-opt pattern.

@@ -124,7 +124,10 @@ the average degree pruned and ordered last. Returns `(perm, iperm)`: vertex
 `perm[k]` is ordered k-th, and `iperm[v]` is vertex v's position.
 """
 function nodend(xadj::AbstractVector{<:Integer}, adjncy::AbstractVector{<:Integer}; seed::Integer = 2704,
-                nseps::Integer = 4, compress::Bool = true, pfactor::Integer = 200, no2hop::Bool = false)
+                nseps::Integer = 4, compress::Bool = true, pfactor::Integer = 200, no2hop::Bool = false,
+                ties = nothing)
+    ties === nothing ||
+        return Base.ScopedValues.with(() -> nodend(xadj, adjncy; seed, nseps, compress, pfactor, no2hop), TIE_ORDER => ties)
     xadj, adjncy = Vector{Int}(xadj), Vector{Int}(adjncy)
     n = length(xadj) - 1
     ctrl = Ctrl(; seed = seed, nseps = nseps, compress = compress, no2hop = no2hop)

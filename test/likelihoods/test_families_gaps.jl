@@ -257,6 +257,12 @@ end
     nb(t) = logpdf(NegativeBinomial(3.0, 3.0 / (3.0 + exp(t))), 4)
     @test f1 ≈ ForwardDiff.derivative(nb, 0.8) rtol = 1e-9
     @test f2 ≈ ForwardDiff.derivative(t -> ForwardDiff.derivative(nb, t), 0.8) rtol = 1e-8
+    # At a small precision the integral reaches where E λ underflows, whose
+    # derivatives are finite (y = 0 gave NaN, and a fit ended at a wrong mode).
+    _, z1, z2 = only.(loglik_derivatives(m, [0], [0.5], [log(0.3)], (E = 1.0,), AutomaticDerivatives()))
+    nb0(t) = logpdf(NegativeBinomial(0.3, 0.3 / (0.3 + exp(t))), 0)
+    @test z1 ≈ ForwardDiff.derivative(nb0, 0.5) rtol = 1e-8
+    @test z2 ≈ ForwardDiff.derivative(t -> ForwardDiff.derivative(nb0, t), 0.5) rtol = 1e-7
     # mloggamma divides the mean by G.
     @test loglik(Mix(Poisson(), :mloggamma), 4, 0.8, [log(3.0)], (E = 1.0,)) ≈
           log(quadgk(g -> pdf(Poisson(exp(0.8) / g), 4) * pdf(Gamma(3.0, 1 / 3.0), g), 0, Inf)[1]) rtol = 1e-10
