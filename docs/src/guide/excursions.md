@@ -23,7 +23,7 @@ package ports the methods of the R package excursions (Bolin and Lindgren
 | The same for a fitted model (EB, QC) | `contourmap.inla` | [`contour_map(fit, name)`](@ref contour_map(::AbstractRNG, ::INLAResult, ::AbstractString)) |
 | The sets on a continuous domain (a triangulation or a lattice) | `continuous` | [`continuous_sets`](@ref) |
 | Gaussian probabilities of boxes, on a sparse precision | `gaussint` | [`gaussian_probability`](@ref) |
-| Marginal variances of a sparse precision | `excursions.variances` | `diag(qinv(Q))` ([`qinv`](@ref)) |
+| Marginal variances of a sparse precision | `excursions.variances` | `Vector(diag(qinv(Q)))` ([`qinv`](@ref)) |
 
 Not ported: the Monte Carlo versions (`excursions.mc`, `contourmap.mc`),
 simultaneous confidence bands (`simconf` and its versions), the contour

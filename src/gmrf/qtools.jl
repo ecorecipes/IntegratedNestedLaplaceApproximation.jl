@@ -87,9 +87,14 @@ dissection, which `inla.qinv` uses whatever `reordering` says, as R-INLA
 does), with each constraint scaled to a largest entry of one and `√ε` added
 to the diagonal of `A Q⁻¹ Aᵀ`.
 
+The result is a sparse matrix, as R-INLA's is, so its `diag` is a
+`SparseVector` (SparseArrays' convention); `Vector(diag(qinv(Q)))` gives
+the marginal variances as a dense vector.
+
 ```julia
 Q = spdiagm(-1 => fill(-1.0, 9), 0 => fill(2.5, 10), 1 => fill(-1.0, 9))
 qinv(Q)                                        # Q⁻¹ on the tridiagonal pattern
+Vector(diag(qinv(Q)))                          # the marginal variances
 qinv(Q; constr = (A = ones(1, 10), e = [0.0])) # under the sum-to-zero constraint
 ```
 """
