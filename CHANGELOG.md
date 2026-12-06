@@ -101,6 +101,23 @@ gates CI.
   `inla(...; safe = true)` (R-INLA's default) then refits once from the
   mode, as R-INLA's `inla.rerun` does, and both runs are R-INLA's bit for
   bit. `refit` takes `safe` too.
+- **A joint prior of the hyperparameters, as R-INLA's `control.expert$jp`.**
+  `control_expert = (jp = f,)` replaces the free hyperparameters' own priors
+  by `f(θ)`, the log density of all of them at their internal values.
+  `f(θ, names)` also receives their names, as R-INLA passes `theta.desc`,
+  and a `UserPrior` serves too. As in R-INLA, a fit takes `jp` or
+  `control_update`, not both. A joint prior used to need an undocumented
+  `control_update = (result = UserPrior(f, n),)`.
+- **SPDE terms indexed by mesh node.** In `f(i, spde)`, one column of
+  integers indexes a planar, spherical or 3-D SPDE field by node, as
+  R-INLA's `f(i, model = spde)` does, without a projector matrix or a
+  stack. The column used to be read as points, and the fit failed. Points,
+  and two or three coordinate columns, are still coordinates. Under
+  `INLACompat` such a fit is R-INLA's bit for bit.
+- **Plots recipes for geometries.** With Plots loaded, `plot` draws a
+  `Polygon`, or a vector of them, as a shape of all its rings, a `Polyline`
+  as a path and a `MultiPoint` as a scatter. The recipes are an extension
+  on RecipesBase, which Plots loads.
 - **Smaller additions.**
 
   - StatsModels' `@formula` is re-exported, the binding that GLM.jl and
@@ -111,6 +128,17 @@ gates CI.
     survival terms.
   - `MergedFits` has a compact `show`, and `AveragedFits` and
     `MetropolisFits` show the hyperparameters' summaries.
+  - `hexagon_lattice` takes the boundary `Segments` that `nonconvex_hulls`
+    returns, as fmesher's `fm_hexagon_lattice` takes `fm_extensions`'
+    hulls.
+  - `smoothed_density` takes a `PosteriorMarginal`.
+  - `Inflated` takes its number of covariates from its priors or its data,
+    and `CumulativeOrdinal` its number of classes from a
+    `DirichletCutpoints` prior, so that neither needs to be given.
+  - `logdensity`, `wishart_logdensity` and `scale_model_internal` are
+    exported.
+  - R-INLA's obsolete `2diid` is `IID2D` with a prior for each
+    hyperparameter, as the INLA guide shows.
 
 ### Fixed
 
@@ -151,6 +179,37 @@ gates CI.
   mean of its random-walk baseline's precision came out at 1.4e13, against
   R-INLA's 9809. The extrapolated slope is now bounded, and the mean is
   9877. `INLACompat` keeps R-INLA's extrapolation.
+- **Failed compact CPOs take the Gaussian approximation's values.** Under
+  `ExactNumerics`, where an observation's leave-one-out density fails, its
+  CPO and PIT now come from the Gaussian approximation without it, as
+  GCPO's singleton groups compute them. The failure flag stays, for
+  `refit_cpo`. The failed densities gave values far off: for a gamma-count
+  regression of 173 horseshoe crabs' satellites, a log score of 862.95,
+  against 382.04 now and 382.31 with refits. `INLACompat` keeps R-INLA's
+  values. The INLA guide notes that some wrong compact CPOs carry no flag,
+  in R-INLA or here, and that GCPO is then the safer criterion.
+- **The GMRF tools work without the companion.** `qsolve` and `qreordering`
+  reorder the graph by R-INLA's METIS, whose sort of ties is a hook of
+  INLACompatGPL. Without the companion they threw a
+  `CompanionRequiredError`, even under `ExactNumerics`. METIS's ties now
+  follow the caller's numerics, and `qinv`, `qsolve`, `qsample` and
+  `scale_model_internal` follow their numerics' policy.
+- **Hyperparameters' marginals on bounded scales.** `RangeTransform`,
+  `ExchangeableTransform` and `HurstTransform` map ±∞ to the ends of their
+  ranges. The user-scale densities of a GEV tail or a Hurst parameter were
+  0 everywhere. `pdf` of `transform_marginal` no longer throws for
+  σ = 1/√τ under the default gamma prior.
+- **Poisson counts at exposure 0, and Poisson mixtures at their mode.**
+  Under `ExactNumerics` the Poisson log-likelihood comes from log λ, as
+  R-INLA computes it. Both numerics accept a count at exposure 0, a point
+  of a point process, as R-INLA's `poisson` does. The derivatives stay
+  finite where Eλ underflows, so that `Mix(Poisson(), :loggamma)` fits no
+  longer stop at wrong modes.
+- **`StochVol(NormalInverseGaussian)` fits large returns.** Its density is
+  computed in logs, with the Bessel function's asymptotic expansion far
+  out. Distributions' density underflowed to 0 for a large return at a
+  small variance, such as the NYSE's in 1987, and threw an
+  `AmosException` further out.
 - **`INLACompat` fits that differed from R-INLA's now match them.**
 
   - A term's own matrix `A` whose rows do not sum to one, such as
@@ -165,6 +224,10 @@ gates CI.
     cut-points, is added where R-INLA adds it.
   - Zero `f()` weights are left out of the predictor matrix, as R-INLA
     leaves them out, so that the graph and the last bits are R-INLA's.
+  - An explicit CCD design's marginal likelihood is R-INLA's: the Gaussian
+    integral with the skewness corrections, which is its Gaussian estimate.
+    `INLACompat` summed the design's weights, as R-INLA does for its other
+    designs.
 - **Other fixes.**
 
   - Missing `f()` weights count as zero, as R-INLA's `NA` weights do. The
@@ -181,6 +244,13 @@ gates CI.
     loglog links stopped the Newton iterations.
   - A fit's printed summary counts one hyperparameter, node or run in the
     singular.
+  - `findall(in(polygon), points)` works, as
+    `findall(p -> p in polygon, points)` did.
+  - `refit` of an `ExactNumerics` fit no longer warns that R-INLA's tighter
+    optimiser settings are ignored. It warns only of the user's own
+    settings that it drops.
+  - Under `INLACompat`, `iid2d` to `iid5d` and `iidkd` with a prior other
+    than their Wishart prior raise an `ArgumentError`, not a `FieldError`.
 
 ### R-INLA's fixes under `INLACompat`
 
@@ -254,7 +324,10 @@ gates CI.
   - R-INLA's survival terms deep in their tails;
   - its safe mode;
   - `control.update` with Wishart priors;
-  - AR(1)'s mean, free and fixed.
+  - AR(1)'s mean, free and fixed;
+  - Poisson counts at exposure 0, SPDE terms indexed by node, R-INLA's
+    `2diid` and an explicit CCD design's marginal likelihood;
+  - compact CPOs that fail, against GCPO.
 
 ### Documentation
 
