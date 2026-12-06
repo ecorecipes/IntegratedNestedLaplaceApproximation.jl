@@ -287,11 +287,24 @@ treats Gaussian observations with the identity link as any others: Newton
 iterations rather than one exact step, and the VB correction (R-INLA's
 `disable.gaussian.check`, the model's `gaussian_check = false`).
 
+`control_expert = (jp = f,)` is R-INLA's `control.expert = list(jp =
+inla.jp.define(f))`: a joint prior of all the free hyperparameters, in place
+of their own priors. `f(θ)` returns its log density at the internal values
+`θ`, in the order of `fit.internal_summary_hyperpar`; `f(θ, names)` also
+receives their names. A [`UserPrior`](@ref) of them all serves too.
+
+```julia
+# independent N(0, 1) priors on the two log precisions, and a penalty on their difference
+jp(θ) = -0.5 * (θ[1]^2 + θ[2]^2 + 4 * (θ[1] - θ[2])^2)
+inla(formula, data; control_expert = (jp = jp,))
+```
+
 `control_update = (result = fit,)` is R-INLA's `control.update =
 list(result = fit)`: the posterior of the hyperparameters of an earlier fit
 of a model with the same hyperparameters is their joint prior, in place of
 their own priors (see [`ThetaUpdatePrior`](@ref), which `result` can also
-be).
+be). A fit takes `control_update` or `control_expert`'s `jp`, not both, as
+R-INLA does.
 
 `control_predictor = (A = A,)` is R-INLA's `control.predictor = list(A = A)`
 (see [`INLAStack`](@ref)): the formula's predictor `η` (fixed effects and
@@ -395,16 +408,20 @@ function compile(formula::StatsModels.FormulaTerm, data; random::AbstractVector 
     lp_index = scales === nothing ? zeros(Int, length(response)) : [k == 0 ? 0 : searchsortedfirst(used, k) for k in scales]
     observations = observation_blocks(family, index, response, aux_data, obs_weights; lp_scale = lp_index)
     constraints = global_constraints(control_expert, random, latent_terms, length(names))
-    theta_prior = update_prior(control_update)
+    theta_prior = theta_joint_prior(control_update, control_expert)
     model = model_ini(LatentGaussianModel(latent_terms, fixed, A, observations; offset = model_offset,
                                           constraints = constraints, n_apredictor = pA === nothing ? 0 : m,
                                           lp_scale = [lp_scale_hyperparameter(k, control_lp_scale) for k in used],
                                           theta_prior = theta_prior,
                                           gaussian_check = !get(control_expert, :disable_gaussian_check, false)),
                       numerics)
+    if haskey(control_expert, :jp)
+        theta_prior = expert_joint_prior(control_expert.jp, theta_names(model))
+        model = with_theta_prior(model, theta_prior)
+    end
     nprior = ntheta_prior(theta_prior)
     nprior === nothing || nprior == ntheta(model) ||
-        throw(DimensionMismatch("control_update's prior is of $nprior hyperparameters, the model has $(ntheta(model))"))
+        throw(DimensionMismatch("the joint prior is of $nprior hyperparameters, the model has $(ntheta(model))"))
     links = predictor_links(get(control_predictor, :link, nothing), observations, aux_data, m, n, pA !== nothing)
     return CompiledModel(model, names, term_values, response, pA === nothing ? 0 : m, links, terms, random_terms,
                          term_layouts, indexed)

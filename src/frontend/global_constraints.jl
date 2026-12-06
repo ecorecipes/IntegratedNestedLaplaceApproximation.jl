@@ -21,9 +21,9 @@ global constraints (only for their own constraints).
 """
 function global_constraints(control_expert::NamedTuple, random::AbstractVector, latent_terms::AbstractVector,
                             nfixed::Integer)
-    unknown = setdiff(keys(control_expert), (:globalconstr, :disable_gaussian_check))
+    unknown = setdiff(keys(control_expert), (:globalconstr, :disable_gaussian_check, :jp))
     isempty(unknown) || throw(ArgumentError("unsupported control_expert options $(Tuple(unknown)); " *
-                                            "the package's are `globalconstr` and `disable_gaussian_check`"))
+                                            "the package's are `globalconstr`, `disable_gaussian_check` and `jp`"))
     gc = get(control_expert, :globalconstr, nothing)
     (gc === nothing || get(gc, :A, nothing) === nothing) && return nothing
     haskey(gc, :e) || throw(ArgumentError("control_expert's globalconstr needs the right-hand sides `e` of `A x = e`"))

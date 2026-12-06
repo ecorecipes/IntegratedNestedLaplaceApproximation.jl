@@ -49,7 +49,41 @@ end
 
 # The number of hyperparameters of a joint prior of them all (nothing if unknown).
 ntheta_prior(p::ThetaUpdatePrior) = length(p.mode)
+ntheta_prior(p::UserPrior) = p.ntheta
 ntheta_prior(p) = nothing
+
+"""
+    ExpertJointPrior(f, names)
+
+R-INLA's `control.expert = list(jp = inla.jp.define(f))`: the joint log prior
+of all the free hyperparameters on the internal scale, `f(θ)`, or
+`f(θ, names)` with their internal names (R-INLA's `.theta.desc`), in place
+of their own priors. [`inla`](@ref)'s `control_expert = (jp = f,)` makes it,
+with the model's names.
+"""
+struct ExpertJointPrior{F}
+    f::F
+    names::Vector{String}
+end
+
+logdensity(p::ExpertJointPrior, θ::AbstractVector, ::Numerics = ExactNumerics()) =
+    applicable(p.f, θ, p.names) ? p.f(θ, p.names) : p.f(θ)
+
+# The joint prior of control_expert's `jp` (a function, or a joint prior of
+# all the hyperparameters such as a UserPrior) for a model with
+# hyperparameters `names`.
+expert_joint_prior(f::Function, names) = ExpertJointPrior(f, collect(String, names))
+expert_joint_prior(p, names) = p
+
+# control_update's or control_expert's joint prior of all the hyperparameters
+# (R-INLA takes one at a time).
+function theta_joint_prior(control_update::NamedTuple, control_expert::NamedTuple)
+    prior = update_prior(control_update)
+    haskey(control_expert, :jp) && prior !== nothing &&
+        throw(ArgumentError("control_expert's jp and control_update's result each replace the hyperparameters' " *
+                            "priors: give one"))
+    return prior
+end
 
 # control_update's joint prior of the hyperparameters: `result`, a fit (whose
 # posterior it is) or the prior itself; nothing for a fit without
