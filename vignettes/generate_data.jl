@@ -241,6 +241,33 @@ const generators = Dict{String, Function}(
         y = basis(mesh, loc) * field .+ 0.2 .* randn(rng, size(loc, 1))
         out(DataFrame(x = loc[:, 1], y = loc[:, 2], value = round.(y; digits = 6)), dir, "points.csv")
     end,
+    # Preferential sampling, after Krainski et al. (2019, sections 4.1 and
+    # 4.3): on the square (0, 3)^2, a log-Gaussian Cox process with log
+    # intensity 3 + S(s), S a Matern field (nu = 1) of variance 0.2 and range
+    # 1.2, simulated by thinning a Poisson process of rate exp(3 + 4 sd(S));
+    # at its points, marks 10 + S(s) / (-2) with noise of precision 16. The
+    # field, drawn jointly at the candidate points and on a 31 x 31 lattice
+    # of the square, is written on the lattice for the maps.
+    "61_preferential_sampling" => function ()
+        rng = Xoshiro(20261204)
+        dir = "61_preferential_sampling"
+        beta0, variance, range = 3.0, 0.2, 1.2
+        rate = exp(beta0 + 4 * sqrt(variance))
+        n = rand(rng, Poisson(9 * rate))
+        candidates = 3 .* rand(rng, n, 2)
+        lattice = [(x, y) for y in 0:0.1:3 for x in 0:0.1:3]
+        locations = vcat([(candidates[i, 1], candidates[i, 2]) for i in 1:n], lattice)
+        m = length(locations)
+        distance = [hypot(a[1] - b[1], a[2] - b[2]) for a in locations, b in locations]
+        Σ = variance .* reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), m, m)
+        S = cholesky(Symmetric(Σ)).L * randn(rng, m)
+        keep = rand(rng, n) .< exp.(beta0 .+ S[1:n]) ./ rate
+        marks = 10 .+ S[1:n][keep] ./ -2 .+ randn(rng, count(keep)) ./ 4
+        out(DataFrame(x = round.(candidates[keep, 1]; digits = 6), y = round.(candidates[keep, 2]; digits = 6),
+                      value = round.(marks; digits = 6)), dir, "points.csv")
+        out(DataFrame(x = first.(lattice), y = last.(lattice), field = round.(S[(n + 1):end]; digits = 6)), dir,
+            "field.csv")
+    end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
     # or 1, from a beta distribution with logit mean -0.5 + 2.5z and precision
