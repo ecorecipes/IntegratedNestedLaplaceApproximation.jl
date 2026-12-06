@@ -663,8 +663,8 @@ function observation_blocks(family, index, response, aux::AbstractDict, weights;
     survival = any(v -> v isa SurvivalTime, response)
     family_rows = [[i for i in eachindex(response) if index[i] == k && !ismissing(response[i])] for k in eachindex(families)]
     likelihoods = map(zip(families, family_rows)) do (f, rows)
-        f isa AbstractLikelihood && return f
         y = [response[i] for i in rows]
+        f isa AbstractLikelihood && return likelihood_for_data(f, y, keys(aux))
         family = front_end_family(f; survival = survival)
         return Likelihood(family_for_data(family, y, keys(aux)); cure = cure_count(y))
     end

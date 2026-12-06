@@ -19,7 +19,9 @@ value `v` with probability `p`, and otherwise follows `base`:
 The covariates `x` give a second, "simple" linear predictor `s = xᵀβ`
 (R-INLA's `link.simple` model), whose coefficients `β₁, …, β_K` are
 hyperparameters; `K ≤ 10` is the option `covariates`, which the front end
-takes from the responses (an intercept is a constant covariate). With `h`
+takes from the responses (an intercept is a constant covariate), also for a
+likelihood made with priors for some of the coefficients
+(`Likelihood(Inflated(Poisson()); beta2 = GaussianPrior(0, 0.1))`). With `h`
 the link of the option `link_simple` and `g` the likelihood's link:
 
 * `Inflated(base)` (`0poisson`, …): `p = h⁻¹(s)` (logit link by default) and
@@ -93,6 +95,9 @@ const InflatedLikelihood{F, S} = Likelihood{<:InflatedFamily{F, S}}
 function builtin_family(I::Type{Inflated{F, S}}; covariates::Integer = 0,
                         link_simple = S && F !== Binomial ? LogLink() : LogitLink(), variant::Integer = 0,
                         kwargs...) where {F, S}
+    # Coefficients given before the data: at least as many covariates (the
+    # front end takes their number from the responses, likelihood_for_data).
+    covariates == 0 && (covariates = maximum(coefficient_number, keys(kwargs); init = 0))
     check_covariates(I, covariates)
     link_simple isa Link || throw(ArgumentError("link_simple must be a GLM link, not $(link_simple)"))
     v = checked_variant(I, variant, F === NegativeBinomial ? (0:1) : (0:0))
@@ -108,6 +113,23 @@ function family_for_data(f::InflatedFamily{F, S, L}, y, names) where {F, S, L}
     o = covariate_options(Inflated{F, S}, y)
     isempty(o) && return f
     return InflatedFamily{F, S, L}(check_covariates(Inflated{F, S}, o.covariates), f.link_simple, f.variant)
+end
+
+# k of a coefficient `betak`, 0 for other names.
+coefficient_number(name::Symbol) = (m = match(r"^beta(\d+)$", String(name)); m === nothing ? 0 : parse(Int, m[1]))
+
+# A likelihood made before the data, with the number of covariates of its
+# responses and the hyperparameters it was given.
+function likelihood_for_data(ℓ::InflatedLikelihood, y, names)
+    f = family_for_data(ℓ.family, y, names)
+    f.covariates == ℓ.family.covariates && return ℓ
+    defaults, now = default_hyperparameters(ℓ.family), default_hyperparameters(f)
+    given = [k => h for (k, h) in zip(keys(defaults), ℓ.hyperparameters) if h != with_prior_transform(defaults[k])]
+    for (k, _) in given
+        haskey(now, k) || throw(ArgumentError("the responses of $(family_name(f)) have $(f.covariates) covariates, " *
+                                              "but `$k` is given"))
+    end
+    return Likelihood(f; link = ℓ.link, cure = ℓ.ncure, given...)
 end
 
 function default_hyperparameters(f::InflatedFamily{F, S}) where {F, S}

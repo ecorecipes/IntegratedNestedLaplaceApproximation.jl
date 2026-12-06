@@ -55,6 +55,15 @@ end
     @test only(compile(m.formula, m.data; family = Inflated(Poisson())).model.observations).rows == [1, 2, 4]
     wide = DataFrame(a = [1, 2], b = [missing, 3])
     @test @inlaformula(mdata((a, b), 1) ~ 1).response(wide) == mdata([1 missing; 2 3], 1)
+    # A likelihood with priors for some coefficients takes the number of
+    # covariates from the responses too, keeping its priors.
+    vague = GaussianPrior(0, 0.1)
+    @test length(hyperparameters(Likelihood(Inflated(Poisson()); beta2 = vague))) == 2
+    compiled = compile(StatsModels.@formula(Y ~ 1 + x), df; family = Likelihood(Inflated(Poisson()); beta1 = vague))
+    ℓ = only(compiled.model.observations).likelihood
+    @test [h.prior for h in hyperparameters(ℓ)] == [vague, GaussianPrior(0.0, 10.0)]
+    @test_throws ArgumentError compile(StatsModels.@formula(Y ~ 1 + x), df;
+                                       family = Likelihood(Inflated(Poisson()); beta3 = vague))
 end
 
 @testset "Inflated: R-INLA's 0/1-inflated families" begin

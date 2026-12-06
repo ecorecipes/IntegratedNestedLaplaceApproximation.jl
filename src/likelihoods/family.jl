@@ -255,6 +255,11 @@ likelihood.
 """
 family_for_data(f::AbstractFamily, y, names) = f
 
+# A likelihood set up for its responses `y` as family_for_data sets up its
+# family, where the family takes options from the data although made before
+# them, keeping its hyperparameters: `ℓ` by default.
+likelihood_for_data(ℓ::AbstractLikelihood, y, names) = ℓ
+
 """
     gaussian_family(f::AbstractFamily)
 
