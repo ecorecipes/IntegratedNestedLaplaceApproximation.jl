@@ -241,6 +241,32 @@ const generators = Dict{String, Function}(
         y = basis(mesh, loc) * field .+ 0.2 .* randn(rng, size(loc, 1))
         out(DataFrame(x = loc[:, 1], y = loc[:, 2], value = round.(y; digits = 6)), dir, "points.csv")
     end,
+    # Spatially varying coefficients, after Gelfand et al. (2003): at 400
+    # sites drawn uniformly on the square (0, 10)^2, a response
+    # 2 + w0(s) + (1 + w1(s)) x + noise, with x standard normal, w0 and w1
+    # independent Matern fields (nu = 1) of standard deviations 1 and 0.5 and
+    # ranges 4 and 6, and noise of standard deviation 0.3. The fields, drawn
+    # jointly at the sites and on a 41 x 41 lattice of the square, are written
+    # on the lattice for the maps.
+    "60_spatially_varying_coefficients" => function ()
+        rng = Xoshiro(20261204)
+        dir = "60_spatially_varying_coefficients"
+        n = 400
+        sites = 10 .* rand(rng, n, 2)
+        lattice = [(x, y) for y in 0:0.25:10 for x in 0:0.25:10]
+        locations = vcat([(sites[i, 1], sites[i, 2]) for i in 1:n], lattice)
+        m = length(locations)
+        distance = vec([hypot(a[1] - b[1], a[2] - b[2]) for a in locations, b in locations])
+        field(sd, range) = sd .* (cholesky(Symmetric(reshape(matern_cov(1, sqrt(8) / range, distance; d = 2, corr = true),
+                                                             m, m))).L * randn(rng, m))
+        w0, w1 = field(1.0, 4.0), field(0.5, 6.0)
+        x = randn(rng, n)
+        y = 2 .+ w0[1:n] .+ (1 .+ w1[1:n]) .* x .+ 0.3 .* randn(rng, n)
+        out(DataFrame(sx = round.(sites[:, 1]; digits = 6), sy = round.(sites[:, 2]; digits = 6), x = round.(x; digits = 6),
+                      y = round.(y; digits = 6)), dir, "svc.csv")
+        out(DataFrame(sx = first.(lattice), sy = last.(lattice), w0 = round.(w0[(n + 1):end]; digits = 6),
+                      w1 = round.(w1[(n + 1):end]; digits = 6)), dir, "svc_truth.csv")
+    end,
     # Preferential sampling, after Krainski et al. (2019, sections 4.1 and
     # 4.3): on the square (0, 3)^2, a log-Gaussian Cox process with log
     # intensity 3 + S(s), S a Matern field (nu = 1) of variance 0.2 and range
