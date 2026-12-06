@@ -29,7 +29,7 @@ instantiated Julia environment, and R with R-INLA, fmesher, inlabru,
 Matrix, ggplot2, sf, spdep, ragg, callr, jsonlite, knitr and rmarkdown,
 and, for some vignettes, survival, lme4, smcure, boot, mgcv, scales,
 readxl, faraway (1.0.9), glmm (1.4.5), ordinal, betareg (3.2.4), INLAjoint,
-INLABMA, mice and rjags with JAGS (4.3.1) installed on the system;
+INLABMA, mice, terra and rjags with JAGS (4.3.1) installed on the system;
 `export_data.R` also needs spData):
 
 ```bash
@@ -44,6 +44,12 @@ quarto call engine julia stop
 Each render produces Markdown (GFM), HTML and PDF. Render the R vignette
 first, as the Julia vignette's comparison reads its results. `STYLE.md`
 ("Rendering") has the checks to make before committing a render.
+
+If terra reports "Cannot find proj.db" (its macOS binary for R 4.6 does
+not bring PROJ's database), it misreads the coordinate reference systems
+of rasters, and inlabru then evaluates them as missing: point `PROJ_DATA`
+in `_environment.local` (below) at a PROJ database directory, such as
+sf's, `system.file("proj", package = "sf")`.
 
 Warm up before rendering. Quarto captures whatever the first cell prints,
 so a `using` that triggers precompilation writes Julia's `Precompiling

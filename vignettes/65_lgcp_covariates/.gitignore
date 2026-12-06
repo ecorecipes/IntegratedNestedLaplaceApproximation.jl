@@ -1,0 +1,7 @@
+# inlabru's gorillas_sf data and maps (GPL >= 2): written by R/65_lgcp_covariates.qmd when it is rendered.
+nests.csv
+boundary.csv
+mesh_vertices.csv
+mesh_triangles.csv
+covariates.csv
+covariates_extent.csv
