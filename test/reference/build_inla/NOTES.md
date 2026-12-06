@@ -370,14 +370,14 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 515ff58 (build tag
-`26.11.21+fixes-515ff58`), whose code is that of 79cce68, the head of
+program here is that of `fixes` at 3a8d374 (build tag
+`26.11.21+fixes-3a8d374`), whose code is that of 078b6f9, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
-125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003 and 515ff58 129,
-all in the program's C code only). The goldens below were written with the
-program of 0200c03, which differs from 515ff58's only in 118 to 127, 003's
-rest and 129 (`hyper_interpolators`, the one golden 118 changes, was
+125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129 and
+3a8d374 128, all in the program's C code only). The goldens below were
+written with the program of 0200c03, which differs from 3a8d374's only in
+118 to 129 and 003's rest (`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
 d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
@@ -1212,3 +1212,18 @@ test/reference/build_inla/build.sh install check
     out. `iid2d` is bit for bit; `intslope`'s first fit parts from
     R-INLA's at evaluation 18 by 2e-6 in log π̃ (intslope's precision of
     1e8 makes its log density that noisy), so its update agrees to 2e-3.
+
+* **128** (`iniparser_getline()` wrote the terminating `'\0'` one byte past
+  its buffer for every line of `Model.ini` of `BUFSIZ` − 1 characters or
+  more, 1023 on macOS, as `iidkd`'s Wishart parameters): `fix/128-iniparser-getline-heap-overflow`
+  (509101207, one commit on b696fc7), on `fixes` as 3a8d374 (FORK.md in
+  078b6f9), built incrementally from 515ff58's tree (515ff58's program
+  kept). It changes no result: it stops the heap corruption that crashed
+  `inla.run.many()`, and so INLAjoint's `predict()`, in about one run of
+  three. Machine code (515ff58 against 3a8d374): 5,402 functions identical,
+  and `iniparser_getline` alone differs (no floating point). The 59 goldens
+  of `control_update_wishart`, `control_update`, `compat_safe`,
+  `likelihood_criteria_m15` (`criteria_tweedie` among them),
+  `compat_latent2` (`iidkd`'s long line among them), `result_helpers` and
+  `likelihood_families_m15` (the Tweedie and pom goldens among them),
+  written again with 3a8d374's program, are bit-identical to those here.
