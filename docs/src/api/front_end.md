@@ -120,7 +120,7 @@ still work until version 1.0, as deprecated aliases that warn (with
 
 The engine's names (Laplace approximations, sparse precision matrices,
 integration designs and likelihood internals, such as `laplace`,
-`model_gcpo` or `wishart_logdensity`) and the geometry types `Polygon`,
+`model_gcpo` or `loglik`) and the geometry types `Polygon`,
 `Polyline` and `MultiPoint` are public but not exported: qualify them
 (`IntegratedNestedLaplaceApproximation.laplace`) or import them
 (`using IntegratedNestedLaplaceApproximation: Polygon`).
