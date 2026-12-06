@@ -58,7 +58,7 @@ jobs:
           - os: macos-26          # arm64, the goldens' platform
             experimental: false
           - os: ubuntu-latest
-            experimental: true
+            experimental: false
           - os: windows-latest
             experimental: true
     steps:
