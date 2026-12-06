@@ -1,16 +1,20 @@
 # Test files that INLA_TEST_SKIP_SLOW=true leaves out (test/impact/include_test.jl):
-# 60 s or more in full runs of the suite on main d8c2be7 (seconds in
-# each run: timings54_gpl.json, timings54_mit.json). Rewritten by test/impact/slow_list.jl.
+# 60 s or more in full runs of the suite on main 816f67c (seconds in
+# each run: timings_gpl.json, timings_standalone.json). Rewritten by test/impact/slow_list.jl.
 # Not listed: numerics/test_numerical_libraries.jl (compilation that the next
 # files would pay instead, and the checks of the package without the companion).
-frontend/test_joint_models.jl            # 470, 389 (port-joint-predict's selector runs)
-bru/test_bru.jl                          # 169, 118
-likelihoods/test_families_m17.jl         # 118, 100
-frontend/test_family_parity.jl           # 107, 51
-excursions/test_excursions.jl            # 84, 80
-inference/test_inla_optimizer.jl         # 74, 77
-frontend/test_families_gaps_inla.jl      # 77, 42
-bru/test_lgcp.jl                         # 74, 42
-likelihoods/test_families_mdata.jl       # 70, 52
-likelihoods/test_golden_families_m15.jl  # 58, 61
-frontend/test_links_gaps_inla.jl         # 60, 42
+frontend/test_joint_models.jl        # 587, 570
+bru/test_bru.jl                      # 230, 188
+likelihoods/test_family_api.jl       # 110, 46
+excursions/test_excursions.jl        # 108, 85
+likelihoods/test_families_m17.jl     # 100, 104
+frontend/test_families_inla.jl       # 93, 82
+frontend/test_model_averaging.jl     # 85, 93
+inference/test_inla_optimizer.jl     # 80, 82
+frontend/test_family_parity.jl       # 77, 69
+spde/test_mesh_generation.jl         # 72, 61
+frontend/test_families_gaps_inla.jl  # 71, 64
+frontend/test_knmodels.jl            # 63, 60
+bru/test_lgcp.jl                     # 62, 50
+frontend/test_families_m17_inla.jl   # 58, 61
+likelihoods/test_families_mdata.jl   # 60, 54
