@@ -871,17 +871,35 @@ the markers' and the events' observations only, and the
 pseudo-observations' local values (`local_dic`, `local_p_eff`,
 `local_waic`) are 0; the other fields, and the criteria of a model without
 pseudo-observations, are R-INLA's. With `criteria = :all` they are R-INLA's,
-over all the likelihoods. [`refit`](@ref) gives R-INLA's.
+over all the likelihoods. [`refit`](@ref) of the fit keeps its criteria, or
+takes `criteria` (`refit(fit; criteria = :all)` for R-INLA's).
 """
 function inla(model::JointModel; safe::Bool = true, criteria::Symbol = :data, kwargs...)
-    criteria in (:data, :all) || throw(ArgumentError("`criteria` is :data or :all, not :$criteria"))
+    check_criteria(criteria)
     options = (random = model.random, family = model.family, control_fixed = model.control_fixed,
                control_predictor = (link = 1,), cmin = 0.0, dic = true, waic = true, selection = model.selection)
     model.E === nothing || (options = merge(options, (E = model.E,)))
     model.Ntrials === nothing || (options = merge(options, (Ntrials = model.Ntrials,)))
-    fit = inla(model.formula, model.data; merge(options, values(kwargs))...)
+    fit = with_criteria(model, inla(model.formula, model.data; merge(options, values(kwargs))...), criteria)
     safe && fit.theta.numerics isa INLACompat && diagonal_hessian(fit) && (fit = refit(fit))
+    return fit
+end
+
+check_criteria(criteria::Symbol) =
+    criteria in (:data, :all) || throw(ArgumentError("`criteria` is :data or :all, not :$criteria"))
+
+# A JointModel's fit with its criteria, and the model and the criteria in its
+# arguments (`args.joint`), which `refit` keeps (joint_refit).
+function with_criteria(model::JointModel, fit::INLAResult, criteria::Symbol)
+    fit = with_field(fit, :args, merge(fit.args, (joint = (; model, criteria),)))
     return criteria === :data ? data_criteria(model, fit) : fit
+end
+
+# `refit` of a JointModel's fit (api_names.jl): refitted as a fit of `inla`,
+# with the fit's criteria or `criteria`.
+function joint_refit(fit::INLAResult; criteria::Symbol = fit.args.joint.criteria, kwargs...)
+    check_criteria(criteria)
+    return with_criteria(fit.args.joint.model, inla_refit(fit; kwargs...), criteria)
 end
 
 # INLAjoint's DIC and WAIC: R's sums of the local values of the markers' and

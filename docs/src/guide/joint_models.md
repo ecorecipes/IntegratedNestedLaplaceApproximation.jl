@@ -167,8 +167,9 @@ values (`local_dic`, `local_p_eff`, `local_waic`) are 0; the other fields
 the families' DIC) are R-INLA's, as INLAjoint leaves them. A model without
 pseudo-observations (`:SRE_ind` associations, competing risks, multi-state
 and frailty models, markers alone) has R-INLA's criteria, as in INLAjoint.
-`inla(model; criteria = :all)` gives R-INLA's over all the likelihoods, as
-does [`refit`](@ref) of the fit.
+`inla(model; criteria = :all)` gives R-INLA's over all the likelihoods.
+[`refit`](@ref) of a fit keeps its criteria, or takes `criteria`
+(`refit(fit; criteria = :all)` for R-INLA's).
 
 ## [Predictions](@id joint-predictions)
 

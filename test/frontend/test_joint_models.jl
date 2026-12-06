@@ -441,6 +441,35 @@ end
     @test_throws ArgumentError inla(model; criteria = :observed)
 end
 
+# refit keeps a JointModel's criteria, or takes `criteria`: a plain refit is
+# the fit again, with INLAjoint's criteria or R-INLA's, the same local values
+# on the markers' and the events' observations, and INLAjoint's totals R's
+# sums of them; a refit from the fit's mode keeps INLAjoint's.
+@testset "joint models: refit keeps the criteria" begin
+    g = load_golden("joint_sre_weibull")
+    model = JOINT_CASES[:sre_weibull](g)
+    r = inla(model; numerics = INLACompat())
+    raw = refit(r; plain = true, criteria = :all)
+    again = refit(raw; plain = true)
+    tighter = refit(r)
+    @test r.args.joint.model === model
+    @test [f.args.joint.criteria for f in (r, raw, again, tighter)] == [:data, :all, :all, :data]
+    @test isequal(again.dic, raw.dic) && isequal(again.waic, raw.waic)
+    likelihoods = [model.parts.marker_likelihood; model.parts.event_likelihood]
+    observed = [!ismissing(f) && f in likelihoods for f in raw.dic.family]
+    @test !all(observed)
+    zero_or_missing(v) = all(x -> ismissing(x) || iszero(x), v)
+    for (part, l) in ((:dic, :local_dic), (:waic, :local_waic))
+        data, all_rows, from_mode = (getproperty(getproperty(f, part), l) for f in (r, raw, tighter))
+        @test isequal(data[observed], all_rows[observed])
+        @test zero_or_missing(data[.!observed]) && !zero_or_missing(all_rows[.!observed])
+        @test getproperty(getproperty(r, part), part) == r_sum(skipmissing(all_rows[observed]))
+        @test zero_or_missing(from_mode[.!observed])
+        @test getproperty(getproperty(tighter, part), part) == r_sum(skipmissing(from_mode[observed]))
+    end
+    @test_throws ArgumentError refit(r; criteria = :observed)
+end
+
 # The deterministic parts of the predictions, from the draws themselves: the
 # hazards from each posterior draw's baselines (interpolated linearly in the
 # log between the cut-points, constant beyond the last) and fixed effects,
