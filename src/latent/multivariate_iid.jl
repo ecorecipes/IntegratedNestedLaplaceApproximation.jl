@@ -49,7 +49,11 @@ end
 R-INLA's `iid1d` … `iid5d` (see [`IIDWishart`](@ref)) on `n` nodes, `n/d`
 units of `d` components. `hyper` overrides the hyperparameters (precisions,
 then correlations) with a vector of specifications (see [`override`](@ref));
-`prior` sets the Wishart prior. As in R-INLA, `n` is required for `d ≥ 2`
+`prior` sets the Wishart prior. For `d ≥ 2`, priors of their own for the
+hyperparameters (R-INLA's obsolete `2diid` is `IID2D` with such priors) need
+[`ExactNumerics`](@ref): R-INLA evaluates the first hyperparameter's prior at
+all of them, so under [`INLACompat`](@ref) the prior is the Wishart prior. As
+in R-INLA, `n` is required for `d ≥ 2`
 (the term's values are `1, …, n`); for `d = 1` it may come from the data.
 """
 IID1D(n::Integer = 0; kwargs...) = IIDWishart(1, n; kwargs...)
@@ -200,8 +204,17 @@ compat_joint_prior(m::IIDWishart) = m.d >= 2
 function compat_add_joint_prior(value, m::IIDWishart, hyper::AbstractVector{Hyperparameter}, free::AbstractVector, θ)
     all(isnan, free) && return value
     x, logjac = compat_wishart_user(θ, m.d)
-    p = first(hyper).prior
+    p = compat_wishart_prior(m, first(hyper).prior, WishartPrior)
     return value + (rinla_wishart_logprior(m.d, x, p.r, p.R) + logjac)
+end
+
+# R-INLA's iid2d … iid5d and iidkd evaluate their first hyperparameter's
+# prior at all of them (extra()), which only their Wishart prior is made for.
+function compat_wishart_prior(m, prior, ::Type{P}) where {P}
+    prior isa P && return prior
+    name = m isa IIDKD ? "iidkd" : "iid$(m.d)d"
+    throw(ArgumentError("under INLACompat, $name takes only its Wishart prior ($(nameof(P))), as R-INLA does; " *
+                        "other priors of its hyperparameters need ExactNumerics"))
 end
 
 # Qfunc_iid_wishartk: Q = LLᵀ by GSL's dgemm.
@@ -214,5 +227,7 @@ compat_add_constant(value, t::LatentTerm{IIDKD, Nothing}, θ, symbolic) =
 
 compat_joint_prior(::IIDKD) = true
 
-compat_add_joint_prior(value, m::IIDKD, hyper::AbstractVector{Hyperparameter}, free::AbstractVector, θ) =
-    value + rinla_wishartk_logprior(m.d, θ, first(hyper).prior.r, first(hyper).prior.R)
+function compat_add_joint_prior(value, m::IIDKD, hyper::AbstractVector{Hyperparameter}, free::AbstractVector, θ)
+    p = compat_wishart_prior(m, first(hyper).prior, WishartCholeskyPrior)
+    return value + rinla_wishartk_logprior(m.d, θ, p.r, p.R)
+end

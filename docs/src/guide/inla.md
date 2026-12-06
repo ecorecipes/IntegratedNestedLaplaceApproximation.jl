@@ -67,6 +67,16 @@ Missing responses become predictions: their rows appear in
 | `prw2` | `PRW2()` |
 | `clinear`, `sigm`, `revsigm`, `log1exp`, `logdist` | `CLinear(; range)`, `Sigm()`, `RevSigm()`, `Log1Exp()`, `LogDist()` |
 
+R-INLA's `2diid`, which its documentation calls obsolete, is not ported. It
+is `iid2d` with a prior for each hyperparameter, `loggamma(1, 5e-5)` for
+both log precisions and `normal(0, 0.15)` for the correlation's internal
+value, and each unit's two nodes adjacent (`2j - 1` and `2j`): under
+`ExactNumerics`, `IID2D(n; hyper = [LogGamma(1, 5e-5), LogGamma(1, 5e-5), GaussianPrior(0, 0.15)])`
+fits the same model with unit `j`'s nodes at `j` and `n/2 + j`. Under
+`INLACompat`, `iid2d` … `iid5d` and `iidkd` take only their Wishart priors,
+as in R-INLA, which evaluates the first hyperparameter's prior at all of
+them.
+
 `control_group` takes `GroupExchangeable()`, `GroupExchangeablePos()`,
 `GroupAR1()`, `GroupAR(p)`, `GroupRW1()`, `GroupRW2()`, `GroupBesag(graph)` or
 `GroupIID()`. Cyclic group random walks are `GroupRW1(; cyclic = true, scale_model = false)`
