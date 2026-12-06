@@ -325,6 +325,20 @@ end
     end
 end
 
+# StatsModels' @formula, re-exported for JointModel's submodels (and inla's
+# StatsModels formulas): the binding of StatsModels and GLM, so that using
+# them together leaves it unambiguous.
+@testset "Public names: StatsModels' @formula" begin
+    @test Base.isexported(IntegratedNestedLaplaceApproximation, Symbol("@formula"))
+    alone, together = Module(), Module()
+    Core.eval(alone, :(using IntegratedNestedLaplaceApproximation))
+    Core.eval(together, :(using IntegratedNestedLaplaceApproximation, GLM, StatsModels))
+    for m in (alone, together)
+        f = Core.eval(m, :(@formula(y ~ 1 + x)))
+        @test f isa IntegratedNestedLaplaceApproximation.StatsModels.FormulaTerm && string(f) == "y ~ 1 + x"
+    end
+end
+
 @testset "Public names: no ambiguous methods" begin
     ambiguities = Test.detect_ambiguities(IntegratedNestedLaplaceApproximation; recursive = false)
     @test isempty(filter(p -> any(m -> occursin(r"api_names|statsapi|spde_basis|deprecated", string(m.file)), p),
