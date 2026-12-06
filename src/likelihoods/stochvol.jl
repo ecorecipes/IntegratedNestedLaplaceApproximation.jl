@@ -158,6 +158,27 @@ function distribution(::StochVolNIGFamily, v, θ, aux)
     return StochVol(noise, v)
 end
 
+# The normal inverse Gaussian's density in logs, also where its Bessel
+# function underflows or is beyond the arguments Amos evaluates (a large
+# return at a small variance, where Distributions' density is 0 or throws).
+Distributions.logpdf(d::StochVol{<:NormalInverseGaussian}, y::Real) =
+    nig_logpdf(d.noise, noise_value(d, y)) - log(d.variance) / 2
+
+function nig_logpdf(d::NormalInverseGaussian, x)
+    μ, α, β, δ = params(d)
+    q = hypot(δ, x - μ)
+    return log(α * δ / π) + δ * sqrt(α^2 - β^2) + β * (x - μ) + log_besselk1(α * q) - log(q)
+end
+
+# log K₁(x): from the scaled Bessel function, and for x ≥ 10⁴ from its
+# asymptotic expansion, √(π/2x) e⁻ˣ (1 + 3/8x - 15/128x² + 105/1024x³ - 4725/32768x⁴),
+# whose next term is below 10⁻²⁰ there.
+function log_besselk1(x)
+    primal(x) < 1e4 && return log(besselkx(1, x)) - x
+    t = inv(x)
+    return (log(π / 2) - log(x)) / 2 - x + log1p(t * (3 / 8 + t * (-15 / 128 + t * (105 / 1024 - t * 4725 / 32768))))
+end
+
 # R-INLA's stochvol_nig log-likelihood with the log link, as it is evaluated
 # (loglikelihood_stochvol_nig): the variance v = eη by libamath, y/√v
 # standardised, log K₁ by GSL (gsl_bessel_lnK1) and the fused multiply-adds
@@ -190,7 +211,7 @@ end
 function likelihood_cdf(ℓ::Likelihood{StochVolNIGFamily}, y::Real, η, θ, aux, ::Numerics)
     d = distribution(ℓ, η, θ, aux)
     z = noise_value(d, abs(y))
-    return min(1.0, first(quadgk(t -> pdf(d.noise, t), -z, z; rtol = 1e-10)))
+    return min(1.0, first(quadgk(t -> exp(nig_logpdf(d.noise, t)), -z, z; rtol = 1e-10)))
 end
 function likelihood_cdf(ℓ::Likelihood{StochVolNormalFamily}, y::Real, η, θ, aux, numerics::Numerics)
     d = distribution(ℓ, η, θ, aux)
