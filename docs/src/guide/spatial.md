@@ -278,7 +278,11 @@ result.summary_random["field"]   # the field at the mesh nodes
 ```
 
 The term is indexed by coordinate columns, so the projector is built
-internally. Rows with missing responses predict the field at their
+internally. A column of node numbers instead, as in
+`f(i, spde)` with `i` in `1, …, n` (data observed at the mesh's nodes),
+indexes the term by node, as R-INLA's `f(i, model = spde)` does, without a
+projector (a 1-D mesh's one column is its coordinate, so there a stack
+indexes by node). Rows with missing responses predict the field at their
 locations. Under [`INLACompat`](@ref), a model whose only other effect is
 the intercept, such as `y ~ 1 + f((sx, sy), spde)`, is compiled as R-INLA
 fits it, with the projector as `control_predictor`'s `A` (see below), so

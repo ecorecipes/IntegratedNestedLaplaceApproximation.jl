@@ -36,7 +36,10 @@ are placed after all other terms, as R-INLA does.
 A spatial model ([`SPDE2`](@ref), [`SPDE3`](@ref)) is indexed by coordinates
 instead: a tuple of columns, such as `(:x, :y)`, or one column of points; see
 [`term_design`](@ref). Its groups and replicates take the projector's rows
-to their blocks, as R-INLA's `inla.spde.make.A` does. With a predictor
+to their blocks, as R-INLA's `inla.spde.make.A` does. One column of numbers
+indexes a planar, spherical or 3-D model by node number `1, …, n`, as
+R-INLA's `f(i, model = spde)` does (a 1-D mesh's one column is its
+coordinate). With a predictor
 matrix (an [`INLAStack`](@ref) or `control_predictor`, see [`compile`](@ref))
 every term is indexed by its column's values as in R-INLA, an SPDE model by
 node numbers `1, …, n`.
@@ -384,7 +387,7 @@ function compile(formula::StatsModels.FormulaTerm, data; random::AbstractVector 
     end
     A = hcat(blocks..., sparse(X))
     indexed = pA !== nothing
-    if !indexed && (projected = rinla_projector_layout(random_terms, blocks, names, numerics)) !== nothing
+    if !indexed && (projected = rinla_projector_layout(random_terms, blocks, names, effects, numerics)) !== nothing
         pA, A = projected
         n = size(A, 1)
     end
@@ -438,10 +441,10 @@ end
 # `I + L` or a row outside the mesh, would scale the intercept, and keep the
 # term's own columns (R-INLA's `A.local` with a missing index).
 # Returns the projector and the formula's rows, or nothing.
-function rinla_projector_layout(random_terms, blocks, names, numerics::Numerics)
+function rinla_projector_layout(random_terms, blocks, names, table, numerics::Numerics)
     (numerics isa INLACompat && length(random_terms) == 1) || return nothing
     r = only(random_terms)
-    (r.A !== nothing || has_term_design(r.model)) || return nothing
+    (r.A !== nothing || designed_term(r, table)) || return nothing
     (r.group === nothing && r.replicate === nothing && r.weights === nothing) || return nothing
     names in (String[], ["(Intercept)"]) || return nothing
     P = only(blocks)
@@ -529,11 +532,16 @@ are indexed by the values of a column.
 """
 has_term_design(::AbstractLatentModel) = false
 
+# Whether the term `r` builds its own columns from `table` (term_design): a
+# spatial model at coordinates, not by node.
+designed_term(r::RandomTerm, table) = has_term_design(r.model) && !node_indexed(r.model, r.column, table)
+node_indexed(::AbstractLatentModel, column, table) = false
+
 # The LatentTerm, columns of A and summary IDs of one f() term. `layouts`
 # holds (locations, N, ngroup, nrep, ids) of the terms compiled so far, for copies.
 function compile_term(r::RandomTerm, table, n::Integer, layouts, numerics; indexed::Bool = false)
     r.A === nothing || return compile_matrix_term(r, table, n, numerics)
-    if has_term_design(r.model) && !indexed
+    if !indexed && designed_term(r, table)
         block, model, ids = term_design(r, r.model, table, n; numerics = numerics)
         options = (; (k => getfield(r, k) for k in LATENT_TERM_OPTIONS if getfield(r, k) !== nothing)...)
         N = nlatent(model)
@@ -611,7 +619,7 @@ function term_block(r::RandomTerm, layout, table, n::Integer; indexed::Bool = fa
     r.A === nothing ||
         throw(ArgumentError("f($(r.name); A = ...) is given by its matrix, so it cannot be evaluated at new data"))
     locations, N, ng, nr, _ = layout
-    if has_term_design(r.model) && !indexed
+    if !indexed && designed_term(r, table)
         block = first(term_design(r, r.model, table, n; numerics = numerics))
         return r.group === nothing && r.replicate === nothing ? block : grouped_block(r, block, N, ng, nr, table, n)
     end
