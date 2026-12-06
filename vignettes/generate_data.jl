@@ -5,7 +5,8 @@
 # seed. Run from this directory, for every vignette or for the ones named:
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
-using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson, matern_cov
+using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson, matern_cov, mesh_2d, spde2_matern, spde_sample, basis,
+                                            INLACompat
 using CSV, DataFrames, LinearAlgebra, Random
 
 function out(df, dir, file)
@@ -154,6 +155,29 @@ const generators = Dict{String, Function}(
         ys = 1 .+ beta .* xs .+ 0.3 .* randn(rng, m)
         out(DataFrame(t = 1:m, x = xs, y = round.(ys; digits = 4), beta = round.(beta; digits = 4)),
             "32_dynamic_regression", "dynamic.csv")
+    end,
+    # A non-stationary field after Krainski et al. (2019, section 5.1): on the
+    # mesh of the rectangle (0, 10) x (0, 5) that fmesher builds (INLACompat's
+    # mesh_2d reproduces it), log sigma = theta1 and log range = theta2 +
+    # theta3 (x - 5) / 10 (nu = 1, so that the nominal sigma and range are 1
+    # at theta = 0), at theta = (-1, 0, 1). The field at the mesh's nodes, and
+    # at 200 uniform points.
+    "59_nonstationary_spde" => function ()
+        rng = Xoshiro(20261204)
+        domain = [0.0 0.0; 10.0 0.0; 10.0 5.0; 0.0 5.0; 0.0 0.0]
+        mesh = mesh_2d(; domain, cutoff = 0.1, max_edge = [0.3, 1], offset = [0.5, 1.5], numerics = INLACompat())
+        n = size(mesh.vertices, 1)
+        logkappa0 = log(8) / 2
+        logtau0 = -log(4π) / 2 - logkappa0
+        b = (mesh.vertices[:, 1] .- 5) ./ 10
+        spde = spde2_matern(mesh; B_tau = [fill(logtau0, n) fill(-1.0, n) ones(n) b],
+                            B_kappa = [fill(logkappa0, n) zeros(n) fill(-1.0, n) -b])
+        field = vec(spde_sample(rng, spde, [-1.0, 0.0, 1.0]))
+        out(DataFrame(x = mesh.vertices[:, 1], y = mesh.vertices[:, 2], field = round.(field; digits = 8)),
+            "59_nonstationary_spde", "nodes.csv")
+        loc = round.([10 .* rand(rng, 200) 5 .* rand(rng, 200)]; digits = 6)
+        out(DataFrame(x = loc[:, 1], y = loc[:, 2], field = round.(basis(mesh, loc) * field; digits = 8)),
+            "59_nonstationary_spde", "points.csv")
     end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
