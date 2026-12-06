@@ -1,4 +1,5 @@
 # Historical: the vignettes named here were replaced in the tutorial suite (06 by 67, 07 by 64, 19 by 66 and 68); the paths are as they were then.
+# vignettes/parity.jl, which it includes, was removed later with the old vignettes' other shared helpers (see git history).
 # The INLACompat fits of vignettes 06, 07 and 19 and their parity tables
 # against inlabru (the vignettes' own `parity` and R/results.json), as the
 # vignettes should write them for bit-for-bit parity: in 06 the detection

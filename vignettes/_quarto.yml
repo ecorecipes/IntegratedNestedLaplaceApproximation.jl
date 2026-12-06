@@ -11,7 +11,8 @@ julia:
 # heavy plots are PNG in every format: png_figure() in Julia (figures.jl),
 # `dev: png` in R (see STYLE.md). PDF code and output are set in JuliaMono
 # (TeX Live's juliamono package), which, unlike Latin Modern Mono, has Greek
-# letters and box-drawing characters.
+# letters and box-drawing characters, and their long lines wrap (fvextra's
+# breaklines) instead of running off the page.
 format:
   gfm:
     fig-format: svg
@@ -21,3 +22,8 @@ format:
     monofont: JuliaMono
     monofontoptions:
       - Scale=MatchLowercase
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+        \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines}

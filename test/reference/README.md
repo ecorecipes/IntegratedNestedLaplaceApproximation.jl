@@ -54,12 +54,13 @@ branch in every run, so that reruns agree bit for bit. Build it once:
 cc -O2 -dynamiclib -o test/reference/deterministic/libfakeclock.dylib test/reference/deterministic/fakeclock.c
 ```
 
-`golden_inla()` (through `R/golden_io.R`) and the vignettes' R companions
-(through `vignettes/common.R`) then run R-INLA through
+`golden_inla()` (through `R/golden_io.R`) then runs R-INLA through
 `deterministic/inla.run`, the inla binary of the reference setup with the
 clock preloaded (`deterministic/use_deterministic.R`); another wrapper can
-be named with `INLA_DETERMINISTIC_RUN`. Without the dylib they run R-INLA
-as before.
+be named with `INLA_DETERMINISTIC_RUN`. Without the dylib it runs R-INLA
+as before. The R vignettes run each build's program through a wrapper of
+the same kind, named by `INLA_CALL` and `INLA_FORK_CALL` (see
+`vignettes/STYLE.md`).
 
 The cut-offs then take their defaults, which a timed run need not choose:
 such a run is one of R-INLA's possible results, not a typical one. Where a

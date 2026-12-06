@@ -57,7 +57,9 @@ bibliography: ../references.bib     # R vignettes: ../../references.bib
 
 Nothing else: `_quarto.yml` sets the figure formats and the PDFs' code font
 (JuliaMono, which has the Greek letters and box-drawing characters that Latin
-Modern Mono lacks) for every vignette.
+Modern Mono lacks) for every vignette, and makes long lines of code and
+output wrap in the PDFs, marked ↪ (fvextra's `breaklines`), rather than run
+off the page.
 
 ## Sections: the same headings in Julia and R
 
@@ -287,6 +289,16 @@ any attribution its licence asks for. Cite the source in both vignettes.
   vignette read them back from it rather than use its own copy, so that
   both meshes come from the same doubles (as `54_geostat_binomial` and
   `56_geostat_prediction`).
+* R's `read.csv` does not give back every double written with 17
+  significant digits on arm64 macOS: its parser accumulates the digits in a
+  double there (`long double` is no wider), so 17-digit values can come
+  back one ulp off (249 of the 2325 coordinates of `72_lgcp_dual_mesh`'s
+  region did), and fmesher then builds another mesh. Values of up to 15
+  significant digits, such as coordinates rounded to 6 decimals, come back
+  exactly. Julia's parser is exact, so a Julia vignette can read data that
+  the R vignette writes with `sprintf("%.17g", x)` (as `72_lgcp_dual_mesh`
+  does); R code that needs the same doubles again must keep its own
+  in-memory copy, or exchange rounded values.
 
 ## Rendering
 
