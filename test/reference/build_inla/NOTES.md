@@ -1262,7 +1262,7 @@ test/reference/build_inla/build.sh install check
   `GMRFLib_ai_marginal_hyperparam()` now takes the log density of the
   latent field and the data at the mode minus the Gaussian approximation's
   there, which is the same in exact arithmetic; the recomputation of the
-  constants at the mode is left in place, unused. Draft 131's reproducer
+  constants at the mode is left in place, unused. 131's reproducer
   (deterministic): the log marginal likelihood's error with ρ and τ fixed
   is −4.2e-7 (data of about 2) and 2.6e-7 (ten times those) at every
   precision from e^10 to e^25, against −42.9 and 4340 at e^25 with
@@ -1331,7 +1331,7 @@ test/reference/build_inla/build.sh install check
     0.003 sd). INLACompat now follows that update bit for bit, where its
     noise had let it agree to 2e-3 only (above, 129).
   * Two new goldens, `slm_zero_variance` and `gaussian_large_precision`
-    (all reruns' noise 0): draft 131's model with ρ and τ fixed at e^20 and
+    (all reruns' noise 0): 131's reproducer's model with ρ and τ fixed at e^20 and
     e^25, its data and ten times those, and free; a queen grid whose ρ
     bounds come from W's eigenvalues, which R writes to `Model.ini` to 7
     significant digits; and iid effects observed with precision e^18, data

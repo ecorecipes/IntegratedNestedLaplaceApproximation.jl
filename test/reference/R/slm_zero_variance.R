@@ -6,8 +6,8 @@
 ## its expansion about 0 loses the marginal likelihood's digits (43 nats at
 ## e^25 here, 4340 for the data times 10).
 ##
-## slm_zero_variance, draft r-inla/131's model: a spatial lag model on a
-## 10 x 10 rook grid, W row-standardised, rho in (-1, 1):
+## slm_zero_variance, the model of R-INLA bug 131 (docs/src/upstream_fixes.md): a
+## spatial lag model on a 10 x 10 rook grid, W row-standardised, rho in (-1, 1):
 ## * fixed_e20, fixed_e25 (y) and fixed_e25_x10 (10 y with tau / 100): rho
 ##   and tau fixed, each with the exact log marginal likelihood (a normal
 ##   density of y) at the hyperparameters as given (`exact`) and as Model.ini
@@ -88,6 +88,6 @@ write_golden("slm_zero_variance",
                            rho = rho, tau = tau, yq = yq, Wq = golden_sparse(Wq),
                            rho_min = rho.min, rho_max = rho.max),
              output = output,
-             description = paste("slm with Gaussian observations of fixed precision e^20 and e^25 (draft r-inla/131):",
+             description = paste("slm with Gaussian observations of fixed precision e^20 and e^25 (R-INLA bug 131):",
                                  "rho and tau fixed, with the exact log marginal likelihood; free; and a queen grid",
                                  "with rho's bounds from W's eigenvalues"))
