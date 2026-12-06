@@ -1,0 +1,356 @@
+---
+title: "A space-time log-Gaussian Cox process"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A survey that is repeated, season after season, sees a point pattern
+each time: here, the animals seen along transects over the sea. A
+**log-Gaussian Cox process** (LGCP) [@moller1998log] in space and time
+lets the log intensity of each season's pattern have a field of its own,
+correlated with the other seasons':
+
+$$
+\log \lambda(s, t) = \beta_0 + u(s, t), \qquad
+\operatorname{Cov}\{u(s, t), u(s', t')\} = C(s - s')\, R(t, t'),
+$$
+
+where $C$ is a Matérn covariance in space, represented by an SPDE on a
+mesh [@lindgren2011explicit], and $R$ a correlation between the seasons:
+**exchangeable**, $R(t, t') = \rho$ for every two seasons, or **AR(1)**,
+$R(t, t') = \rho^{|t - t'|}$, falling with the time between them
+[@cameletti2013spatio]. As in R-INLA, such a field is built as
+**groups** of a spatial model, one group per season, whose precision is
+the Kronecker product of the groups' and the spatial model's. The
+pattern is observed only along the transects: the likelihood's integral
+of the intensity is over the strips surveyed, season by season, so that
+it needs integration points in space and time [@simpson2016going].
+
+| Term | Meaning |
+|:--|:--|
+| $\lambda(s, t)$ | the intensity of sightings at $s$ in season $t$, per square kilometre surveyed |
+| $\beta_0$ | the intercept |
+| $u(s, t)$ | the field: a Matérn field in space, with groups over the seasons |
+| $\rho$ | the correlation between seasons (exchangeable) or between consecutive seasons (AR(1)) |
+
+The vignette follows inlabru's article "LGCPs – An example in space and
+time" [@bachl2026lgcps], with the data of the Marine Renewables
+Strategic Environmental Assessment, imported from MRSea
+[@scotthayward2026mrsea] by inlabru. The models are fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+inlabru [@bachl2019inlabru; @lindgren2026inlabru] and fmesher
+[@lindgren2026fmesher], with maps drawn by Plots.jl [@christ2023plots].
+The [R vignette](R/69_spatiotemporal_lgcp.qmd) fits the same models
+with inlabru.
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image, for maps. The geometry types, such as `Polyline`, are public
+but not exported.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: Polygon, Polyline
+using CSV, DataFrames, Plots, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+inlabru's `mrsea` holds the sightings of a survey of the Marine
+Renewables Strategic Environmental Assessment, carried out in four
+seasons along the same transects, cut into segments of up to 0.5 km,
+with the boundary of the survey region and a mesh, in kilometres, in UTM
+coordinates. The data come from MRSea [@scotthayward2026mrsea], and they
+are distributed with inlabru under the GNU General Public License, so
+they are not part of this repository: the
+[R vignette](R/69_spatiotemporal_lgcp.qmd) writes them to the CSV files
+read here (render it first), with 17 significant digits, so that both
+vignettes use the same numbers. Each segment of the transects is a
+sampler, with its season and a weight; a table of samplers has a
+`geometry` column, here of `Polyline`s, and a column for each of the
+other domains, here `season`:
+
+```{julia}
+sightings = CSV.read("sightings.csv", DataFrame)
+transects = CSV.read("transects.csv", DataFrame)
+boundary_xy = Matrix(CSV.read("boundary.csv", DataFrame))
+boundary = Polygon(boundary_xy)
+mesh = TriangleMesh(Matrix(CSV.read("mesh_vertices.csv", DataFrame)),
+                    Matrix(CSV.read("mesh_triangles.csv", DataFrame)))
+segments = groupby(transects, :segment; sort = true)
+samplers = DataFrame(geometry = [Polyline(Matrix(s[:, [:x, :y]])) for s in segments],
+                     season = [first(s.season) for s in segments],
+                     weight = [first(s.weight) for s in segments])
+segment_length(s) = sum(hypot.(diff(s.x), diff(s.y)))
+lengths = [segment_length(s) for s in segments]
+combine(groupby(DataFrame(season = samplers.season, length = lengths), :season),
+        nrow => :segments, :length => sum => :length_km)
+```
+
+```{julia}
+combine(groupby(sightings, :season), nrow => :sightings)
+```
+
+The same 2308 segments, 1144 km of transects, were surveyed in each
+season. The sightings number 1183 in the first season and between 336
+and 499 in the others, and lie mostly in a band across the region, from
+its north-west to its south-east (@fig-data); the farthest was 0.25 km
+from the line.
+
+```{julia}
+#| label: fig-data
+#| fig-cap: "The transects (grey), the sightings (black) and the survey region in the four seasons, in kilometres."
+# the segments as one line with breaks (NaN) between them
+function segment_lines(season)
+    xs, ys = Float64[], Float64[]
+    for s in segments
+        first(s.season) == season || continue
+        append!(xs, s.x, NaN)
+        append!(ys, s.y, NaN)
+    end
+    return xs, ys
+end
+function season_panel(season; title = "season: $season")
+    p = plot(boundary_xy[:, 1], boundary_xy[:, 2]; color = :black, linewidth = 0.5, label = "",
+             aspect_ratio = :equal, title, titlefontsize = 10)
+    plot!(p, segment_lines(season)...; color = :grey60, linewidth = 0.3, label = "")
+    at = sightings.season .== season
+    scatter!(p, sightings.x[at], sightings.y[at]; color = :black, markersize = 1,
+             markerstrokewidth = 0, label = "")
+end
+png_figure(plot(season_panel.(1:4)...; layout = (2, 2), size = (800, 520)))
+```
+
+## The model
+
+The field has the penalised complexity (PC) priors of the article
+[@fuglstad2019constructing]: $P(\sigma > 0.1) = 0.01$ for its standard
+deviation and $P(\rho_s < 10) = 0.01$ for its range $\rho_s$, in
+kilometres. Its groups are the seasons, given by the data's column
+`season`, with `ngroup = 4`. The article's model takes R-INLA's default
+correlation between the groups, exchangeable (`GroupExchangeable()`);
+the second model's is AR(1) (`GroupAR1`), with the PC prior of
+`57_spacetime_spde` on $\rho$, $P(\rho > 0) = 0.9$. The components are
+built by a function of the SPDE model, for the comparison with R-INLA
+below:
+
+```{julia}
+matern = spde2_pcmatern(mesh; prior_sigma = (0.1, 0.01), prior_range = (10, 0.01))
+exchangeable(matern) = @inlaformula(~ Intercept(1) +
+                                      field((x, y), matern; group = season, ngroup = 4,
+                                            control_group = GroupExchangeable()))
+ar1(matern) = @inlaformula(~ Intercept(1) +
+                             field((x, y), matern; group = season, ngroup = 4,
+                                   control_group = GroupAR1(; rho = PCCorrelation1(0.0, 0.9))));
+```
+
+### Integration points
+
+The likelihood's integral of the intensity is over space and the
+seasons. `integration_points`, fmesher's `fm_int`, integrates over the
+product of the mesh and the four seasons, `domain`; the samplers, the
+segments with their seasons, say where and when it is taken. It splits
+each segment where it crosses the mesh's edges, weights each piece by
+its length, in kilometres, times the segment's weight, and, with its
+default method (`:stable`), shares that weight among the corners of the
+piece's triangle by their basis functions. The integration points are
+thus mesh nodes, a few for each segment, whose weights sum to its length
+times its weight. In the data the weight is the segment's survey effort,
+its length, so that a segment of 0.5 km counts as a strip 0.5 km wide,
+twice the largest distance at which an animal was seen:
+
+```{julia}
+domain = [(:x, :y) => mesh, :season => 1:4]
+ips = integration_points(domain; samplers)
+combine(groupby(ips, :season), nrow => :points, :weight => sum => :weight)
+```
+
+Each season has 8320 integration points, about 3.6 for each segment,
+at the mesh's nodes near the transects (@fig-integration), and their
+weights sum to 570 km², the area of the strips: 1144 km of transects,
+nearly all of them in segments of 0.5 km, and so 0.5 km wide.
+
+```{julia}
+#| label: fig-integration
+#| fig-cap: "The integration points of the four seasons, with areas proportional to their weights."
+function integration_panel(season)
+    at = ips.season .== season
+    p = plot(boundary_xy[:, 1], boundary_xy[:, 2]; color = :grey50, linewidth = 0.5, label = "",
+             aspect_ratio = :equal, title = "season: $season", titlefontsize = 10)
+    radius = 3 .* sqrt.(ips.weight[at] ./ maximum(ips.weight))
+    scatter!(p, ips.x[at], ips.y[at]; markersize = radius, color = :black, alpha = 0.5,
+             markerstrokewidth = 0, label = "")
+end
+png_figure(plot(integration_panel.(1:4)...; layout = (2, 2), size = (800, 520)))
+```
+
+## Fitting the models
+
+`lgcp` takes the sightings, whose columns `x`, `y` and `season` are the
+domain's, and the same `domain` and samplers, from which it builds the
+integration points above:
+
+```{julia}
+fit_lgcp(components; numerics = ExactNumerics()) =
+    lgcp(components, sightings; domain, samplers, numerics)
+fit_exchangeable = fit_lgcp(exchangeable(matern))
+fit_ar1 = fit_lgcp(ar1(matern))
+```
+
+## Results
+
+### The parameters
+
+```{julia}
+columns = ["name", "mean", "sd", "0.025quant", "0.5quant", "0.975quant"]
+vcat(fit_exchangeable.summary_fixed[:, columns], fit_exchangeable.summary_hyperpar[:, columns])
+```
+
+```{julia}
+fit_ar1.summary_hyperpar[:, columns]
+```
+
+```{julia}
+(exchangeable = fit_exchangeable.mlik.integration, ar1 = fit_ar1.mlik.integration)
+```
+
+The correlations between the seasons of the field's posterior means at
+the mesh's nodes, with the exchangeable model, show which seasons are
+alike:
+
+```{julia}
+round.(cor(reshape(fit_exchangeable.summary_random["field"].mean, nbasis(mesh), 4)); digits = 2)
+```
+
+The two models agree on the field: a range of about 10 km and a
+standard deviation of about 1.5, far above the prior's 0.1, which the
+2373 sightings overwhelm. The exchangeable model's correlation between
+any two seasons is 0.51 (95% credible interval 0.41 to 0.61); the AR(1)
+model's between consecutive seasons is 0.61 (0.51 to 0.70), which makes
+it 0.37 between seasons two apart and 0.23 between the first and the
+last. The data prefer the exchangeable model, whose log marginal
+likelihood is 9.6 higher: the posterior means of the field in the first
+and the last season are as alike as those of the first and the second,
+both correlated by 0.95.
+
+### Maps of the intensity
+
+The posterior mean of the log intensity is linear in the latent field,
+so on pixels of the survey region it is the intercept's posterior mean
+plus the field's, projected from the mesh's nodes, season by season. The
+field's summaries hold the nodes of the first season, then those of the
+second, and so on:
+
+```{julia}
+cells = pixels(mesh; mask = boundary)
+A_cells = basis(mesh, Matrix(cells[:, [:x, :y]]))
+function log_intensity(fit, season)
+    nodes = (season - 1) * nbasis(mesh) .+ (1:nbasis(mesh))
+    intercept = only(fit.summary_fixed.mean[fit.summary_fixed.name .== "Intercept"])
+    return intercept .+ A_cells * fit.summary_random["field"].mean[nodes]
+end
+maps = [log_intensity(fit_exchangeable, season) for season in 1:4]
+nrow(cells)
+```
+
+```{julia}
+#| label: fig-intensity
+#| fig-cap: "Posterior mean of the log intensity of sightings (per square kilometre surveyed) in each season, with the exchangeable model, and the sightings (white)."
+cell_x, cell_y = sort(unique(cells.x)), sort(unique(cells.y))
+cell = CartesianIndex.(indexin(cells.y, cell_y), indexin(cells.x, cell_x))
+limits = extrema(reduce(vcat, maps))
+map_panels = map(1:4) do season
+    values = fill(NaN, length(cell_y), length(cell_x))
+    values[cell] = maps[season]
+    p = heatmap(cell_x, cell_y, values; color = :viridis, clims = limits, colorbar = false,
+                aspect_ratio = :equal, title = "season: $season", titlefontsize = 10)
+    at = sightings.season .== season
+    scatter!(p, sightings.x[at], sightings.y[at]; color = :white, markersize = 0.8,
+             markerstrokewidth = 0, label = "")
+end
+scale = scatter([0, 0], [0, 1]; zcolor = collect(limits), clims = limits, color = :viridis,
+                markersize = 0, markerstrokewidth = 0, xlims = (1, 2), ylims = (2, 3),
+                framestyle = :none, label = "", colorbar = true, colorbar_title = "log intensity")
+png_figure(plot(map_panels..., scale; layout = @layout([grid(2, 2) a{0.16w}]), size = (900, 520)))
+```
+
+In every season the intensity is highest along the band of sightings,
+from the north-west of the region to its south-east, and lowest in its
+south and its north-east, where few animals were seen (@fig-intensity);
+the band is strongest in the first season, with the most sightings.
+
+## Comparison with R-INLA
+
+The [R vignette](R/69_spatiotemporal_lgcp.qmd) fits the models with the
+official builds of R-INLA, fmesher and inlabru and with forked builds
+that carry the fixes of the bugs that this package fixes. Here they are
+also fitted with `INLACompat()`, which reproduces R-INLA's
+approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]. The mesh is the R vignette's, and under
+`INLACompat()` `integration_points` and `basis` reproduce fmesher's
+arithmetic:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+matern_compat = spde2_pcmatern(mesh; prior_sigma = (0.1, 0.01), prior_range = (10, 0.01),
+                               numerics = compat)
+fit_exchangeable_compat = fit_lgcp(exchangeable(matern_compat); numerics = compat)
+fit_ar1_compat = fit_lgcp(ar1(matern_compat); numerics = compat);
+```
+
+```{julia}
+comparison_table(fit_exchangeable, fit_exchangeable_compat, "exchangeable")
+```
+
+```{julia}
+comparison_table(fit_ar1, fit_ar1_compat, "ar1")
+```
+
+`INLACompat()` reproduces the forked builds' fits bit for bit; the
+official build differs from the forked one by less than
+$1.2 \times 10^{-5}$ posterior standard deviations, through the fixes
+that the R vignette's section "Official and forked R-INLA" names. The
+default numerics, on the same mesh and integration points, differ from
+R-INLA's fits by up to 0.023 posterior standard deviations, in the tails
+of the correlation $\rho$. The log marginal likelihoods differ by the
+offset that R-INLA's estimates include, which depends on its integration
+design, 1.3 here (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/));
+the difference between the two models' is the same, 9.6.
+
+## Summary
+
+In this vignette we:
+
+1. Read the sightings of a survey carried out in four seasons, its
+   transects, region and mesh, and looked at them.
+2. Built a Matérn field with a group for each season, with exchangeable
+   and AR(1) correlations between the seasons.
+3. Integrated over space and the seasons along the transects, whose
+   weights make them strips, with `integration_points`.
+4. Fitted both models with `lgcp`, compared them by their marginal
+   likelihoods, and mapped the log intensity season by season.
+5. Compared the fits with R-INLA's, official and forked.
+
+## References
+
+::: {#refs}
+:::
