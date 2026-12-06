@@ -162,10 +162,10 @@ fit_shared = inla(formula_shared, stacked; family = [Normal(), Poisson()], dic =
     Fixed effects:
      Row │ name  mean      sd         0.025quant  0.5quant  0.975quant  mode       ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ a1    1.15003   0.0262903    1.09837   1.15003     1.20169   1.15003    ⋯
-       2 │ a2    1.47069   0.053105     1.36608   1.47094     1.57394   1.47151
-       3 │ x1    0.475949  0.0270938    0.42266   0.475968    0.529124  0.476006
-       4 │ x2    0.37974   0.0431654    0.295084  0.379758    0.46429   0.379796
+       1 │ a1    1.15003   0.0262906    1.09837   1.15003     1.20169   1.15003    ⋯
+       2 │ a2    1.47069   0.053105     1.36609   1.47095     1.57395   1.47152
+       3 │ x1    0.475949  0.0270941    0.422659  0.475968    0.529124  0.476006
+       4 │ x2    0.37974   0.0431654    0.295084  0.379759    0.46429   0.379796
                                                                     1 column omitted
 
     Random effect t2: 100 nodes
@@ -175,14 +175,14 @@ fit_shared = inla(formula_shared, stacked; family = [Normal(), Poisson()], dic =
     Hyperparameters:
      Row │ name                               mean       sd         0.025quant  0. ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Precision for the Gaussian obser…  14.8354    2.3207      10.7519    14 ⋯
-       2 │ Precision for t1                    0.589589  0.212437     0.277378   0
-       3 │ Beta for t2                         0.817412  0.0716273    0.678818   0
+       1 │ Precision for the Gaussian obser…  14.8354    2.32078     10.7521    14 ⋯
+       2 │ Precision for t1                    0.589583  0.212428     0.277366   0
+       3 │ Beta for t2                         0.817416  0.0716271    0.678832   0
                                                                    3 columns omitted
 
-    log marginal likelihood: -649.8887951745701 (integration), -649.8954544345139 (Gaussian)
-    DIC: 451.01187855931016 (effective parameters 19.57291455750004)
-    WAIC: 452.13241209179034 (effective parameters 18.564286350318746)
+    log marginal likelihood: -649.8887954563936 (integration), -649.8954466559352 (Gaussian)
+    DIC: 451.0119111843754 (effective parameters 19.572482638343672)
+    WAIC: 452.13239499443654 (effective parameters 18.563869777445085)
 
 ## Results
 
@@ -197,10 +197,10 @@ fit_shared.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | a1 | 1.15003 | 0.0262903 | 1.09837 | 1.15003 | 1.20169 | 1.15003 | 0.000102644 |
-| 2 | a2 | 1.47069 | 0.053105 | 1.36608 | 1.47094 | 1.57394 | 1.47151 | 8.22785e-5 |
-| 3 | x1 | 0.475949 | 0.0270938 | 0.42266 | 0.475968 | 0.529124 | 0.476006 | 9.27471e-5 |
-| 4 | x2 | 0.37974 | 0.0431654 | 0.295084 | 0.379758 | 0.46429 | 0.379796 | 5.54212e-7 |
+| 1 | a1 | 1.15003 | 0.0262906 | 1.09837 | 1.15003 | 1.20169 | 1.15003 | 0.000102632 |
+| 2 | a2 | 1.47069 | 0.053105 | 1.36609 | 1.47095 | 1.57395 | 1.47152 | 8.24043e-5 |
+| 3 | x1 | 0.475949 | 0.0270941 | 0.422659 | 0.475968 | 0.529124 | 0.476006 | 9.2737e-5 |
+| 4 | x2 | 0.37974 | 0.0431654 | 0.295084 | 0.379759 | 0.46429 | 0.379796 | 5.54364e-7 |
 
 </div>
 
@@ -223,9 +223,9 @@ fit_shared.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations | 14.8354 | 2.3207 | 10.7519 | 14.6808 | 19.8235 | 14.3972 |
-| 2 | Precision for t1 | 0.589589 | 0.212437 | 0.277378 | 0.555606 | 1.09796 | 0.492788 |
-| 3 | Beta for t2 | 0.817412 | 0.0716273 | 0.678818 | 0.816646 | 0.959555 | 0.81415 |
+| 1 | Precision for the Gaussian observations | 14.8354 | 2.32078 | 10.7521 | 14.6807 | 19.8241 | 14.3966 |
+| 2 | Precision for t1 | 0.589583 | 0.212428 | 0.277366 | 0.555609 | 1.09791 | 0.492802 |
+| 3 | Beta for t2 | 0.817416 | 0.0716271 | 0.678832 | 0.816646 | 0.959568 | 0.814136 |
 
 </div>
 
@@ -342,9 +342,9 @@ fit_fake.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | a1 | 1.15001 | 0.0262472 | 1.09843 | 1.15001 | 1.20158 | 1.15001 | 0.000101769 |
-| 2 | x1 | 0.474372 | 0.0252893 | 0.424789 | 0.474349 | 0.524088 | 0.474309 | 3.95039e-5 |
-| 3 | a2 | 0.542401 | 0.104712 | 0.340407 | 0.544325 | 0.737062 | 0.546517 | 0.0107567 |
+| 1 | a1 | 1.15001 | 0.0262472 | 1.09843 | 1.15001 | 1.20158 | 1.15001 | 0.000101768 |
+| 2 | x1 | 0.474372 | 0.0252893 | 0.424789 | 0.474349 | 0.524088 | 0.474309 | 3.95034e-5 |
+| 3 | a2 | 0.542402 | 0.104712 | 0.340407 | 0.544326 | 0.737062 | 0.546519 | 0.010757 |
 
 </div>
 
@@ -358,8 +358,8 @@ fit_fake.summary_hyperpar
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
 | 1 | Precision for the Gaussian observations | 14.8899 | 2.32535 | 10.7981 | 14.735 | 19.888 | 14.4505 |
-| 2 | Precision for t1 | 0.587902 | 0.211509 | 0.276863 | 0.55413 | 1.0939 | 0.491673 |
-| 3 | Beta for eta2 | 0.809315 | 0.0547368 | 0.703054 | 0.808878 | 0.917602 | 0.807453 |
+| 2 | Precision for t1 | 0.587902 | 0.211508 | 0.276864 | 0.554131 | 1.09389 | 0.491673 |
+| 3 | Beta for eta2 | 0.809315 | 0.0547367 | 0.703055 | 0.808878 | 0.917603 | 0.807453 |
 
 </div>
 
@@ -395,9 +395,9 @@ fit_stack.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations | 14.8354 | 2.3207 | 10.7519 | 14.6808 | 19.8235 | 14.3972 |
-| 2 | Precision for t1 | 0.589589 | 0.212437 | 0.277378 | 0.555606 | 1.09796 | 0.492788 |
-| 3 | Beta for t2 | 0.817412 | 0.0716273 | 0.678818 | 0.816646 | 0.959555 | 0.81415 |
+| 1 | Precision for the Gaussian observations | 14.8354 | 2.32078 | 10.7521 | 14.6807 | 19.8241 | 14.3966 |
+| 2 | Precision for t1 | 0.589582 | 0.212426 | 0.277366 | 0.55561 | 1.0979 | 0.492803 |
+| 3 | Beta for t2 | 0.817416 | 0.0716271 | 0.678832 | 0.816646 | 0.959568 | 0.814136 |
 
 </div>
 
@@ -426,12 +426,12 @@ comparison_table(fit_shared, fit_shared_compat, "shared")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | a1 | 1.15 (0.02629) | 1.15 (0.0263) | 1.15 (0.0263) | 1.15 (0.0263) |
-| a2 | 1.4707 (0.0531) | 1.4708 (0.0531) | 1.4708 (0.0531) | 1.4708 (0.0531) |
+| a2 | 1.4707 (0.05311) | 1.4708 (0.0531) | 1.4708 (0.0531) | 1.4708 (0.0531) |
 | x1 | 0.47595 (0.02709) | 0.47594 (0.0271) | 0.47594 (0.0271) | 0.47594 (0.0271) |
 | x2 | 0.37974 (0.04317) | 0.37976 (0.04316) | 0.37976 (0.04316) | 0.37976 (0.04316) |
 | Precision for the Gaussian observations | 14.835 (2.321) | 14.835 (2.321) | 14.835 (2.321) | 14.835 (2.321) |
-| Precision for t1 | 0.58959 (0.2124) | 0.58958 (0.2125) | 0.58958 (0.2125) | 0.58958 (0.2125) |
-| Beta for t2 | 0.81741 (0.07163) | 0.8175 (0.07161) | 0.8175 (0.07161) | 0.8175 (0.07161) |
+| Precision for t1 | 0.58958 (0.2124) | 0.58958 (0.2125) | 0.58958 (0.2125) | 0.58958 (0.2125) |
+| Beta for t2 | 0.81742 (0.07163) | 0.8175 (0.07161) | 0.8175 (0.07161) | 0.8175 (0.07161) |
 | log marginal likelihood | -649.89 | -651.18 | -651.18 | -651.18 |
 
 ``` julia
@@ -451,8 +451,8 @@ comparison_table(fit_fake, fit_fake_compat, "fake")
 | log marginal likelihood | -1235.56 | -1236.85 | -1236.85 | -1236.85 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
-their DIC and WAIC. The official build differs from the forked one by at
-most about 1e-5 posterior standard deviations, through fixes that the R
+their DIC and WAIC. The official build differs from the forked one by
+less than 2e-5 posterior standard deviations, through fixes that the R
 vignette’s section “Official and forked R-INLA” names. The default
 numerics agree with R-INLA to within 0.03 posterior standard deviations
 in the posterior means, standard deviations and quantiles. Their log
@@ -513,7 +513,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>

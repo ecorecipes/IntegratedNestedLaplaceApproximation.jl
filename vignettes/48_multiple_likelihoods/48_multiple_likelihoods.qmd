@@ -302,7 +302,7 @@ comparison_table(fit_fake, fit_fake_compat, "fake")
 
 `INLACompat()` reproduces the forked build's fits bit for bit, with
 their DIC and WAIC. The official build differs from the forked one by
-at most about 1e-5 posterior standard deviations, through fixes that the R
+less than 2e-5 posterior standard deviations, through fixes that the R
 vignette's section "Official and forked R-INLA" names. The default
 numerics agree with R-INLA to within 0.03 posterior standard deviations
 in the posterior means, standard deviations and quantiles. Their log
