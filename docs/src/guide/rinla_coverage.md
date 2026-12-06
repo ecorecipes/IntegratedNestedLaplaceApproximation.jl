@@ -437,7 +437,7 @@ R-INLA's S3 methods are:
 
 | Entry | Status | Julia, or why not |
 |:--|:--|:--|
-| `result` | covered | `control_update = (result = fit,)` ([`ThetaUpdatePrior`](@ref)); R-INLA's prior does not integrate to one (fixed) |
+| `result` | covered | `control_update = (result = fit,)` ([`ThetaUpdatePrior`](@ref)); R-INLA's prior does not integrate to one, and R-INLA multiplies it by the Wishart prior's Jacobian (`iid2d` to `iid5d`, `intslope`; both fixed) |
 
 ### `control.lp.scale`
 

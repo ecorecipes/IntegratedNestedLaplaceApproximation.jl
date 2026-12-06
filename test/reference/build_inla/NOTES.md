@@ -370,19 +370,20 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at dfb9368 (build tag
-`26.11.21+fixes-dfb9368`), whose code is that of 0e3e7f3, the head of
+program here is that of `fixes` at 515ff58 (build tag
+`26.11.21+fixes-515ff58`), whose code is that of 79cce68, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
-125, e2fe1f1 126, 80a32a9 127 and dfb9368 the rest of 003, all in the
-program's C code only). The goldens below were written with the program of
-0200c03, which differs from dfb9368's only in 118 to 127 and 003's rest
-(`hyper_interpolators`, the one golden 118 changes, was written again with
-cb17bd8's, the two that 120 changes with 3f9a4f0's, the 462 that 122 and
-123 change with d763295's, the 84 that 124 changes with d03d4cd's, the one
-that 125 changes and the two it adds with b745bff's, the 18 that 126 and
-127 change and the five they add with 80a32a9's, and the two that 003's
-rest changes and the one it adds with dfb9368's; below),
+125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003 and 515ff58 129,
+all in the program's C code only). The goldens below were written with the
+program of 0200c03, which differs from 515ff58's only in 118 to 127, 003's
+rest and 129 (`hyper_interpolators`, the one golden 118 changes, was
+written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
+462 that 122 and 123 change with d763295's, the 84 that 124 changes with
+d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
+18 that 126 and 127 change and the five they add with 80a32a9's, the two
+that 003's rest changes and the one it adds with dfb9368's, and the one
+that 129 adds with 515ff58's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1183,3 +1184,31 @@ test/reference/build_inla/build.sh install check
     three trace amounts among 60 observations) is the regime the first
     version missed. The package's INLACompat follows (`inla_tweedie_series`
     searches downwards from `j*`), bit for bit with the companion.
+
+* **129** (the Wishart prior's Jacobian under `control.update`):
+  `fix/129-update-prior-keeps-wishart-jacobian` (426d9a675, one commit on
+  b696fc7), on `fixes` as 515ff58 (FORK.md in 79cce68), built incrementally
+  from dfb9368's tree (dfb9368's program kept). With `control.update`,
+  `extra()` sets `evaluate_hyper_prior = 0`, which zeroes every
+  `PRIOR_EVAL()`, but the Wishart models (`iid2d` to `iid5d`, `intslope`)
+  added their Jacobian outside it, so the update's density was multiplied
+  by ∏ τᵢ ∏ (1 − ρᵢⱼ²)/2. The fix adds the Jacobian only with the prior.
+  Found through vignette 11's conflict p-values (`inla.cut()` on the BUGS
+  rats, `iid2d` and a copy): its within-group fits differed from the first
+  evaluation by θ₂ + θ₃ + log((1 − ρ²)/2); with the fix INLACompat's refits
+  and p-values are R-INLA's bit for bit, and the 30 p-values move by up to
+  0.0043. Machine code (dfb9368 against 515ff58's twin built as
+  `dfb9368-upd`): 5,385 functions identical, 18 differ, 13 only in the
+  placement of the data they address, four in the line numbers they pass
+  to their error messages (`__LINE__`, 7 lines further down; one also in
+  the offset of a constant it loads) and `extra` in its instructions.
+  * Goldens: no golden changes (`control_update` and `inla_cut`, the two
+    with `control.update`, have no Wishart model, and are bit-identical
+    when written again); the new `control_update_wishart` (an `iid2d` with
+    a copy, and an `intslope`, fitted to ten subjects and updated with six)
+    has the fix's case. The package's INLACompat followed already for
+    `iid2d`; it added `intslope`'s Wishart prior and a user model's prior
+    with the term's constant even under the update, and now leaves them
+    out. `iid2d` is bit for bit; `intslope`'s first fit parts from
+    R-INLA's at evaluation 18 by 2e-6 in log π̃ (intslope's precision of
+    1e8 makes its log density that noisy), so its update agrees to 2e-3.
