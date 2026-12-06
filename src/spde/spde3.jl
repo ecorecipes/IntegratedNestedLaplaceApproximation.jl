@@ -50,21 +50,7 @@ function SPDE3(mesh::AbstractMesh, M::NTuple{4, AbstractMatrix}, B::NTuple{4, Un
     rows, cols, _ = findnz(pattern)
     upper = [(min(i, j), max(i, j)) for (i, j) in zip(rows, cols)]
     entries(A, transpose = false) = [transpose ? A[j, i] : A[i, j] for (i, j) in upper]
-    # (M₃ᵀD₃M₃)ᵢⱼ = Σₖ M₃[k, i] d₃ₖ M₃[k, j] in R-INLA's order (inla_spde3_Qfunction):
-    # over the rows k of the column, i or j, with fewer entries off its own
-    # index (i on ties), in order, the row k = that index last.
-    others(c) = count(!=(c), view(rowvals(M3), nzrange(M3, c)))
-    m3 = map(upper) do (i, j)
-        terms = Tuple{Int, Float64}[]
-        c = others(i) <= others(j) ? i : j
-        ks = filter(!=(c), rowvals(M3)[nzrange(M3, c)])
-        c <= size(M3, 1) && push!(ks, c)
-        for k in ks
-            a, b = M3[k, i], M3[k, j]
-            iszero(a) || iszero(b) || push!(terms, (k, a * b))
-        end
-        terms
-    end
+    m3 = [spde3_m3_terms(M3, i, j) for (i, j) in upper]
     return SPDE3(mesh, Bs, transform, pattern, upper, (entries(M0), entries(M1), entries(M1, true), entries(M2)),
                  m3, collect(hyper), (M0, M1, M2, M3))
 end
@@ -99,6 +85,17 @@ end
 # intercept, libamath's exp, the products as compiled (as spde2's) and the
 # M₃ term fused into the sum.
 function precision(m::SPDE3, θ::AbstractVector{Float64}, ::INLACompat)
+    return SparseMatrixCSC(size(m.pattern)..., m.pattern.colptr, rowvals(m.pattern), spde3_compat_values(m, θ, false))
+end
+
+# inla_spde3_Qfunction(i, j) takes the order of its arguments into its
+# arithmetic (the terms of M₁, and the M₃ sum over the neighbours of i on
+# ties), so that below the diagonal it is not the value above to the bit:
+# its value at every ordered pair (row, column) of the pattern.
+compat_transposed_precision(m::SPDE3, θ::AbstractVector{Float64}, ::INLACompat) =
+    SparseMatrixCSC(size(m.pattern)..., m.pattern.colptr, rowvals(m.pattern), spde3_compat_values(m, θ, true))
+
+function spde3_compat_values(m::SPDE3, θ::AbstractVector{Float64}, transposed::Bool)
     length(θ) == length(m.hyper) || throw(DimensionMismatch("θ must have length $(length(m.hyper))"))
     function combination(B, i)
         c = B[i, 1]
@@ -112,19 +109,41 @@ function precision(m::SPDE3, θ::AbstractVector{Float64}, ::INLACompat)
     d1 = [amath_exp(combination(m.B[2], i)) for i in 1:n]
     d2 = [spde3_compat_transform(Val(m.transform), combination(m.B[3], i)) for i in 1:n]
     d3 = [amath_exp(combination(m.B[4], k)) for k in axes(m.B[4], 1)]
-    M0, M1, M1t, M2 = m.M
-    values = map(eachindex(m.upper)) do e
-        i, j = m.upper[e]
-        inner = fma(d1[i] * d1[j], M0[e], (d2[i] * d1[i]) * M1[e])
-        value = (fma(d1[j] * d2[j], M1t[e], inner) + M2[e]) * (d0[i] * d0[j])
-        isempty(m.M3[e]) && return value
+    function entry(i, j, m0, m1, m1t, m2, m3)
+        inner = fma(d1[i] * d1[j], m0, (d2[i] * d1[i]) * m1)
+        value = (fma(d1[j] * d2[j], m1t, inner) + m2) * (d0[i] * d0[j])
+        isempty(m3) && return value
         s3 = 0.0
-        for (k, p) in m.M3[e]
+        for (k, p) in m3
             s3 = fma(p, d3[k], s3)
         end
         return fma(d0[i] * d0[j], s3, value)
     end
-    return SparseMatrixCSC(size(m.pattern)..., m.pattern.colptr, rowvals(m.pattern), values)
+    M0, M1, M1t, M2 = m.M
+    rows = rowvals(m.pattern)
+    columns = transposed ? [j for j in axes(m.pattern, 2) for _ in nzrange(m.pattern, j)] : Int[]
+    return map(eachindex(m.upper)) do e
+        i, j = m.upper[e]
+        (transposed && rows[e] > columns[e]) || return entry(i, j, M0[e], M1[e], M1t[e], M2[e], m.M3[e])
+        A0, A1, A2, _ = m.matrices
+        return entry(j, i, A0[j, i], A1[j, i], A1[i, j], A2[j, i], spde3_m3_terms(m.matrices[4], j, i))
+    end
+end
+
+# (M₃ᵀD₃M₃)ᵢⱼ's terms Σₖ M₃[k, i] d₃ₖ M₃[k, j] in inla_spde3_Qfunction's order:
+# over the rows k of the column, i or j, with fewer entries off its own index
+# (i on ties), in order, the row k = that index last.
+function spde3_m3_terms(M3::SparseMatrixCSC, i::Integer, j::Integer)
+    others(c) = count(!=(c), view(rowvals(M3), nzrange(M3, c)))
+    terms = Tuple{Int, Float64}[]
+    c = others(i) <= others(j) ? i : j
+    ks = filter(!=(c), rowvals(M3)[nzrange(M3, c)])
+    c <= size(M3, 1) && push!(ks, c)
+    for k in ks
+        a, b = M3[k, i], M3[k, j]
+        iszero(a) || iszero(b) || push!(terms, (k, a * b))
+    end
+    return terms
 end
 
 spde3_compat_transform(::Val{:identity}, x) = x

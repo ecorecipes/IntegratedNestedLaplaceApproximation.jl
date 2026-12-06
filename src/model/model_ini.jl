@@ -1,7 +1,7 @@
 # The inputs of a model as R-INLA reads them back from its Model.ini file:
-# R writes initial values (and so fixed hyperparameters) and the
-# priors of fixed effects with `cat`, to 7 significant digits, and prior
-# parameters with `as.character`, to 15. Docs: docs/src/guide/numerics.md.
+# R writes initial values (and so fixed hyperparameters), the priors of
+# fixed effects and some models' arguments with `cat`, to 7 significant
+# digits, and prior parameters with `as.character`, to 15. Docs: docs/src/guide/numerics.md.
 
 """
     ini_digits(x, digits)
@@ -41,9 +41,10 @@ ini_prior(p::PCStdev) = PCStdev(p.σ0, p.α, ini_digits(p.λ, 15))
 
 The model as R-INLA sees it after writing and reading its Model.ini file:
 under [`INLACompat`](@ref) the hyperparameters' initial (or fixed) values
-([`ini_initial`](@ref)) and the fixed effects' prior means and precisions
-are rounded to 7 significant digits and the parameters of the usual priors
-to 15 ([`ini_prior`](@ref)).
+([`ini_initial`](@ref)), the fixed effects' prior means and precisions and
+the models' arguments that R writes with `cat` ([`ini_latent`](@ref)) are
+rounded to 7 significant digits and the parameters of the usual priors to 15
+([`ini_prior`](@ref)).
 Unchanged under other numerics.
 """
 model_ini(model::LatentGaussianModel, ::Numerics) = model
@@ -64,6 +65,17 @@ function model_ini(m::LatentGaussianModel, ::INLACompat)
     hyper = [[Hyperparameter(h.name, h.transform, ini_prior(h.prior), initial(c, k, h), h.fixed, h.user_name)
               for (k, h) in enumerate(hs)] for (c, hs) in enumerate(m.hyper)]
     fixed = FixedEffects(m.fixed.names, ini_digits.(m.fixed.mean, 7), ini_digits.(m.fixed.precision, 7))
-    return LatentGaussianModel(m.terms, fixed, m.ranges, m.A, m.offset, m.observations, m.constraints, hyper, m.free,
+    terms = [LatentTerm(t.name, ini_latent(t.model), t.group, t.nrep, t.constraints, t.diagonal, t.rankdef, t.sumzero,
+                        t.vb_correct) for t in m.terms]
+    return LatentGaussianModel(terms, fixed, m.ranges, m.A, m.offset, m.observations, m.constraints, hyper, m.free,
                                m.structure, m.n_apredictor, m.theta_prior, m.gaussian_check)
 end
+
+"""
+    ini_latent(model)
+
+A latent model with the arguments that R writes to Model.ini with `cat`, to 7
+significant digits, as R-INLA's C program reads them: [`SLM`](@ref)'s
+`rho_min` and `rho_max`. Other models are unchanged.
+"""
+ini_latent(model::AbstractLatentModel) = model

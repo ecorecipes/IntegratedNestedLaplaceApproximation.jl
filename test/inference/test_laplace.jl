@@ -38,6 +38,53 @@ using Distributions: MvNormal, logpdf
     end
 end
 
+# R-INLA's expansion of Gaussian data about 0 loses the digits of log π̃ where
+# the precision κ is large: its terms, about κ Σ y²/2 (1e15 here at e^25),
+# cancel, and its constants come from three-point differences whose rounding
+# it multiplies by η². R-INLA with the fixes, and INLACompat, take the log
+# densities at the mode instead (fix/131-gaussian-data-large-precision-loses-digits).
+# Data of about 30, iid effects of precision 1/4 observed with precision κ.
+@testset "log π̃ of Gaussian data of a large precision is exact ($(nameof(typeof(numerics))))" for numerics in
+        (INLACompat(), ExactNumerics())
+    rng = Xoshiro(131)
+    n = 40
+    y = 30 .+ 2 .* randn(rng, n)
+    model = LatentGaussianModel([LatentTerm("u", IID(n; precision = (initial = log(0.25), fixed = true)))],
+                                FixedEffects(String[]), sparse(1.0I, n, n), [ObservationBlock(Likelihood(Normal), 1:n, y)])
+    # log π(y | κ), y ~ N(0, (4 + 1/κ)I), in 256-bit arithmetic
+    function exact(κ)
+        setprecision(BigFloat, 256) do
+            a = 4 + 1 / big(κ)
+            Float64(-(n * log(2 * big(π) * a) + sum(abs2, big.(y)) / a) / 2)
+        end
+    end
+    for θ in (10.0, 18.0, 25.0)
+        r = laplace(model, [θ]; numerics)
+        @test abs(r.log_posterior - (logdensity(LogGamma(1.0, 5e-5), θ) + exact(exp(θ)))) < 1e-8
+    end
+end
+
+# The same in fits (gaussian_large_precision.R): iid effects and an intercept,
+# observed with precision e^18, data of about 30 (the official program's log
+# marginal likelihood is then off by about one per observation). With the iid
+# precision fixed the marginal likelihood is exact, to the 7 digits that
+# Model.ini holds of the hyperparameters, and ExactNumerics' to those given.
+@testset "Gaussian data of a large precision: R-INLA's fits bit for bit ($name)" for name in ("fixed", "free")
+    g = load_golden("gaussian_large_precision")
+    i, o = g.inputs, g.output[Symbol(name)]
+    y = gvec(i.y)
+    iid = name == "fixed" ? IID(; precision = (initial = log(0.25), fixed = true)) : IID()
+    family = Likelihood(Normal; precision = (initial = gscalar(i.log_prec), fixed = true))
+    fit(numerics) = inla(@inlaformula(y ~ 1 + f(idx, iid)), DataFrame(y = y, idx = eachindex(y)); family, numerics,
+                         cmin = 0, control_fixed = (prec_intercept = gscalar(i.prec_intercept),))
+    r = fit(INLACompat())
+    test_bit_for_bit(r, o; name = "gaussian_large_precision_" * name)
+    if name == "fixed"
+        @test abs(first(values(r.mlik)) - gscalar(o.exact_ini)) < 1e-6
+        @test abs(first(values(fit(ExactNumerics()).mlik)) - gscalar(o.exact)) < 1e-6
+    end
+end
+
 @testset "Newton converges for Poisson data with a constrained rw1" begin
     rng = Xoshiro(3)
     n = 25

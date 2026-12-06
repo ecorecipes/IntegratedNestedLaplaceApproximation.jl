@@ -10,7 +10,7 @@ Since 0.1.0 the package also covers three more R packages:
 
 Each is written from its papers and documentation. AR(1) gains R-INLA's mean
 hyperparameter. A failure in a fit is never silent. Under `INLACompat` the
-package follows R-INLA with its fork's fixes 125 to 129. The test suite is
+package follows R-INLA with its fork's fixes 125 to 129, 131 and 132. The test suite is
 bit for bit on macOS arm64 and within tolerances elsewhere, and Linux now
 gates CI.
 
@@ -241,6 +241,10 @@ gates CI.
     integral with the skewness corrections, which is its Gaussian estimate.
     `INLACompat` summed the design's weights, as R-INLA does for its other
     designs.
+  - `SLM`'s bounds of ρ are rounded to 7 significant digits, as R writes
+    them to R-INLA's model file. With bounds from the weights' eigenvalues,
+    as in `slm`'s documented example, the fits differed from R-INLA's from
+    the first evaluation, by 5e-4 in the log posterior.
 - **Other fixes.**
 
   - Missing `f()` weights count as zero, as R-INLA's `NA` weights do. The
@@ -267,8 +271,8 @@ gates CI.
 
 ### R-INLA's fixes under `INLACompat`
 
-- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, and the
-  rest of 003, bit for bit.** The package fixes these bugs under both
+- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131 and
+  132, and the rest of 003, bit for bit.** The package fixes these bugs under both
   numerics, and the goldens come from R-INLA with the fixes. [Upstream bugs
   and fixes](docs/src/upstream_fixes.md) lists every fix with its branch:
 
@@ -296,6 +300,18 @@ gates CI.
     Jacobian, which moved `inla.cut()`'s conflict p-values. `INLACompat`
     also stops adding `intslope`'s and user models' priors under the
     update.
+  - [`fix/131-gaussian-data-large-precision-loses-digits`](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits):
+    with all-Gaussian data, log π̃(θ | y) is taken at the mode, from the
+    log densities of the latent field and the data and of the Gaussian
+    approximation there. R-INLA took it from the likelihood's expansion
+    about zero, whose terms cancel and whose constants come from
+    three-point differences. With a large fixed precision, as in `slm`'s
+    documented "zero variance", the log marginal likelihood was off by tens
+    to thousands. Other Gaussian fits move in their last digits, and more
+    where their optimiser's path is sensitive to them.
+  - [`fix/132-cgeneric-mean-before-precision-abort`](https://github.com/ecorecipes/r-inla/tree/fix/132-cgeneric-mean-before-precision-abort):
+    with `internal.opt = FALSE`, R-INLA aborted on every `cgeneric` model.
+    The package's `UserLatent` has no counterpart, and no results change.
   - [`fix/003-tweedie-series-drops-largest-terms`](https://github.com/ecorecipes/r-inla/tree/fix/003-tweedie-series-drops-largest-terms),
     amended: the tweedie series searches for its lower bound from its
     largest term. For small observations it could still leave out the
