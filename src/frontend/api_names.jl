@@ -30,7 +30,7 @@ summarise(s::JointMarginalSamples; kwargs...) = hcat(DataFrame(name = copy(s.nam
 
 """
     refit(fit; kwargs...)
-    refit(fit; plain = false)
+    refit(fit; plain = false, safe = true)
 
 `fit` run again.
 
@@ -59,6 +59,8 @@ summarise(s::JointMarginalSamples; kwargs...) = hcat(DataFrame(name = copy(s.nam
   `h` becomes `max(0.0005, 0.75h)`) and `tolerance` a hundredth of the
   default 0.005 (another becomes `max(0.005², tolerance/10)`). R-INLA also
   sets the default stencil of 5 points to 9, which its program reads as 5.
+  With `safe` (R-INLA's, as [`inla`](@ref) takes it), a refit whose Hessian
+  R-INLA made diagonal is fitted again once more.
 * A fit of a [`JointModel`](@ref) is refitted as a fit of [`inla`](@ref),
   and keeps its DIC and WAIC: INLAjoint's, or R-INLA's for a fit with
   `criteria = :all`; `refit(fit; criteria)` takes `:data` (INLAjoint's) or

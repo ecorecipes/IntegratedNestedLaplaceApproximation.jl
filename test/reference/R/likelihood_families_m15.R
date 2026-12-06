@@ -1,7 +1,8 @@
 ## Likelihood families and links of M15: links with hyperparameters or
 ## covariates (logoffset, logitoffset, robit), quantile links, and the
 ## families stdgaussian, gompertz(surv), cenpoisson(2), zero-inflated type 2,
-## stochvol(t, nig), gp, sn, tweedie, cure models, censored beta, pom, coxph
+## stochvol(t, nig), gp, sn, tweedie (also with trace amounts), cure models,
+## censored beta, pom (also with a group effect), coxph
 ## and bgev. One golden file per model, named family_<name>. Inputs are
 ## exact in R-INLA's 7-digit files (covariates to 4 decimals, continuous
 ## responses to 6 significant digits).
@@ -250,6 +251,25 @@ models$tweedie <- function() {
     family_golden("tweedie", y ~ 1 + x, "tweedie", d, "tweedie, p = 1.5")
 }
 
+## Tweedie with p near 1.5, a large dispersion and small observations (trace
+## amounts, as in rainfall to four significant digits): the series' largest
+## terms are its first, below max(10, j*), where its lower bound's search
+## starts (fix/003-tweedie-series-drops-largest-terms).
+models$tweedie_small <- function() {
+    d <- covariates(431, n = 60)
+    m <- nrow(d)
+    mu <- exp(-0.6 + 0.4 * d$x)
+    p <- 1.54
+    phi <- 1.9
+    lambda <- mu^(2 - p) / (phi * (2 - p))
+    shape <- (2 - p) / (p - 1)
+    scale <- phi * (p - 1) * mu^(p - 1)
+    N <- rpois(m, lambda)
+    d$y <- signif(sapply(seq_len(m), function(i) if (N[i] == 0) 0 else sum(rgamma(N[i], shape, scale = scale[i]))), 4)
+    d$y[c(5, 17, 33)] <- c(0.00023, 0.00041, 0.00012)
+    family_golden("tweedie_small", y ~ 1 + x, "tweedie", d, "tweedie, p = 1.54, phi = 1.9, with trace amounts")
+}
+
 ## Cure models: Weibull and exponential survival with cure covariates
 ## (intercept and a covariate).
 cure_golden <- function(name, family, seed, shape) {
@@ -295,6 +315,22 @@ models$pom <- function() {
     u <- rlogis(m) + eta
     d$y <- 1 + (u > alpha[1]) + (u > alpha[2]) + (u > alpha[3])
     family_golden("pom", y ~ -1 + x, "pom", d, "proportional odds model, 4 classes")
+}
+
+## The same with five classes and a group effect: R-INLA adds pom's Dirichlet
+## prior, a joint prior of the cut-points, to log pi(theta | y) where it reads
+## the likelihood's hyperparameters, before the latent terms' constants and
+## priors (inla.c's extra()).
+models$pom_iid <- function() {
+    d <- covariates(430, n = 80)
+    m <- nrow(d)
+    eta <- 0.8 * d$x + 4 * group_effect[d$g]
+    alpha <- c(-1.2, -0.3, 0.5, 1.4)
+    u <- rlogis(m) + eta
+    d$y <- 1 + (u > alpha[1]) + (u > alpha[2]) + (u > alpha[3]) + (u > alpha[4])
+    prec <- list(prec = list(prior = "pc.prec", param = c(3, 0.01)))
+    family_golden("pom_iid", y ~ -1 + x + f(g, model = "iid", hyper = prec), "pom", d,
+                  "proportional odds model, 5 classes, with an iid group effect (pc.prec(3, 0.01))")
 }
 
 ## Cox proportional hazards through R-INLA's Poisson expansion.

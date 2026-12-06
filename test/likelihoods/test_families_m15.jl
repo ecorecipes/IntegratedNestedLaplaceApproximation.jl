@@ -182,6 +182,9 @@ end
     # R-INLA's dropped them, fix/003-tweedie-series-drops-largest-terms): it sums to the density's precision.
     @test logpdf(Tweedie(1.0, 0.96, 1.49), 0.015) > -1
     @test inla_tweedie_logpdf(0.015, 1.0, 0.96, 1.49) ≈ logpdf(Tweedie(1.0, 0.96, 1.49), 0.015) rtol = 1e-12
+    # Where the largest term is j = 1 and j = 5 is already 30 below it, the lower bound is searched from the
+    # largest term, not from max(10, j*) (R-INLA with the fix's first version: -33.77, where it is 0.486).
+    @test inla_tweedie_logpdf(0.00023, 0.55, 1.88, 1.544) ≈ logpdf(Tweedie(0.55, 1.88, 1.544), 0.00023) rtol = 1e-12
     @test inla_tweedie_logpdf(1.5, 1.2, 0.9, 1.4) ≈ logpdf(Tweedie(1.2, 0.9, 1.4), 1.5) rtol = 1e-12
     # Censored beta: y within the censoring value of 0 or 1 contributes a tail probability.
     cb = Likelihood(Beta; censor = 0.05)

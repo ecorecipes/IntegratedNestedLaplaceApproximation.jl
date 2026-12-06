@@ -1071,7 +1071,14 @@ the hyperparameters' marginals (`dz`, `interpolator`), `cpo_diff`, and
 GMRFLib's `reordering` and `constr_marginal_diagonal` for the whole fit
 (see [`ControlINLA`](@ref) for every entry, its meaning and which apply
 under `ExactNumerics`). `cmin` can be given there too. [`refit`](@ref)
-refits with the tighter settings of R-INLA's `inla.rerun`.
+refits with the tighter settings of R-INLA's `inla.rerun`. `safe` is
+R-INLA's `safe` (default `true`): under [`INLACompat`](@ref), a fit whose
+Hessian of the hyperparameters' log posterior had negative eigenvalues, so
+that R-INLA made it diagonal (the covariance of the hyperparameters is
+diagonal and not the identity), is fitted again from its mode by `refit`,
+once, as R-INLA's safe mode does ("rerun to try to solve negative
+eigenvalue(s) in the Hessian"); `safe = false` keeps the first fit, as
+R-INLA's `safe = FALSE`. `ExactNumerics` ignores it.
 
 This is the programmatic form of R-INLA's model; formulas of
 [`@inlaformula`](@ref) (`inla(@inlaformula(y ~ 1 + x + f(g, IID())), data; ...)`)
@@ -1084,13 +1091,16 @@ function fit_formula_term(formula::StatsModels.FormulaTerm, data; random::Abstra
                           cmin::Real = -Inf, quantiles = (0.025, 0.5, 0.975), cdf = (), lincombs = nothing, vb = nothing,
                           dic::Bool = false, waic::Bool = false, cpo::Bool = false, po::Bool = false, gcpo = false,
                           residuals::Bool = false, control_mode::Union{Nothing, NamedTuple} = nothing,
-                          control_inla::Union{Nothing, NamedTuple} = nothing, selection = nothing, kwargs...)
-    return with_fit_numerics(numerics) do
-        family isa CoxPH &&
-            return coxph(formula, data, family; random = random, numerics = numerics, design = design, cmin = cmin,
-                         quantiles = quantiles, cdf = cdf, lincombs = lincombs, vb = vb, dic = dic, waic = waic,
-                         cpo = cpo, po = po, gcpo = gcpo, residuals = residuals, control_mode = control_mode,
-                         control_inla = control_inla, selection = selection, kwargs...)
+                          control_inla::Union{Nothing, NamedTuple} = nothing, selection = nothing, safe::Bool = true,
+                          kwargs...)
+    family isa CoxPH &&
+        return with_fit_numerics(numerics) do
+            coxph(formula, data, family; random = random, numerics = numerics, design = design, cmin = cmin,
+                  quantiles = quantiles, cdf = cdf, lincombs = lincombs, vb = vb, dic = dic, waic = waic, cpo = cpo,
+                  po = po, gcpo = gcpo, residuals = residuals, control_mode = control_mode, control_inla = control_inla,
+                  selection = selection, safe = safe, kwargs...)
+        end
+    fit = with_fit_numerics(numerics) do
         control, θcmin = fit_control(control_inla, cmin, numerics)
         with_gmrflib_settings(control, numerics) do
             compiled = compile(formula, data; random = random, family = family, numerics = numerics, kwargs...)
@@ -1115,6 +1125,9 @@ function fit_formula_term(formula::StatsModels.FormulaTerm, data; random::Abstra
             return picked === nothing ? r : with_selection(r, picked)
         end
     end
+    # R-INLA's safe mode (inla.core.safe): a Hessian made diagonal for its negative eigenvalues, run again from the
+    # mode, once.
+    return safe && numerics isa INLACompat && diagonal_hessian(fit) ? inla_refit(fit; safe = false) : fit
 end
 
 # The compiled model with another latent Gaussian model of the same layout
