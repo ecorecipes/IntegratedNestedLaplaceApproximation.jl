@@ -487,7 +487,8 @@ R-INLA's S3 methods are:
 | `lp.scale` | covered | `lp_scale`: a scale number per observation, R-INLA's fits bit for bit under `INLACompat` |
 | `control.compute`, `control.predictor`, `control.family`, `control.inla`, `control.fixed`, `control.mode`, `control.expert`, `control.hazard`, `control.lincomb`, `control.update`, `control.lp.scale`, `control.stiles`, `control.taucs`, `control.numa` | control list | [Control lists](@ref) |
 | `num.threads` | n/a | Julia's threads (see [Numerics and parity](@ref)); `INLACompat` assumes R's `1:1` |
-| `verbose`, `inla.call`, `inla.arg`, `keep`, `working.directory`, `silent`, `safe`, `debug`, `.parent.frame` | n/a | R's interface to the `inla` program |
+| `safe` | covered | `safe` (default `true`): under `INLACompat`, the rerun from the mode of a fit whose Hessian R-INLA made diagonal for its negative eigenvalues (`inla.core.safe`'s `inla.rerun`), R-INLA's bit for bit; the retries after the program fails have no counterpart |
+| `verbose`, `inla.call`, `inla.arg`, `keep`, `working.directory`, `silent`, `debug`, `.parent.frame` | n/a | R's interface to the `inla` program |
 
 ## Arguments of f
 

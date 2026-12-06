@@ -33,7 +33,7 @@ function test_control_inla_fit(r, o; correction = 0.0, name = "")
     test_theta_mode(tp.mode; Σ = gmatrix(o.misc.cov_intern),
                     σ = (gvec(o.misc.stdev_corr_positive), gvec(o.misc.stdev_corr_negative)),
                     V = gmatrix(o.misc.cov_intern_eigenvectors), t, skip)
-    directions = get(o, :opt_directions, nothing)
+    directions = get(o, :opt_directions, get(o.misc, :opt_directions, nothing))
     TEST_GPL && @test directions === nothing ? tp.opt_directions === nothing : tp.opt_directions == gmatrix(directions)
     numbers(x) = Float64[ismissing(v) ? NaN : v for v in vcat(x)]
     golden(part, k) = gvec(o[part][Symbol(replace(String(k), "_" => "."))])
@@ -185,4 +185,23 @@ end
     r = @test_logs (:warn, r"h, stencil only set R-INLA's algorithm") control_inla_fit(d; numerics = ExactNumerics(),
         control_inla = (h = 0.001, stencil = 7, interpolator = "gaussian"))
     @test all(d -> d isa GaussianINLADensity, r.theta.marginals)
+end
+
+# R-INLA's safe mode (test/reference/R/compat_safe.R): a zero-inflated Poisson whose zero probability depends on a
+# covariate in tens, whose first fit has a Hessian that R-INLA made diagonal for its negative eigenvalues, and
+# which R-INLA's default safe = TRUE runs again from its mode (inla.rerun).
+@testset "safe: R-INLA's rerun of a fit whose Hessian it made diagonal" begin
+    off, on = load_golden("compat_safe_off"), load_golden("compat_safe_rerun")
+    d = off.inputs.data
+    df = DataFrame(Y = mdata(Int.(gvec(d.art)), 1, gvec(d.ment)), fem = gvec(d.fem), mar = gvec(d.mar),
+                   kid5 = gvec(d.kid5), phd = gvec(d.phd), ment = gvec(d.ment))
+    family = Likelihood(Inflated(Poisson()); covariates = 2, beta1 = GaussianPrior(0, 0.1), beta2 = GaussianPrior(0, 0.1))
+    fit(safe) = inla(@inlaformula(Y ~ 1 + fem + mar + kid5 + phd + ment), df; family, numerics = INLACompat(), cmin = 0,
+                     dic = true, waic = true, cpo = true, safe)
+    first = fit(false)
+    test_control_inla_fit(first, off.output; name = "safe_off")
+    @test IntegratedNestedLaplaceApproximation.diagonal_hessian(first)
+    rerun = fit(true)
+    test_control_inla_fit(rerun, on.output; name = "safe_rerun")
+    @test !IntegratedNestedLaplaceApproximation.diagonal_hessian(rerun)
 end
