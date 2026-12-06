@@ -3,11 +3,12 @@
 # (test/reference/R/joint_models.R). The builder's expanded model against
 # INLAjoint's (joint(..., run = FALSE)): its data, responses and terms; and
 # the fits against R-INLA's of INLAjoint's model, bit for bit under
-# INLACompat, and ExactNumerics within JOINT_EXACT of R-INLA's posterior sds.
+# INLACompat, and ExactNumerics within JOINT_EXACT of R-INLA's posterior sds;
+# their DIC and WAIC as INLAjoint reports them, or R-INLA's.
 using DataFrames: DataFrame, nrow
 using Random: Xoshiro
-using IntegratedNestedLaplaceApproximation: compile, coxph_cutpoints, coxph_recurrent_rows, coxph_rows, subject_posterior
-using StatsModels: @formula
+using IntegratedNestedLaplaceApproximation: compile, coxph_cutpoints, coxph_recurrent_rows, coxph_rows, r_sum,
+    subject_posterior
 
 # A golden's data frame: its numeric columns, with R's NA missing.
 function joint_frame(columns)
@@ -201,7 +202,8 @@ const JOINT_EXACT_FLAT = Dict(:multi => (fixed = 0.4, theta = 2.6, terms = 1.8))
 # (competing risks, illness-death) or applies the second's to the first (the
 # joint frailty model), so the rows compared are the untreated scenario's
 # (id 1), and the first event's hazard and survival in the others but the
-# frailty model's.
+# frailty model's. Both sum the survival and the cumulative incidences at
+# the intervals' right ends (`rule = :right`).
 const JOINT_PREDICTIONS = (:competing, :illness_death, :frailty)
 const JOINT_PREDICT_TOL = 0.3
 
@@ -210,7 +212,7 @@ function joint_predictions_check(model, fit, name)
     newdata = DataFrame([Symbol(k) => gvec(v) for (k, v) in pairs(g.inputs.newdata)])
     options = g.inputs.options
     cif = haskey(options, :CIF) && only(options.CIF)
-    p = predict(Xoshiro(20261204), model, fit, newdata; horizon = only(options.horizon), cif, id = :id)
+    p = predict(Xoshiro(20261204), model, fit, newdata; horizon = only(options.horizon), cif, id = :id, rule = :right)
     @test isempty(p.longitudinal)
     runs = g.output.runs
     tables = Any[(p.hazard, "Haz_"), (p.survival, "Surv_")]
@@ -292,6 +294,54 @@ function joint_augmented_check(model, fit, name, g)
     end
 end
 
+# DIC and WAIC against R-INLA's from the golden: bit for bit with the
+# companion on the reference platform, to rounding elsewhere (golden.jl), and
+# within `tol` in the standalone run.
+joint_criteria_agree(ours, theirs, what; tol) =
+    standalone_run() ? parity_close(ours, theirs; tol, what) : platform_equal(ours, theirs; exact = isequal)
+
+# The standalone run's tolerance for a model's criteria (absolute): three
+# times the largest gaps measured (2026-12-05), 0.58 (the deviance of the
+# mean of `cv_cs`), and 1.02 in `multi`, whose baselines' precisions are
+# flat.
+joint_criteria_tolerance(name) = name === :multi ? 3.1 : 1.8
+
+# A golden's criterion (of its `dic` or `waic`) by the package's name, and
+# the package's local values with `missing` as NaN, as the goldens have R's NA.
+joint_golden_criterion(part, name) = part[Symbol(replace(String(name), "_" => "."))]
+joint_local_values(v) = Float64[ismissing(x) ? NaN : x for x in v]
+
+# The models whose associations add pseudo-observations: the current value
+# and slope, and the shared random effects along time (SRE).
+const JOINT_PSEUDO_OBSERVATIONS = (:cv_cs, :sre_weibull, :multi)
+
+# DIC and WAIC as INLAjoint reports them, by default (`criteria = :data`;
+# INLAjoint 26.6.2's joint.run, run as a black box): where the associations
+# add pseudo-observations, the totals are R's sums of R-INLA's local values
+# over the markers' and the events' observations, and the
+# pseudo-observations' local values are 0; the other fields, and the
+# criteria of a model without pseudo-observations, are R-INLA's.
+function joint_criteria_check(model, r, o; tol)
+    # (R-INLA's family is NA for rows of missing responses, whose criteria are NA.)
+    data = [model.parts.marker_likelihood; model.parts.event_likelihood]
+    observed = [isnan(f) || Int(f) in data for f in gvec(o.dic.family)]
+    pseudo = !all(observed)
+    for (ours, theirs, total) in ((r.dic, o.dic, :dic), (r.waic, o.waic, :waic))
+        for (t, l) in ((total, Symbol("local_$total")), (:p_eff, :local_p_eff))
+            raw = gvec(joint_golden_criterion(theirs, l))
+            expected = pseudo ? [keep || isnan(x) ? x : 0.0 for (x, keep) in zip(raw, observed)] : raw
+            @test joint_criteria_agree(joint_local_values(getproperty(ours, l)), expected, "$total $l"; tol)
+            expected = pseudo ? r_sum(x for (x, keep) in zip(raw, observed) if keep && !isnan(x)) :
+                gscalar(joint_golden_criterion(theirs, t))
+            @test joint_criteria_agree(getproperty(ours, t), expected, "$total $t"; tol)
+        end
+    end
+    for k in (:mean_deviance, :deviance_mean, :dic_sat, :mean_deviance_sat, :deviance_mean_sat)
+        @test joint_criteria_agree(getproperty(r.dic, k), gscalar(joint_golden_criterion(o.dic, k)), "dic $k"; tol)
+    end
+    return pseudo
+end
+
 @testset "joint models: $name" for name in keys(JOINT_CASES)
     g = load_golden("joint_$name")
     o, built = g.output, g.inputs.built
@@ -356,6 +406,7 @@ end
         (; r.summary_fixed, summary_random = Dict(k => v for (k, v) in r.summary_random if !(k in copies)),
          r.summary_hyperpar, r.internal_summary_hyperpar, r.theta, r.mlik) : r
     test_bit_for_bit(compared, o; name = "joint_$name")
+    @test joint_criteria_check(model, r, o; tol = joint_criteria_tolerance(name)) == (name in JOINT_PSEUDO_OBSERVATIONS)
     @test r.summary_hyperpar.name == String.(o.summary_hyperpar.rownames)
     @test parity_close(r.selection.mean, gvec(o.selection.mean);
                        tol = get(standalone_tolerances("joint_$name"), :summary, STANDALONE_FIT.summary),
@@ -371,11 +422,31 @@ end
     haskey(JOINT_AUGMENTED, name) && joint_augmented_check(model, e, name, g)
 end
 
+# R-INLA's DIC and WAIC with `criteria = :all`: over the pseudo-observations
+# too.
+@testset "joint models: R-INLA's DIC and WAIC" begin
+    g = load_golden("joint_cv_cs")
+    o = g.output
+    model = JOINT_CASES[:cv_cs](g)
+    r = inla(model; numerics = INLACompat(), criteria = :all)
+    tol = joint_criteria_tolerance(:cv_cs)
+    for (ours, theirs, total) in ((r.dic, o.dic, :dic), (r.waic, o.waic, :waic))
+        for (t, l) in ((total, Symbol("local_$total")), (:p_eff, :local_p_eff))
+            @test joint_criteria_agree(getproperty(ours, t), gscalar(joint_golden_criterion(theirs, t)),
+                                       "R-INLA's $total $t"; tol)
+            @test joint_criteria_agree(joint_local_values(getproperty(ours, l)),
+                                       gvec(joint_golden_criterion(theirs, l)), "R-INLA's $total $l"; tol)
+        end
+    end
+    @test_throws ArgumentError inla(model; criteria = :observed)
+end
+
 # The deterministic parts of the predictions, from the draws themselves: the
 # hazards from each posterior draw's baselines (interpolated linearly in the
 # log between the cut-points, constant beyond the last) and fixed effects,
-# the survival and the cumulative incidences by INLAjoint's sums over the
-# times; and the errors.
+# the survival and the cumulative incidences by the trapezoid rule over the
+# times, or by INLAjoint's sums at the intervals' right ends (`rule =
+# :right`, the default under INLACompat); and the errors.
 @testset "joint models: predictions' hazards, survival and cumulative incidences" begin
     g = load_golden("joint_competing")
     model = JOINT_CASES[:competing](g)
@@ -383,14 +454,19 @@ end
     new = DataFrame(id = [1, 2], trt = [0.0, 1.0])
     n = 30
     draws = posterior_sample(Xoshiro(7), fit, n)
-    p = predict(Xoshiro(7), model, fit, new; horizon = 5, ntimes = 26, n, cif = true, samples = true, id = :id)
     t = collect(range(0, 5; length = 26))
+    # The times without the horizon, or the horizon and their number.
+    p = predict(Xoshiro(7), model, fit, new; times = t, n, cif = true, samples = true, id = :id)
+    right = predict(Xoshiro(7), model, fit, new; horizon = 5, ntimes = 26, n, cif = true, samples = true, id = :id,
+                    rule = :right)
     cuts = model.cutpoints[1]
     function log_baseline(nodes, s)
         s >= cuts[end] && return nodes[end]
         k = findlast(c -> c <= s, cuts)
         return nodes[k] + (s - cuts[k]) / (cuts[k + 1] - cuts[k]) * (nodes[k + 1] - nodes[k])
     end
+    trapezoid(f) = cumsum([zeros(1, n); (f[1:(end - 1), :] .+ f[2:end, :]) ./ 2 .* diff(t)]; dims = 1)
+    right_ends(f) = cumsum([zeros(1, n); f[2:end, :] .* diff(t)]; dims = 1)
     for (i, trt) in enumerate(new.trt)
         H = map(1:2) do m
             nodes = draws["baseline$m.hazard"]
@@ -398,17 +474,25 @@ end
             [exp(log_baseline(nodes[:, j], s) + β[1, j] * trt) for s in t, j in 1:n]
         end
         rows(df, m) = findall((df.id .== i) .& (df.outcome .== "S_$m"))
-        S = [exp.(-cumsum([zeros(1, n); H[m][2:end, :] .* diff(t)]; dims = 1)) for m in 1:2]
-        for m in 1:2
-            @test reduce(hcat, p.hazard.samples[rows(p.hazard, m)])' ≈ H[m] rtol = 1e-12
-            @test reduce(hcat, p.survival.samples[rows(p.survival, m)])' ≈ S[m] rtol = 1e-12
-            F = cumsum([zeros(1, n); (H[m] .* S[1] .* S[2])[2:end, :] .* diff(t)]; dims = 1)
-            @test reduce(hcat, p.cif.samples[rows(p.cif, m)])' ≈ F rtol = 1e-12
+        for (q, integral) in ((p, trapezoid), (right, right_ends))
+            S = [exp.(-integral(H[m])) for m in 1:2]
+            for m in 1:2
+                @test reduce(hcat, q.hazard.samples[rows(q.hazard, m)])' ≈ H[m] rtol = 1e-12
+                @test reduce(hcat, q.survival.samples[rows(q.survival, m)])' ≈ S[m] rtol = 1e-12
+                @test reduce(hcat, q.cif.samples[rows(q.cif, m)])' ≈ integral(H[m] .* S[1] .* S[2]) rtol = 1e-12
+            end
         end
     end
     @test isempty(p.longitudinal)
+    c = inla(model; numerics = INLACompat())
+    compat(; kwargs...) = predict(Xoshiro(7), model, c, new; times = t, n, cif = true, samples = true, id = :id,
+                                  kwargs...).cif.samples
+    @test compat() == compat(rule = :right) != compat(rule = :trapezoid)
     @test_throws ArgumentError predict(model, fit, new; horizon = 5, scale = :mean)
     @test_throws ArgumentError predict(model, fit, new; horizon = 0)
+    @test_throws ArgumentError predict(model, fit, new)
+    @test_throws ArgumentError predict(model, fit, new; times = Float64[])
+    @test_throws ArgumentError predict(model, fit, new; horizon = 5, rule = :left)
 end
 
 # The posterior of a subject's random effects is Gaussian for a Gaussian
