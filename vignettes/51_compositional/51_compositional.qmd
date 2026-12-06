@@ -1,0 +1,249 @@
+---
+title: "Compositional data with the logistic-normal Dirichlet model"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+**Compositional data** are proportions that sum to one: the shares of
+a budget, of the minerals in a rock, of the species in a sample. Their
+parts are not free to vary on their own, so @aitchison1982statistical
+analysed them through log-ratios. With $D$ parts $y_1, \ldots, y_D$, the
+**additive log-ratio** (alr) coordinates
+$\operatorname{alr}(y)_d = \log(y_d/y_D)$, $d = 1, \ldots, D - 1$, take
+any real values, and a composition is **logistic-normal** if its alr
+coordinates are multivariate normal. @martinezminaya2024flexible give
+their covariance the structure of a Dirichlet distribution's,
+
+$$
+\operatorname{alr}(y) \sim N(\mu, \Sigma), \qquad
+\Sigma_{dd} = \sigma_d^2 + \gamma, \quad \Sigma_{dk} = \gamma \ (d \neq k),
+$$
+
+the **logistic-normal Dirichlet** model: each coordinate has a variance
+of its own, $\sigma_d^2 + \gamma$, and all pairs share the covariance
+$\gamma$. That structure makes the model a latent Gaussian model with
+$D - 1$ Gaussian likelihoods, one for each coordinate, with noise
+variances $\sigma_d^2$, and an independent effect $z_i$ of variance
+$\gamma$ for each unit $i$, shared by its $D - 1$ coordinates:
+
+$$
+\operatorname{alr}(y_i)_d = \mu_{id} + z_i + e_{id}, \qquad
+\mu_{id} = \beta_0^{(d)} + \beta_1^{(d)} x_i .
+$$
+
+Each coordinate's linear predictor has its own coefficients, here of a
+covariate $x$, and can have its own random effects.
+
+The vignette follows @martinezminaya2024fitting, the R-INLA vignette of
+@martinezminaya2024flexible's model, from the simulation to the fitted
+compositions. The model is fitted with integrated nested Laplace
+approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/51_compositional.qmd) fits the same model with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+The compositions are simulated as in @martinezminaya2024fitting: 1000
+compositions of $D = 3$ parts, with a covariate $x$ uniform on
+$[-0.5, 0.5]$, alr coordinates of means $-1 + 3x$ and $-1 + 5x$,
+variances $\sigma^2 = (0.5, 0.4)$ and covariance $\gamma = 0.1$. The
+parts are recorded to six decimals.
+
+```{julia}
+compositions = CSV.read("compositions.csv", DataFrame)
+first(compositions, 6)
+```
+
+```{julia}
+extrema(compositions.y1 .+ compositions.y2 .+ compositions.y3)
+```
+
+The alr coordinates take the third part as the reference. They are
+rounded to eight decimals, as the logarithms of R and Julia can differ
+in their last digits:
+
+```{julia}
+alr(part) = round.(log.(part ./ compositions.y3) .* 1e8) ./ 1e8
+compositions.alr1 = alr(compositions.y1)
+compositions.alr2 = alr(compositions.y2)
+cor(compositions.alr1, compositions.alr2)
+```
+
+## The model
+
+The coefficients of each coordinate are independent random effects of
+fixed, large variance, 1000, indexed by the coordinate
+[@martinezminaya2024fitting]: that is the same as fixed effects with
+normal priors of variance 1000, but one `f()` term then holds a
+covariate's coefficients for all the coordinates. The unit effect $z_i$
+sums to zero, as the intercepts carry the coordinates' means. The noise
+precisions $1/\sigma_d^2$ and the unit effect's precision $1/\gamma$
+have penalised complexity priors with $P(\sigma > 1) = 0.01$ for the
+standard deviations.
+
+## Fitting the model
+
+The data have one row for each coordinate of each unit, $2 \times 1000$
+rows, with the response in a two-column matrix, the first coordinates in
+the first column and the second in the second. `coordinate` indexes the
+intercepts, `coordinate_x` the coefficients of $x$ (with $x$ as the
+term's weights), and `unit` the shared effect.
+
+```{julia}
+n = nrow(compositions)
+response = Matrix{Union{Missing, Float64}}(missing, 2n, 2)
+response[1:n, 1] = compositions.alr1
+response[n .+ (1:n), 2] = compositions.alr2
+data = (alr = response, coordinate = repeat(1:2; inner = n), coordinate_x = repeat(1:2; inner = n),
+        x = repeat(compositions.x, 2), unit = repeat(1:n, 2))
+large_variance = IID(; precision = (initial = log(1 / 1000), fixed = true))
+pc_prior = PCPrecision(1, 0.01)
+formula = @inlaformula(alr ~ 0 + f(coordinate, large_variance) + f(coordinate_x, large_variance; weights = x) +
+                       f(unit, IID(; precision = pc_prior); constr = true))
+gaussian = Likelihood(Normal; precision = pc_prior)
+fit = inla(formula, data; family = [gaussian, gaussian])
+```
+
+## Results
+
+### The coefficients
+
+The intercepts and the coefficients of $x$ of the two coordinates,
+beside the values simulated:
+
+```{julia}
+columns = ["mean", "sd", "0.025quant", "0.975quant"]
+coefficients = vcat(fit.summary_random["coordinate"][:, columns], fit.summary_random["coordinate_x"][:, columns])
+insertcols(coefficients, 1, :name => ["intercept 1", "intercept 2", "x 1", "x 2"], :simulated => [-1, -1, 3, 5])
+```
+
+### Variances and covariance
+
+The variances $\sigma_1^2$, $\sigma_2^2$ and $\gamma$ are the
+reciprocals of the three precisions, and the correlation between the
+coordinates, $\gamma/\sqrt{(\sigma_1^2 + \gamma)(\sigma_2^2 + \gamma)}$,
+follows:
+
+```{julia}
+variances = map(enumerate(fit.summary_hyperpar.name)) do (k, name)
+    m = transform_marginal(τ -> 1 / τ, fit.marginals_hyperpar[name])
+    (name = ("sigma2_1", "sigma2_2", "gamma")[k], simulated = (0.5, 0.4, 0.1)[k], mean = mean(m), sd = std(m),
+     lower = quantile(m, 0.025), upper = quantile(m, 0.975))
+end |> DataFrame
+```
+
+```{julia}
+v = variances.mean
+(simulated = 0.1 / sqrt(0.6 * 0.5), estimated = v[3] / sqrt((v[1] + v[3]) * (v[2] + v[3])))
+```
+
+The posteriors recover the values simulated, and the correlation
+between the coordinates, at the posterior means, is close to that of
+the simulation.
+
+## Fitted compositions
+
+The model's mean composition at a value of $x$ is the inverse alr
+transform of the coordinates' means,
+$y_d = e^{\mu_d}/(1 + \sum_k e^{\mu_k})$ for $d < D$ and
+$y_D = 1/(1 + \sum_k e^{\mu_k})$, the centre of the logistic-normal
+distribution there. Its posterior comes from joint posterior samples of
+the coefficients:
+
+```{julia}
+samples = posterior_sample(Xoshiro(1), fit, 1000)
+intercepts, slopes = samples["coordinate"], samples["coordinate_x"]
+grid = -0.5:0.05:0.5
+fitted = reduce(vcat, map(grid) do x
+    e1 = exp.(intercepts[1, :] .+ slopes[1, :] .* x)
+    e2 = exp.(intercepts[2, :] .+ slopes[2, :] .* x)
+    total = 1 .+ e1 .+ e2
+    parts = Dict("y1" => e1 ./ total, "y2" => e2 ./ total, "y3" => 1 ./ total)
+    DataFrame(x = x, part = ["y1", "y2", "y3"], mean = [mean(parts[k]) for k in ("y1", "y2", "y3")],
+              lower = [quantile(parts[k], 0.025) for k in ("y1", "y2", "y3")],
+              upper = [quantile(parts[k], 0.975) for k in ("y1", "y2", "y3")])
+end)
+filter(:x => in((-0.5, 0.0, 0.5)), fitted)
+```
+
+As $x$ grows from $-0.5$ to 0.5, the share of the second part rises
+from about 3% to about 63%, that of the third falls from about 90% to
+about 14%, and that of the first rises to about 26% and then falls a
+little (@fig-compositions).
+
+```{julia}
+#| label: fig-compositions
+#| fig-cap: "The three parts of the simulated compositions against the covariate (points), with the posterior mean and 95% credible interval of the fitted composition."
+panels = map(("y1", "y2", "y3")) do part
+    f = fitted[fitted.part .== part, :]
+    q = scatter(compositions.x, compositions[!, part]; color = :grey70, markersize = 1.2, markerstrokewidth = 0,
+                label = "", title = part, xlabel = "x", ylabel = part == "y1" ? "share" : "", ylims = (0, 1))
+    plot!(q, f.x, f.mean; ribbon = (f.mean .- f.lower, f.upper .- f.mean), color = :black, fillalpha = 0.4, label = "")
+end
+plot(panels...; layout = (1, 3), size = (700, 280), titlefontsize = 10)
+```
+
+## Comparison with R-INLA
+
+The [R vignette](R/51_compositional.qmd) fits the model with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here it is also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_compat = inla(formula, data; family = [gaussian, gaussian], numerics = INLACompat())
+comparison_table(fit, fit_compat, "compositional")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit, the
+coefficients' posteriors too. The official build differs from it by less
+than 1e-6 posterior standard deviations, through the fix that the R
+vignette's section "Official and forked R-INLA" names. The default
+numerics differ by less than 0.02 posterior standard deviations, and
+their log marginal likelihood is 1.29 above R-INLA's, whose estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read compositions of three parts simulated from the logistic-normal
+   Dirichlet model, and took their additive log-ratios.
+2. Wrote the model as two Gaussian likelihoods, one for each log-ratio,
+   with coordinate-specific coefficients and a shared unit effect that
+   gives the Dirichlet covariance.
+3. Recovered the coefficients, the variances and the covariance of the
+   simulation.
+4. Back-transformed posterior samples of the coefficients into fitted
+   compositions.
+5. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

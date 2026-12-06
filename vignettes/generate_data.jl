@@ -6,9 +6,10 @@
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
 using IntegratedNestedLaplaceApproximation: Beta, Binomial, Gamma, GeneralizedExtremeValue, GeneralizedPareto,
-                                             NegativeBinomial, Poisson, TDist
-using CSV, DataFrames, Random
-using LinearAlgebra: Symmetric, cholesky
+                                             NegativeBinomial, Poisson, TDist, matern_cov, mesh_2d, spde2_matern,
+                                             spde_sample, basis, INLACompat, Polygon, barrier_fem, barrier_q,
+                                             qsample, MeshEvaluator, evaluate_field
+using CSV, DataFrames, LinearAlgebra, Random
 
 function out(df, dir, file)
     mkpath(dir)
@@ -87,6 +88,186 @@ const generators = Dict{String, Function}(
         choice = [findfirst(>=(rand(rng)), cumsum(P[i, :])) for i in 1:n]
         out(DataFrame(id = 1:n, income = income, price_A = price[:, 1], price_B = price[:, 2], price_C = price[:, 3],
                       choice = ["A", "B", "C"][choice]), "21_ordinal_multinomial", "choices.csv")
+    end,
+    # Three Gaussian responses from a linear model of coregionalisation,
+    # after Krainski et al. (2019, section 3.1): 99, 100 and 101 locations
+    # uniform on [0, 10] x [0, 5], three independent Matern fields (nu = 1) of
+    # ranges 4, 3 and 2 and variances 0.5, 0.4 and 0.3 at all the locations,
+    # and y1 = -5 + z1 + e1, y2 = 3 + 0.7 z1 + z2 + e2,
+    # y3 = 10 + 0.5 z1 - 0.5 z2 + z3 + e3, with noise of sd 0.3, 0.2 and 0.15.
+    # The fields' values are kept, to compare with their estimates.
+    "50_coregionalisation" => function ()
+        rng = Xoshiro(20261204)
+        counts = (99, 100, 101)
+        n = sum(counts)
+        sx = round.(10 .* rand(rng, n); digits = 4)
+        sy = round.(5 .* rand(rng, n); digits = 4)
+        distance = [hypot(sx[i] - sx[j], sy[i] - sy[j]) for i in 1:n, j in 1:n]
+        correlation(range) = reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), n, n)
+        field(range, variance) = cholesky(Symmetric(variance .* correlation(range))).L * randn(rng, n)
+        z1, z2, z3 = field(4, 0.5), field(3, 0.4), field(2, 0.3)
+        outcome = reduce(vcat, [fill(k, c) for (k, c) in enumerate(counts)])
+        mean = [k == 1 ? -5 + z1[i] : k == 2 ? 3 + 0.7z1[i] + z2[i] : 10 + 0.5z1[i] - 0.5z2[i] + z3[i]
+                for (i, k) in enumerate(outcome)]
+        sd = (0.3, 0.2, 0.15)
+        value = mean .+ [sd[k] for k in outcome] .* randn(rng, n)
+        out(DataFrame(outcome = outcome, sx = sx, sy = sy, value = round.(value; digits = 4), z1 = round.(z1; digits = 4),
+                      z2 = round.(z2; digits = 4), z3 = round.(z3; digits = 4)), "50_coregionalisation", "coregional.csv")
+    end,
+    # Compositions of three parts from the logistic-normal distribution with
+    # Dirichlet covariance, after Martinez-Minaya's R-INLA vignette: for 1000
+    # units with x uniform on [-0.5, 0.5], the additive log-ratios
+    # log(y1/y3) and log(y2/y3) are normal with means -1 + 3x and -1 + 5x,
+    # variances 0.5 + 0.1 and 0.4 + 0.1 and covariance 0.1. The parts are
+    # recorded to six decimals.
+    "51_compositional" => function ()
+        rng = Xoshiro(20261204)
+        n = 1000
+        x = round.(rand(rng, n) .- 0.5; digits = 4)
+        L = cholesky([0.6 0.1; 0.1 0.5]).L
+        alr = reduce(vcat, [([-1 + 3xi, -1 + 5xi] .+ L * randn(rng, 2))' for xi in x])
+        parts = [exp.(alr) ones(n)]
+        parts ./= sum(parts; dims = 2)
+        out(DataFrame(x = x, y1 = round.(parts[:, 1]; digits = 6), y2 = round.(parts[:, 2]; digits = 6),
+                      y3 = round.(parts[:, 3]; digits = 6)), "51_compositional", "compositions.csv")
+    end,
+    # Two simulated series for dynamic regression. An AR(1) process with two
+    # covariates in its state equation, as R-INLA's ar1c defines it, observed
+    # with noise, after Ravishanker, Raman and Soyer (2022, section 5.4):
+    # x_t = 0.6 x_{t-1} + 2 z_{t-1,1} - 0.75 z_{t-1,2} + w_t, w_t of variance
+    # 0.1, y_t = x_t + v_t, v_t of variance 0.5, for 500 times after a burn-in
+    # of 100, the covariates standard normal. And a regression whose
+    # coefficient follows a random walk: y_t = 1 + beta_t x_t + e_t, beta_1 =
+    # 1, steps of sd 0.05, e_t of sd 0.3, for 200 times, x standard normal.
+    "32_dynamic_regression" => function ()
+        rng = Xoshiro(20261204)
+        n, burn = 500, 100
+        z = round.(randn(rng, n + burn, 2); digits = 4)
+        x = zeros(n + burn)
+        for t in 2:(n + burn)
+            x[t] = 0.6 * x[t - 1] + 2 * z[t - 1, 1] - 0.75 * z[t - 1, 2] + sqrt(0.1) * randn(rng)
+        end
+        y = x .+ sqrt(0.5) .* randn(rng, n + burn)
+        keep = (burn + 1):(n + burn)
+        out(DataFrame(t = 1:n, y = round.(y[keep]; digits = 4), z1 = z[keep, 1], z2 = z[keep, 2]),
+            "32_dynamic_regression", "ar1c.csv")
+        m = 200
+        xs = round.(randn(rng, m); digits = 3)
+        beta = 1 .+ [0.0; cumsum(0.05 .* randn(rng, m - 1))]
+        ys = 1 .+ beta .* xs .+ 0.3 .* randn(rng, m)
+        out(DataFrame(t = 1:m, x = xs, y = round.(ys; digits = 4), beta = round.(beta; digits = 4)),
+            "32_dynamic_regression", "dynamic.csv")
+    end,
+    # A non-stationary field after Krainski et al. (2019, section 5.1): on the
+    # mesh of the rectangle (0, 10) x (0, 5) that fmesher builds (INLACompat's
+    # mesh_2d reproduces it), log sigma = theta1 and log range = theta2 +
+    # theta3 (x - 5) / 10 (nu = 1, so that the nominal sigma and range are 1
+    # at theta = 0), at theta = (-1, 0, 1). The field at the mesh's nodes, and
+    # at 200 uniform points.
+    "59_nonstationary_spde" => function ()
+        rng = Xoshiro(20261204)
+        domain = [0.0 0.0; 10.0 0.0; 10.0 5.0; 0.0 5.0; 0.0 0.0]
+        mesh = mesh_2d(; domain, cutoff = 0.1, max_edge = [0.3, 1], offset = [0.5, 1.5], numerics = INLACompat())
+        n = size(mesh.vertices, 1)
+        logkappa0 = log(8) / 2
+        logtau0 = -log(4π) / 2 - logkappa0
+        b = (mesh.vertices[:, 1] .- 5) ./ 10
+        spde = spde2_matern(mesh; B_tau = [fill(logtau0, n) fill(-1.0, n) ones(n) b],
+                            B_kappa = [fill(logkappa0, n) zeros(n) fill(-1.0, n) -b])
+        field = vec(spde_sample(rng, spde, [-1.0, 0.0, 1.0]))
+        out(DataFrame(x = mesh.vertices[:, 1], y = mesh.vertices[:, 2], field = round.(field; digits = 8)),
+            "59_nonstationary_spde", "nodes.csv")
+        loc = round.([10 .* rand(rng, 200) 5 .* rand(rng, 200)]; digits = 6)
+        out(DataFrame(x = loc[:, 1], y = loc[:, 2], field = round.(basis(mesh, loc) * field; digits = 8)),
+            "59_nonstationary_spde", "points.csv")
+    end,
+    # Misaligned exposure and health data, after the design of Cameletti,
+    # Gomez-Rubio and Blangiardo (2019): on a 6 km grid over the counties of
+    # North Carolina (counties.csv, written by export_data.R), an exposure
+    # 10 + xi(s), xi a Matern field (nu = 1) of variance 0.5 and range 150 km;
+    # the true exposure of a county, the mean of its grid points; 100
+    # monitoring stations at grid points drawn at random, measuring the
+    # exposure with errors of variance 0.1; and counts in the counties,
+    # Poisson with mean 100 exp(-2 + log(1.25) x + v), v of variance 0.05.
+    "62_change_of_support" => function ()
+        rng = Xoshiro(20261204)
+        dir = "62_change_of_support"
+        vertices = CSV.read(joinpath(dir, "counties.csv"), DataFrame)
+        polygons = [Polygon([Matrix{Float64}(r[:, [:x, :y]]) for r in groupby(c, [:polygon, :ring])])
+                    for c in groupby(vertices, :county; sort = true)]
+        xs = (floor(minimum(vertices.x) / 6) * 6 + 3):6:maximum(vertices.x)
+        ys = (floor(minimum(vertices.y) / 6) * 6 + 3):6:maximum(vertices.y)
+        grid = [(x, y) for y in ys for x in xs]
+        county = [something(findfirst(p -> point in p, polygons), 0) for point in grid]
+        keep = county .> 0
+        grid, county = grid[keep], county[keep]
+        n = length(grid)
+        distance = [hypot(grid[i][1] - grid[j][1], grid[i][2] - grid[j][2]) for i in 1:n, j in 1:n]
+        Σ = 0.5 .* reshape(matern_cov(1, sqrt(8) / 150, vec(distance); d = 2, corr = true), n, n)
+        exposure = 10 .+ cholesky(Symmetric(Σ)).L * randn(rng, n)
+        true_exposure = [sum(exposure[county .== k]) / count(county .== k) for k in eachindex(polygons)]
+        sites = sort(randperm(rng, n)[1:100])
+        measured = exposure[sites] .+ sqrt(0.1) .* randn(rng, 100)
+        out(DataFrame(station = 1:100, x = first.(grid[sites]), y = last.(grid[sites]),
+                      exposure = round.(measured; digits = 4)), dir, "stations.csv")
+        rate = exp.(-2 .+ log(1.25) .* true_exposure .+ sqrt(0.05) .* randn(rng, length(polygons)))
+        cases = [rand(rng, Poisson(100 * r)) for r in rate]
+        out(DataFrame(county = eachindex(polygons), y = cases, E = 100, true_exposure = round.(true_exposure; digits = 4),
+                      grid_points = [count(county .== k) for k in eachindex(polygons)]), dir, "cases.csv")
+    end,
+    # A field with a physical barrier, after Bakka's "Simulation and inference
+    # with the Barrier model" (BTopic103): on the square (0, 10)^2, a wall 0.5
+    # wide along y = 5 with an opening 0.2 wide in the middle; on the mesh
+    # that fmesher builds with the wall as interior lines (INLACompat's
+    # mesh_2d reproduces it), the Barrier model with range 3 (0.3 in the wall)
+    # and standard deviation 1. Observations with noise of standard deviation
+    # 0.2 at uniform points of (2, 8)^2 outside the wall, and the field on a
+    # 61 x 61 lattice of (2, 8)^2.
+    "58_barrier" => function ()
+        rng = Xoshiro(20261204)
+        dir = "58_barrier"
+        wall = Polygon([[-1.0 4.75; 4.9 4.75; 4.9 5.25; -1.0 5.25; -1.0 4.75],
+                        [5.1 4.75; 11.0 4.75; 11.0 5.25; 5.1 5.25; 5.1 4.75]])
+        mesh = mesh_2d([0.0 0.0; 10.0 0.0; 0.0 10.0; 10.0 10.0]; interior = wall, max_edge = 0.4, offset = 1,
+                       numerics = INLACompat())
+        centroid(t) = Tuple(sum(mesh.vertices[mesh.triangles[t, :], 1:2]; dims = 1) ./ 3)
+        barrier = findall(t -> centroid(t) in wall, axes(mesh.triangles, 1))
+        field = vec(qsample(1, barrier_q(barrier_fem(mesh, barrier), [3.0, 0.3]); rng))
+        lattice = MeshEvaluator(mesh; xlim = (2, 8), ylim = (2, 8), dims = (61, 61))
+        values = evaluate_field(lattice, field)
+        out(DataFrame(x = repeat(lattice.lattice.x, outer = 61), y = repeat(lattice.lattice.y, inner = 61),
+                      field = round.(vec(values); digits = 6)), dir, "truth.csv")
+        loc = 2 .+ 6 .* rand(rng, 500, 2)
+        loc = round.(loc[[!((x, y) in wall) for (x, y) in eachrow(loc)], :]; digits = 6)
+        y = basis(mesh, loc) * field .+ 0.2 .* randn(rng, size(loc, 1))
+        out(DataFrame(x = loc[:, 1], y = loc[:, 2], value = round.(y; digits = 6)), dir, "points.csv")
+    end,
+    # Preferential sampling, after Krainski et al. (2019, sections 4.1 and
+    # 4.3): on the square (0, 3)^2, a log-Gaussian Cox process with log
+    # intensity 3 + S(s), S a Matern field (nu = 1) of variance 0.2 and range
+    # 1.2, simulated by thinning a Poisson process of rate exp(3 + 4 sd(S));
+    # at its points, marks 10 + S(s) / (-2) with noise of precision 16. The
+    # field, drawn jointly at the candidate points and on a 31 x 31 lattice
+    # of the square, is written on the lattice for the maps.
+    "61_preferential_sampling" => function ()
+        rng = Xoshiro(20261204)
+        dir = "61_preferential_sampling"
+        beta0, variance, range = 3.0, 0.2, 1.2
+        rate = exp(beta0 + 4 * sqrt(variance))
+        n = rand(rng, Poisson(9 * rate))
+        candidates = 3 .* rand(rng, n, 2)
+        lattice = [(x, y) for y in 0:0.1:3 for x in 0:0.1:3]
+        locations = vcat([(candidates[i, 1], candidates[i, 2]) for i in 1:n], lattice)
+        m = length(locations)
+        distance = [hypot(a[1] - b[1], a[2] - b[2]) for a in locations, b in locations]
+        Σ = variance .* reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), m, m)
+        S = cholesky(Symmetric(Σ)).L * randn(rng, m)
+        keep = rand(rng, n) .< exp.(beta0 .+ S[1:n]) ./ rate
+        marks = 10 .+ S[1:n][keep] ./ -2 .+ randn(rng, count(keep)) ./ 4
+        out(DataFrame(x = round.(candidates[keep, 1]; digits = 6), y = round.(candidates[keep, 2]; digits = 6),
+                      value = round.(marks; digits = 6)), dir, "points.csv")
+        out(DataFrame(x = first.(lattice), y = last.(lattice), field = round.(S[(n + 1):end]; digits = 6)), dir,
+            "field.csv")
     end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0

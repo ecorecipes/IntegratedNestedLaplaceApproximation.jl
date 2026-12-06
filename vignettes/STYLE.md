@@ -281,6 +281,12 @@ any attribution its licence asks for. Cite the source in both vignettes.
   saying why, in a `.gitignore` in the vignette's directory (as
   `02_linear_regression/.gitignore`). The README's table says "written at
   render time".
+* Meshes change with the last digits of the coordinates they are built
+  from. Round coordinates that both languages build a mesh from (for
+  example to 6 decimals), write them to the CSV file, and have the R
+  vignette read them back from it rather than use its own copy, so that
+  both meshes come from the same doubles (as `54_geostat_binomial` and
+  `56_geostat_prediction`).
 
 ## Rendering
 
@@ -321,6 +327,14 @@ From `vignettes/`, one render at a time:
    separate `HOME`, with `QUARTO_JULIA` naming the Julia binary). Set
    `GKSwstype=nul` for headless renders: otherwise GR may start its Qt
    viewer for an SVG figure and wait for it for ever.
+
+   Under heavy load the server can take about 50 s to start, while Quarto
+   waits about 10 s for it and then fails with "No transport file was
+   found". Then start it with the warm-up and keep it: render
+   `_warmup.qmd` (without stopping the server), wait until Quarto's
+   `julia_transport.txt` exists in the same directory as the server, then
+   render the vignette, which reuses the server, and stop the server after
+   it.
 4. Check the `.md` files: no errors, warnings or "Precompiling" output, and
    every number quoted in the prose. Delete figures that the render no longer
    makes from `*_files/figure-commonmark/`; Quarto leaves them there. The PDF
