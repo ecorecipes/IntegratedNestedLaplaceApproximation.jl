@@ -24,15 +24,21 @@ image. If Apple's libm there differs from the reference machine's in a
 function the goldens use, its bit-for-bit checks will say so; a self-hosted
 runner on the reference machine is then the fallback.
 
-The standalone suite has run only on macOS arm64 so far. Its checks of
+The standalone suite runs on macOS arm64, Linux and Windows. Its checks of
 `INLACompat` that need no companion (fmesher's meshes, R-INLA's own code)
 call the platform's C maths library where R-INLA's stack does: Apple's on
 macOS, glibc's on Linux and openlibm on Windows
-(`src/numerics/system_libm.jl`), and they compare with the macOS goldens,
-bit for bit where they can. The Linux and Windows jobs therefore have
-`continue-on-error` (`experimental` in the matrix): their failures show in
-the run without failing it. Once they pass, or their platform-dependent
-checks are made platform-aware, set `experimental: false`.
+(`src/numerics/system_libm.jl`), and compare with the macOS goldens: bit
+for bit on macOS arm64 only, and elsewhere within tolerances or by the
+invariants of what the last bits can change, such as a mesh's triangles
+(`test/reference/README.md`, "Platforms"). The Linux and Windows jobs have
+`continue-on-error` (`experimental` in the matrix), so that their failures
+show in the run without failing it, until they have passed for a while.
+
+A dispatched run (`gh workflow run CI --ref <branch> -f test_files="spde
+bru"`) runs only the given test files and directories (`INLA_TEST_FILES`),
+and each job prints the runner's CPU (`versioninfo()`), on which x86-64's
+BLAS kernels and SIMD widths depend.
 
 ## The owner's settings
 

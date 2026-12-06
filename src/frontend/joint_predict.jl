@@ -4,9 +4,10 @@
 # (test/reference/R/joint_predict.R).
 
 """
-    predict([rng,] model::JointModel, fit, newdata; horizon, times = nothing, ntimes = 50,
+    predict([rng,] model::JointModel, fit, newdata; horizon = nothing, times = nothing, ntimes = 50,
             from = 0, landmark = nothing, id = model.id, n = 400, n_random = 50, cif = false,
-            scale = :predictor, residual = false, samples = false, probs = (0.025, 0.5, 0.975))
+            scale = :predictor, residual = false, samples = false, probs = (0.025, 0.5, 0.975),
+            rule = :trapezoid)
 
 INLAjoint's `predict`: the markers' trajectories and the events' hazard,
 survival and cumulative incidence functions of new subjects, given each
@@ -37,17 +38,22 @@ without random effects. Unlike INLAjoint's, the random effects are drawn
 given each draw of the fixed effects too, as the model's posterior has them
 (see the guide's Predictions).
 
-The times are `ntimes` equally spaced from `from` to `horizon`, or `times`,
-with each subject's `landmark` added: the time from which it is at risk
-(INLAjoint's `Csurv`). By default the landmark is the subject's last
-measurement time (`from` without measurements); the hazards are 0 before
-it and the survival 1 up to it. A random-walk baseline's log hazard is
-interpolated linearly between its cut-points, and constant beyond the last;
-a parametric baseline's hazard is its family's. The survival of each event
-is `S(t) = exp(-Σ h(tⱼ) (tⱼ - tⱼ₋₁))` over the times `tⱼ` after the landmark
-up to `t`, and with `cif = true` (competing risks) its cumulative incidence
-is `Σ h(tⱼ) S̄(tⱼ) (tⱼ - tⱼ₋₁)`, with `S̄` the survival from all events, as
-INLAjoint computes them: use many times for accurate curves.
+The times are `ntimes` equally spaced from `from` to `horizon`, or `times`
+(without `horizon`), with each subject's `landmark` added: the time from
+which it is at risk (INLAjoint's `Csurv`). By default the landmark is the
+subject's last measurement time (`from` without measurements); the hazards
+are 0 before it and the survival 1 up to it. A random-walk baseline's log
+hazard is interpolated linearly between its cut-points, and constant beyond
+the last; a parametric baseline's hazard is its family's. The survival of
+each event is `S(t) = exp(-∫ h)`, from the landmark to `t`, and with
+`cif = true` (competing risks) its cumulative incidence is `∫ h S̄`, with
+`S̄` the survival from all events. Both integrals are sums over the times:
+with `rule = :trapezoid`, the default, by the trapezoid rule,
+`Σ (f(tⱼ₋₁) + f(tⱼ)) (tⱼ - tⱼ₋₁) / 2`, whose error falls as the square of
+the spacing; with `rule = :right`, at the intervals' right ends,
+`Σ f(tⱼ) (tⱼ - tⱼ₋₁)`, as INLAjoint sums them, whose error falls only as the
+spacing (with 50 times, the two rules can differ by several percent). A fit
+under [`INLACompat`](@ref) takes `rule = :right` by default.
 
 The markers' predictions are their linear predictors (the true values, free
 of measurement error), or with `scale = :response` their means (INLAjoint's
@@ -72,11 +78,17 @@ p.survival        # the survival from time 2, given the measurements
 Not ported: INLAjoint's `newDataSurv` (the landmark serves), `FEonly`,
 `set.samples`, `return.RE` and the experimental spline baselines.
 """
-function StatsAPI.predict(rng::AbstractRNG, model::JointModel, fit::INLAResult, newdata; horizon::Real,
-                          times = nothing, ntimes::Integer = 50, from::Real = 0, landmark = nothing, id = model.id,
-                          n::Integer = 400, n_random::Integer = 50, cif::Bool = false, scale::Symbol = :predictor,
-                          residual::Bool = false, samples::Bool = false, probs = (0.025, 0.5, 0.975))
+function StatsAPI.predict(rng::AbstractRNG, model::JointModel, fit::INLAResult, newdata;
+                          horizon::Union{Nothing, Real} = nothing, times = nothing, ntimes::Integer = 50,
+                          from::Real = 0, landmark = nothing, id = model.id, n::Integer = 400,
+                          n_random::Integer = 50, cif::Bool = false, scale::Symbol = :predictor,
+                          residual::Bool = false, samples::Bool = false, probs = (0.025, 0.5, 0.975),
+                          rule::Symbol = default_rule(fit))
     scale in (:predictor, :response) || throw(ArgumentError("`scale` is :predictor or :response, not :$scale"))
+    rule in (:trapezoid, :right) || throw(ArgumentError("`rule` is :trapezoid or :right, not :$rule"))
+    horizon === nothing && times === nothing && throw(ArgumentError("give the `horizon` or the `times`"))
+    times === nothing || isempty(times) && throw(ArgumentError("no `times`"))
+    horizon = something(horizon, times === nothing ? nothing : maximum(times))
     horizon > from || throw(ArgumentError("the horizon $horizon is not after `from` = $from"))
     n >= 1 && n_random >= 1 || throw(ArgumentError("`n` and `n_random` must be positive"))
     grid = times === nothing ? collect(range(Float64(from), Float64(horizon); length = ntimes)) :
@@ -88,12 +100,16 @@ function StatsAPI.predict(rng::AbstractRNG, model::JointModel, fit::INLAResult, 
     draws = posterior_sample(rng, fit, n)
     population = population_parameters(model, fit.compiled.model, draws, layout)
     nr = layout.q == 0 ? 1 : n_random
-    results = [subject_draws(rng, model, s, population, layout, nr, cif, scale, residual) for s in subjects]
+    results = [subject_draws(rng, model, s, population, layout, nr, cif, scale, residual, rule) for s in subjects]
     return prediction_tables(model, subjects, results, cif, samples, probs)
 end
 
 StatsAPI.predict(model::JointModel, fit::INLAResult, newdata; kwargs...) =
     StatsAPI.predict(Random.default_rng(), model, fit, newdata; kwargs...)
+
+# The sums of predict's integrals over time: INLAjoint's under INLACompat
+# (docs/src/design.md, "Two numerics"), the trapezoid rule otherwise.
+default_rule(fit::INLAResult) = fit.theta.numerics isa INLACompat ? :right : :trapezoid
 
 # ---------------------------------------------------------------------------
 # A subject's random effects: the markers' effects, then the frailty.
@@ -445,7 +461,7 @@ end
 
 # The draws of one subject: its markers' predictors and its events'
 # hazards on its times, `n × nr` columns.
-function subject_draws(rng, model::JointModel, s, population, layout, nr, cif, scale, residual)
+function subject_draws(rng, model::JointModel, s, population, layout, nr, cif, scale, residual, rule)
     nt = length(s.times)
     K, M = length(model.longitudinal), length(model.survival)
     N = length(population) * nr
@@ -478,8 +494,8 @@ function subject_draws(rng, model::JointModel, s, population, layout, nr, cif, s
             hazards[m][:, cols] .= h
         end
     end
-    survival = [cumulative_survival(s, H) for H in hazards]
-    incidence = cif ? cumulative_incidence(s, hazards, survival) : nothing
+    survival = [cumulative_survival(s, H, rule) for H in hazards]
+    incidence = cif ? cumulative_incidence(s, hazards, survival, rule) : nothing
     return (; markers, hazards, survival, incidence)
 end
 
@@ -491,28 +507,32 @@ function add_residual!(rng, η, ℓ, θ)
     return η
 end
 
-# exp(-Σ h(tⱼ)(tⱼ - tⱼ₋₁)) over the times after the landmark.
-function cumulative_survival(s, H)
-    S = ones(size(H))
-    total = zeros(size(H, 2))
+# The integral of the rows of f over the intervals (tⱼ₋₁, tⱼ] after the
+# landmark: (fⱼ₋₁ + fⱼ)(tⱼ - tⱼ₋₁)/2 by the trapezoid rule, fⱼ(tⱼ - tⱼ₋₁) by
+# INLAjoint's right ends. The landmark is one of the times, so an interval
+# is either all before it or all after.
+function cumulative_integral(s, f, rule)
+    total = zeros(size(f))
     for i in 2:length(s.times)
-        s.times[i] > s.landmark && (total .+= H[i, :] .* (s.times[i] - s.times[i - 1]))
-        S[i, :] .= exp.(-total)
+        total[i, :] .= view(total, i - 1, :)
+        s.times[i] > s.landmark || continue
+        dt = s.times[i] - s.times[i - 1]
+        if rule === :right
+            total[i, :] .+= view(f, i, :) .* dt
+        else
+            total[i, :] .+= (view(f, i - 1, :) .+ view(f, i, :)) .* (dt / 2)
+        end
     end
-    return S
+    return total
 end
 
-# Σ hₘ(tⱼ) S̄(tⱼ)(tⱼ - tⱼ₋₁), with S̄ the survival from all events.
-function cumulative_incidence(s, hazards, survival)
+# exp(-∫ h) from the landmark.
+cumulative_survival(s, H, rule) = exp.(.-cumulative_integral(s, H, rule))
+
+# ∫ hₘ S̄ from the landmark, with S̄ the survival from all events.
+function cumulative_incidence(s, hazards, survival, rule)
     overall = reduce((a, b) -> a .* b, survival)
-    return map(hazards) do H
-        F = zeros(size(H))
-        for i in 2:length(s.times)
-            F[i, :] .= F[i - 1, :]
-            s.times[i] > s.landmark && (F[i, :] .+= H[i, :] .* overall[i, :] .* (s.times[i] - s.times[i - 1]))
-        end
-        F
-    end
+    return [cumulative_integral(s, H .* overall, rule) for H in hazards]
 end
 
 # ---------------------------------------------------------------------------

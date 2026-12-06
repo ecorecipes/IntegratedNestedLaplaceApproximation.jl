@@ -66,12 +66,13 @@ end
     moments = collect(zip(gvec(lpm[:mean]), gvec(lpm[:sd])))
     c = model_criteria(model, gi.θ, gi.mean, gi.sd, gi.w, gvec(o.mode.theta), moments, INLACompat();
                        dic = true, waic = true, cpo = true)
-    # Bit for bit: R-INLA's algorithms and arithmetic on its inputs.
+    # Bit for bit: R-INLA's algorithms and arithmetic on its inputs (on the
+    # reference platform; elsewhere their sums round otherwise, golden.jl).
     for (k, v) in pairs(c.dic)
-        @test agrees(v, o.dic[rname(k)]; rtol = 0)
+        @test agrees(v, o.dic[rname(k)]; rtol = platform_tol(1e-12), atol = platform_tol(1e-12))
     end
     for (k, v) in pairs(c.waic)
-        @test agrees(v, o.waic[rname(k)]; rtol = 0)
+        @test agrees(v, o.waic[rname(k)]; rtol = platform_tol(1e-12), atol = platform_tol(1e-12))
     end
     # (Without INLACompatGPL the binomial's PIT values take Distributions.jl's
     # distribution function, which agrees with GSL's to rounding.)

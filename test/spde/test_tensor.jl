@@ -30,9 +30,10 @@ end
         @test IntegratedNestedLaplaceApproximation.diameter(t) == gscalar(o.diameter)
         @test IntegratedNestedLaplaceApproximation.diameter(t; multi = true) == gvec(o.diameters)
         A = tensor_sparse(o.A)
-        @test basis(t, locations; weights, numerics = INLACompat()) == A
+        @test platform_equal(basis(t, locations; weights, numerics = INLACompat()), A)
         fem = fem_matrices(t; numerics = INLACompat())
-        @test fem.cc == tensor_sparse(o.cc) && fem.g1 == tensor_sparse(o.g1) && fem.g2 == tensor_sparse(o.g2)
+        @test platform_equal(fem.cc, tensor_sparse(o.cc)) && platform_equal(fem.g1, tensor_sparse(o.g1)) &&
+              platform_equal(fem.g2, tensor_sparse(o.g2))
         # fmesher's stored entries too, explicit zeros included.
         @test all(nnz(getproperty(fem, k)) == length(o[k].x) for k in (:cc, :g1, :g2))
         # ExactNumerics: the spaces' own bases and matrices, which differ

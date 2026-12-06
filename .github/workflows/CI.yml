@@ -10,6 +10,11 @@ on:
     tags: ['*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_files:
+        description: 'Only these test files and directories (INLA_TEST_FILES, e.g. "spde bru"); all if empty'
+        required: false
+        default: ''
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -62,8 +67,12 @@ jobs:
         with:
           version: '1.12'
       - uses: julia-actions/cache@v3
+      - name: The platform
+        run: julia --color=yes --startup-file=no -e 'using InteractiveUtils; versioninfo()'
       - name: The suite without the companion
         run: julia --color=yes --startup-file=no ci/test_standalone.jl
+        env:
+          INLA_TEST_FILES: ${{ inputs.test_files }}
   companion:
     name: With INLACompatGPL (R-INLA parity), macos-26
     # The parity suite: bit for bit with the goldens of R-INLA's official

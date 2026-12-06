@@ -34,14 +34,14 @@ end
     spde = helpers_spde(o, mesh)
     θ = gvec(o.theta)
     if spde isa SPDE2
-        @test spde2_theta2phi0(spde, θ; numerics = INLACompat()) == gvec(o.phi0)
-        @test spde2_theta2phi1(spde, θ; numerics = INLACompat()) == gvec(o.phi1)
-        @test spde2_theta2phi2(spde, θ; numerics = INLACompat()) == gvec(o.phi2)
+        @test platform_equal(spde2_theta2phi0(spde, θ; numerics = INLACompat()), gvec(o.phi0))
+        @test platform_equal(spde2_theta2phi1(spde, θ; numerics = INLACompat()), gvec(o.phi1))
+        @test platform_equal(spde2_theta2phi2(spde, θ; numerics = INLACompat()), gvec(o.phi2))
         @test spde2_theta2phi0(spde, θ) ≈ gvec(o.phi0) rtol = 1e-14
     end
     R = helpers_csc(o.Q)
     Q = spde_precision(spde, θ; numerics = INLACompat())
-    @test Q == R
+    @test platform_equal(Q, R)
     # exactly: the model's own precision, symmetric, R-INLA's to rounding
     Qx = spde_precision(spde, θ)
     @test Qx == Qx'
@@ -87,8 +87,8 @@ end
     o = g.output[Symbol(name)]
     b = spde2_matern_sd_basis(mesh, B_sd, B_range; method, local_offset_compensation = local_offset,
                               numerics = INLACompat())
-    @test b.B_tau == gmatrix(o.B_tau)
-    @test b.B_kappa == gmatrix(o.B_kappa)
+    @test platform_equal(b.B_tau, gmatrix(o.B_tau))
+    @test platform_equal(b.B_kappa, gmatrix(o.B_kappa))
     x = spde2_matern_sd_basis(mesh, B_sd, B_range; method, local_offset_compensation = local_offset)
     @test x.B_tau ≈ gmatrix(o.B_tau) rtol = 1e-6
     @test x.B_kappa ≈ gmatrix(o.B_kappa) rtol = 1e-14

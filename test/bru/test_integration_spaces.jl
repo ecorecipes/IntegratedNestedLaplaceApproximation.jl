@@ -55,7 +55,7 @@ end
     for (name, domain, kwargs) in cases
         reference = golden_frame(o[Symbol(name)], domain isa SphereMesh ? 3 : 2)
         @testset "$name" begin
-            @test integration_points(domain; kwargs..., numerics = compat) == reference
+            @test platform_equal(integration_points(domain; kwargs..., numerics = compat), reference)
             # The C library's pow and atan2 against Julia's sqrt and atan.
             exact = integration_points(domain; kwargs...)
             @test exact.block == reference.block

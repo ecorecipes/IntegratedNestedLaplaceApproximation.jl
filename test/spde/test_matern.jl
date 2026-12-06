@@ -23,13 +23,13 @@ const RAW_BASIS = load_golden("fm_raw_basis")
     for (name, m, kwargs) in cases
         reference = golden(o.raw[Symbol(name)])
         @testset "$name" begin
-            @test raw_basis(m; kwargs..., numerics = INLACompat()) == reference
+            @test platform_equal(raw_basis(m; kwargs..., numerics = INLACompat()), reference)
             @test raw_basis(m; kwargs...) ≈ reference rtol = 1e-13      # Julia's trigonometry
         end
     end
     # B-splines on a sphere of radius 2 are taken at z on the unit sphere
     # (fmesher's fork's fix 028).
-    @test raw_basis(globe2; n = 3, degree = 2, numerics = INLACompat()) == gmatrix(o.raw.spline_radius2)
+    @test platform_equal(raw_basis(globe2; n = 3, degree = 2, numerics = INLACompat()), gmatrix(o.raw.spline_radius2))
     @test raw_basis(globe2; n = 3, degree = 2) ≈ raw_basis(globe; n = 3, degree = 2)
     # B-splines sum to one; the harmonics are orthonormal (scaled by 4π) over
     # the sphere, approximately with lumped masses.
@@ -49,7 +49,7 @@ end
              ("line2", mesh1, 2, 2, 0.5), ("line1", mesh1, 1, 2, 0.5)]
     for (name, m, alpha, range, sigma) in cases
         reference = gsparse(o.matern[Symbol(name)]; symmetric = false)
-        @test matern_precision(m, alpha; range, sigma, numerics = INLACompat()) == reference
+        @test platform_equal(matern_precision(m, alpha; range, sigma, numerics = INLACompat()), reference)
         @test matern_precision(m, alpha; range, sigma) ≈ reference rtol = 1e-14
     end
     @test_throws ArgumentError matern_precision(mesh, 1; range = 0.4)     # ν = 0
