@@ -215,10 +215,12 @@ point outweighs the mode. The design sum is not the more accurate estimate,
 however: R-INLA's tabulated weights with `dz` overestimate the integral, and
 for the Gaussian regression golden a dense quadrature of `log π̃` gives
 -79.851, R-INLA -79.469 and the design sum -79.359. Where the optimiser stops
-at a local mode and the design reaches a much higher density (by 187 in an
-LGCP of the nests found in 28 surveyed plots, with a PC prior of the range
-`P(ρ < 0.01 km) = 0.01`: the package's `vignettes/07_lgcp`, "Plot
-sampling"), R-INLA's value drops that excess.
+at a local mode and a design point has a much higher density, R-INLA's value
+drops that excess: for a log-Gaussian Cox process of the nests found in 28
+surveyed plots, with a Matérn field whose PC priors put `P(σ > 0.1) = 0.01`
+and `P(ρ < 0.01 km) = 0.01`, R-INLA's search stops where the field almost
+vanishes, and a design point at a range of 2 km and a standard deviation of
+1.6 has a log posterior 187 higher.
 Under [`ExactNumerics`](@ref) it is a quadrature
 that is exact for split-Gaussian posteriors: the design weights are scaled by
 the volume of their orthant (`Πₖ σₖ^±`) and normalised so that the
