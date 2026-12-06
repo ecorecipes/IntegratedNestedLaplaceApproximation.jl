@@ -31,9 +31,10 @@ macOS, glibc's on Linux and openlibm on Windows
 (`src/numerics/system_libm.jl`), and compare with the macOS goldens: bit
 for bit on macOS arm64 only, and elsewhere within tolerances or by the
 invariants of what the last bits can change, such as a mesh's triangles
-(`test/reference/README.md`, "Platforms"). The Linux and Windows jobs have
-`continue-on-error` (`experimental` in the matrix), so that their failures
-show in the run without failing it, until they have passed for a while.
+(`test/reference/README.md`, "Platforms"). The Linux job gates like the
+macOS one since it passed four consecutive runs on main. The Windows job
+keeps `continue-on-error` (`experimental` in the matrix), so that its failures
+show in the run without failing it, until it has passed for a while.
 
 A dispatched run (`gh workflow run CI --ref <branch> -f test_files="spde
 bru"`) runs only the given test files and directories (`INLA_TEST_FILES`),
