@@ -593,6 +593,35 @@ const generators = Dict{String, Function}(
         out(DataFrame(x = x, z = z, g = g, y = [rand(rng, NegativeBinomial(3, 3 / (3 + exp(e)))) for e in η]),
             "77_custom_likelihood", "overdispersed.csv")
     end,
+    # A log-Gaussian Cox process with a covariate, after Krainski et al. (2019,
+    # sections 4.1.2 and 4.2.1): on the square (0, 3)^2, log intensity
+    # 3 - 0.5 f(s) + S(s), with the covariate f(s) = cos(s1) - sin(s2 - 2) and S
+    # a Matern field (nu = 1) of variance 0.2 and range 1.2, simulated by
+    # thinning a Poisson process of rate exp(3 + 0.5 * 1.85 + 4 sd(S)) (f > -1.85
+    # on the square). The field and the log intensity, drawn jointly at the
+    # candidate points and on a 31 x 31 lattice of the square, are written on
+    # the lattice for the maps.
+    "72_lgcp_dual_mesh" => function ()
+        rng = Xoshiro(20261272)
+        dir = "72_lgcp_dual_mesh"
+        beta0, beta1, variance, range = 3.0, -0.5, 0.2, 1.2
+        covariate(x, y) = cos(x) - sin(y - 2)
+        rate = exp(beta0 - beta1 * 1.85 + 4 * sqrt(variance))
+        n = rand(rng, Poisson(9 * rate))
+        candidates = 3 .* rand(rng, n, 2)
+        lattice = [(x, y) for y in 0:0.1:3 for x in 0:0.1:3]
+        locations = vcat([(candidates[i, 1], candidates[i, 2]) for i in 1:n], lattice)
+        m = length(locations)
+        distance = [hypot(a[1] - b[1], a[2] - b[2]) for a in locations, b in locations]
+        Σ = variance .* reshape(matern_cov(1, sqrt(8) / range, vec(distance); d = 2, corr = true), m, m)
+        S = cholesky(Symmetric(Σ)).L * randn(rng, m)
+        eta = [beta0 + beta1 * covariate(x, y) for (x, y) in locations] .+ S
+        keep = rand(rng, n) .< exp.(eta[1:n]) ./ rate
+        out(DataFrame(x = round.(candidates[keep, 1]; digits = 6), y = round.(candidates[keep, 2]; digits = 6)),
+            dir, "points.csv")
+        out(DataFrame(x = first.(lattice), y = last.(lattice), field = round.(S[(n + 1):end]; digits = 6),
+                      log_intensity = round.(eta[(n + 1):end]; digits = 6)), dir, "lattice.csv")
+    end,
 )
 
 which = isempty(ARGS) ? sort(collect(keys(generators))) : ARGS

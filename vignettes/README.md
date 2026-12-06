@@ -29,7 +29,7 @@ instantiated Julia environment, and R with R-INLA, fmesher, inlabru,
 Matrix, ggplot2, sf, spdep, ragg, callr, jsonlite, knitr and rmarkdown,
 and, for some vignettes, survival, lme4, smcure, boot, mgcv, scales,
 readxl, faraway (1.0.9), glmm (1.4.5), ordinal, betareg (3.2.4), INLAjoint,
-INLABMA, mice, terra, excursions, geoR (1.9.6), geodata (0.6.9),
+INLABMA, mice, spatstat.data, terra, excursions, geoR (1.9.6), geodata (0.6.9),
 rnaturalearth (1.2.0), rnaturalearthdata (1.0.0) and rjags with JAGS
 (4.3.1) installed on the system; `export_data.R` also needs spData):
 
@@ -170,13 +170,14 @@ Julia package.
 | `80_integration_strategies/epil.csv` | R-INLA's `Epil` (as 04 and 09) | MIT (R-INLA) |
 | `82_gmrf_toolbox/mesh_vertices.csv`, `mesh_triangles.csv` | a triangulation that fmesher builds from the 200 locations of R-INLA's `SPDEtoy` (696 vertices, 1340 triangles) | MIT (R-INLA) |
 | `82_gmrf_toolbox/germany_graph.csv` | R-INLA's `demodata/germany.graph`, the districts' neighbours, as its edges `i < j` (as 44) | MIT (R-INLA) |
+| `72_lgcp_dual_mesh/points.csv`, `lattice.csv` | simulated by `generate_data.jl` | MIT (this repository) |
 
 Each vignette's own `README.md` describes its data in full. The data that
 02, 03, 06, 13, 14, 15, 16, 19, 20, 21, 22, 24, 25, 26, 27, 28, 29, 34, 35,
-36, 37, 38, 39, 43, 54, 63, 64, 65, 66, 67, 68, 70 and 74 take from R
+36, 37, 38, 39, 43, 54, 63, 64, 65, 66, 67, 68, 70, 72 and 74 take from R
 packages under the GPL (astsa, betareg, brinla, faraway, frailtypack, geoR,
-glmm, HRW, inlabru, JMbayes2, lme4, longmemo, mice, ordinal, smcure and
-unmarked; brinla's data
+glmm, HRW, inlabru, JMbayes2, lme4, longmemo, mice, ordinal, smcure,
+spatstat.data and unmarked; brinla's data
 are read from its repository at commit `80c4ea33`, and JMbayes2's from
 CRAN's GitHub mirror at commit `87b2545e`), that 46 and 47 download from
 SpatialEpiApp and the repository of Adin et al. (2023) (GPL), and that 11,
@@ -262,6 +263,7 @@ READMEs.
 | `68_joint_point_processes` | Two LGCPs sharing an intercept, a common and a difference field, as two observation models and as one LGCP over space × group | Gorilla nests by group (inlabru, written at render time) | Bachl (2025), "LGCPs – Multiple likelihoods" |
 | `70_point_process_checking` | Checking log-Gaussian Cox processes: Bayesian residuals (raw, inverse, Pearson) of the whole region and of grid cells from joint posterior samples (sparse sum matrices); leave-block-out cross-validation (GCPO) with `cv_partition` blocks, `control_gcpo`/`control.gcpo` joint, `block_gcpo`/`gcpo_table` (`bru_block_gcpo`/`bru_gcpo_table`) and a map of score differences; R-INLA's DIC (`delta_ic`/`deltaIC`) and the point-process criteria of `lgcp_ic`/`lgcp_IC` (Limit, Blockwise, INLA); proper scores (squared error, Dawid–Sebastiani, log) of held-out counts on a chessboard (`cv_partition(chess = true)`) | Gorilla nests and vegetation map (inlabru `gorillas_sf`, `gorillas_sf_gcov()`; written at render time) | Peddinenikalva & Lindgren; Borchers, Lindgren & Montcho; Lindgren, "Prediction scores" (inlabru articles); Baddeley et al. (2005) |
 | `71_nonlinear_predictors` | Non-linear predictors by iterated, linearised INLA (inlabru's method): a predictor that is an R or Julia expression of the components (`exp(beta) * x`); the linearisation points and their stopping rule (`bru_max_iter`; `max_iter`, `fit.iterations.states`); a single run against the iterated fit; a non-Gaussian marginal for a latent component through a transformation (`bm_marginal`; `marginal = Exponential(...)`, `transform_marginal`); both approximations against exact posteriors (a gamma, and a grid) | Five Poisson counts and a 50-point Poisson dose–response, simulated by generate_data.jl | Lindgren and Suen (2025), inlabru's article "Iterative linearised INLA method"; inlabru's article "Nonlinear model approximation"; Lindgren et al. (2024) |
+| `72_lgcp_dual_mesh` | Log-Gaussian Cox processes with plain INLA: Poisson pseudo-observations, 0 at the mesh nodes with the integrals of their basis functions as expected values (from fmesher's integration points, `fm_int`/`integration_points`) and 1 at the points (`XPoisson` in Julia), through the projector matrix and a stack; a covariate on the intensity; the check against `lgcp`; a marked pattern, its land use and terrain from pixel maps as treatment-contrast indicators, empirical Bayes integration; maps of the log intensity | Simulated pattern with a covariate (generate_data.jl); forest fires of Castilla-La Mancha, 1998–2007, with maps of land use and terrain (spatstat.data `clmfires`, written at render time) | Krainski et al. (2019), §4.1–4.2; Gómez-Rubio (2020), §7.4; Simpson et al. (2016); Moraga (2023), ch. 23 |
 | `74_extremes` | Block maxima and threshold exceedances: the GEV in quantiles (location and spread) and R-INLA's blended GEV, whose lower tail is a Gumbel's (`bgev` with `inla.mdata(y, spread.x, tail.x)`; `BlendedGEV` with `aux = (spread_x1 = ...)`); a covariate in the spread; a trend in a river's annual maxima under the PC prior on the tail (`pc.gevtail`; `PCGevTail`, `UserScale`); return levels and return periods from joint posterior samples; the generalised Pareto with the quantile link (`gp`; `GeneralizedPareto`, `QuantileLink`) | Simulated block maxima and exceedances (generate_data.jl); annual maximum flows of the River Calder, 41 water years (NRFA station 74006, via brinla, written at render time) | Castro-Camilo (2024), the blended GEV tutorial; Faraway (2020), "Extreme values using INLA"; Krainski et al. (2019), sec. 6.2 |
 | `76_user_latent_models` | User-defined latent models: a proper CAR as an R function (`rgeneric`) and in C (`cgeneric`, compiled at render time), and as `UserLatent` (Julia); hyperparameter marginals transformed from the internal scale; a user-defined Leroux model checked against `besagproper2`/`BesagProper2`; timing of user and built-in models | North Carolina SIDS 1974–78 (spData, export_data.R) | Gómez-Rubio (2020), secs 11.2–11.3; Rue (2024), "Defining a latent model in R or C"; Leroux, Lei and Breslow (2000) |
 | `77_custom_likelihood` | A likelihood R-INLA lacks, the Conway–Maxwell–Poisson: a `Family` from its log-density and distribution function (Julia) and R-INLA's `cloglike` in C (compiled at render time); its dispersion; DIC, WAIC and LPML against the Poisson; R-INLA's negative binomial re-expressed (a `Family` with a Distributions.jl distribution; `cloglike` in C) and checked against the built-in one; R-INLA's `cloglike` interface in Julia (`UserLikelihood`) | Simulated underdispersed and overdispersed counts (generate_data.jl) | Shmueli et al. (2005); the package's guide "Adding a likelihood" |

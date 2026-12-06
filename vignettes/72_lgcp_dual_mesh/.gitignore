@@ -1,0 +1,6 @@
+# spatstat.data's clmfires (GPL >= 2), its region, maps and the mesh built from them: written by R/72_lgcp_dual_mesh.qmd when it is rendered.
+fires.csv
+region.csv
+pixels.csv
+fires_mesh_vertices.csv
+fires_mesh_triangles.csv
