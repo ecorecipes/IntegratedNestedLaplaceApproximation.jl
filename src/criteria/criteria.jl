@@ -513,22 +513,71 @@ function cpo_pit(t::ObservationTerm, density::INLADensity, numerics::INLACompat)
 end
 
 """
-    leave_one_out(t, m, s, numerics; required_difference = 3)
+    leave_one_out(t, m, s, numerics; required_difference = 3, mode = m)
 
 Per-θ CPO, PIT and failure flag of one observation whose predictor is
 `N(m, s²)`. Also returns the mean, variance and skewness of the
 leave-one-out density (R-INLA's `cpodens.moments`). Without a density,
 everything but the failure flag (1) is NaN. `required_difference` is
 R-INLA's `cpo.diff` (see [`trim_leave_one_out`](@ref)).
+
+Where the density fails (the failure flag), [`ExactNumerics`](@ref) takes
+the values of the Gaussian approximation without the observation instead
+([`gaussian_leave_one_out`](@ref), with the predictor's Laplace mode `mode`)
+and keeps the flag, R-INLA's sign that [`refit_cpo`](@ref) would do better.
+[`INLACompat`](@ref) keeps R-INLA's.
 """
 function leave_one_out(t::ObservationTerm, m, s, numerics::Numerics;
-                       required_difference::Real = LOO_REQUIRED_DIFFERENCE)
+                       required_difference::Real = LOO_REQUIRED_DIFFERENCE, mode::Real = m)
     density, trimmed = leave_one_out_density(t, m, s; required_difference)
+    r = density === nothing ? nothing : cpo_pit(t, density, numerics)
+    if (density === nothing || trimmed || r.failure > 0) && !(numerics isa INLACompat)
+        cavity = gaussian_leave_one_out(t, m, s, numerics; mode)
+        cavity === nothing || return (cavity..., failure = 1.0)
+    end
     density === nothing && return (cpo = NaN, pit = NaN, failure = 1.0, moments = (NaN, NaN, NaN))
-    r = cpo_pit(t, density, numerics)
     skewness = density isa SplineINLADensity ? density.skewness : 0.0
     return (cpo = r.cpo, pit = r.pit, failure = trimmed ? 1.0 : r.failure,
             moments = (user_mean(density), user_sd(density)^2, skewness))
+end
+
+"""
+    gaussian_leave_one_out(t, m, s, numerics; mode = m)
+
+The CPO and PIT of observation `t` from the Gaussian approximation without
+it, as [`GCPOOptions`](@ref)' singleton groups compute them. The predictor's
+marginal `N(m, s²)` is the Gaussian approximation's, centred at the Laplace
+mode `mode`, moved by the VB mean correction `m - mode`. The log-likelihood,
+expanded at `mode` as `a + bη - ½cη²` (`c ≥ ε`), the curvature that the
+approximation holds, is removed from it, which leaves `N(μ, σ²)` with
+`σ⁻² = s⁻² - c` and `μ = mode + σ²(c·mode - b) + (m - mode)`, and `π(y | η)`
+and its distribution function are integrated against that by Gauss–Hermite
+quadrature under the likelihood-tilted Gaussian. Returns
+`(cpo, pit, moments)`, or `nothing` where the observation holds all the
+predictor's precision (`c s² ≥ 1`).
+"""
+function gaussian_leave_one_out(t::ObservationTerm, m, s, numerics::Numerics; mode::Real = m)
+    _, b, c = taylor_coefficients(term_derivatives(t, mode, derivative_method(numerics))..., mode, t.weight;
+                                  cmin = eps())
+    q = 1.0 - s^2 * c
+    q > 0 || return nothing
+    σ2 = s^2 / q
+    μ = mode + σ2 * (c * mode - b) + (m - mode)
+    prec, local_prec = 1.0 / σ2, 1.0 / σ2 + c
+    local_mean = (prec * μ + b) / local_prec
+    local_sd = 1.0 / sqrt(local_prec)
+    has_pit = observation_has_pit(t)
+    z, w = ghq15(numerics)
+    cpo = pit = 0.0
+    for j in eachindex(z)
+        x = local_mean + local_sd * z[j]
+        lw = -0.5 * prec * (x - μ)^2 + 0.5 * z[j]^2 + log(w[j])
+        cpo += exp(t.weight * t(x) + lw)
+        has_pit && (pit += observation_cdf(t, x, numerics) * exp(lw))
+    end
+    scale = sqrt(prec / local_prec)
+    return (cpo = c_fmax(floatmin(Float64), cpo * scale), pit = c_truncate(pit * scale, 0.0, 1.0),
+            moments = (μ, σ2, 0.0))
 end
 
 """
@@ -565,14 +614,16 @@ with_missing(v) = Union{Missing, Float64}[isnan(x) ? missing : x for x in v]
 """
     model_criteria(model, θposterior, latent; dic = false, waic = false, cpo = false, po = false,
                    cpo_diff = θposterior.control.cpo_diff)
-    model_criteria(model, θs, means, sds, p, θmode, predictor_moments, numerics; ...)
+    model_criteria(model, θs, means, sds, p, θmode, predictor_moments, numerics; modes = means, ...)
 
 R-INLA's model criteria. Each is computed per configuration θₖ from the Gaussian
 predictor marginals `N(meansₖ, sdsₖ²)` (by default those of the
 [`LatentConfiguration`](@ref)s), then mixed with the weights `p` (by default
 the 0.999-pruned weights of the configurations). The deviance at the mean
 uses `predictor_moments`, the offset-free means and sds of the mixed predictor
-marginals, at `θmode`.
+marginals, at `θmode`. `modes` are the predictors at the Laplace mode, which
+differ from `means` by the VB mean correction; [`gaussian_leave_one_out`](@ref)
+expands the likelihoods there.
 
 Returns a `NamedTuple`, each field `nothing` unless requested. Per-observation
 vectors have one entry per linear-predictor row, `missing` for rows
@@ -596,18 +647,20 @@ function model_criteria(model::LatentGaussianModel, tp::ThetaPosterior, lp::Late
     return model_criteria(model, [tp.configurations[k].θ for k in configs],
                           [lp.configurations[k].predictor_mean for k in configs],
                           [lp.configurations[k].predictor_sd for k in configs], tp.weights[configs], tp.best_θ,
-                          lp.predictor_moments, tp.numerics; cpo_diff, kwargs...)
+                          lp.predictor_moments, tp.numerics; cpo_diff,
+                          modes = [lp.configurations[k].predictor_mode for k in configs], kwargs...)
 end
 
 function model_criteria(model::LatentGaussianModel, θs, means, sds, p, θmode, predictor_moments, numerics::Numerics;
                         dic::Bool = false, waic::Bool = false, cpo::Bool = false, po::Bool = false,
-                        cpo_diff::Real = LOO_REQUIRED_DIFFERENCE)
+                        cpo_diff::Real = LOO_REQUIRED_DIFFERENCE, modes = means)
     (dic || po || waic || cpo) || return (dic = nothing, waic = nothing, cpo = nothing, po = nothing, residuals = nothing)
-    return with_serial_numerics(() -> criteria_values(model, θs, means, sds, p, θmode, predictor_moments, numerics,
-                                                      dic, waic, cpo, po || waic, cpo_diff), numerics)
+    return with_serial_numerics(() -> criteria_values(model, θs, means, sds, modes, p, θmode, predictor_moments,
+                                                      numerics, dic, waic, cpo, po || waic, cpo_diff), numerics)
 end
 
-function criteria_values(model, θs, means, sds, p, θmode, predictor_moments, numerics, dic, waic, cpo, po, cpo_diff)
+function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_moments, numerics, dic, waic, cpo, po,
+                         cpo_diff)
     n, K = npredictor(model), length(p)
     family = fill(NaN, n)
     for (b, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
@@ -626,7 +679,7 @@ function criteria_values(model, θs, means, sds, p, θmode, predictor_moments, n
                 q.po[row, j], q.po2[row, j], q.po3[row, j] = r.po, r.po2, r.po3
             end
             if cpo
-                r = leave_one_out(t, m, s, numerics; required_difference = cpo_diff)
+                r = leave_one_out(t, m, s, numerics; required_difference = cpo_diff, mode = modes[j][row])
                 q.cpo[row, j], q.pit[row, j], q.failure[row, j] = r.cpo, r.pit, r.failure
             end
         end

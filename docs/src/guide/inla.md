@@ -410,15 +410,20 @@ refits keep the observation.
 The compact CPO divides the predictor's Gaussian marginal by the
 likelihood, which fails where the likelihood falls off much faster than the
 marginal's tails: the gamma-count counts of a model with strong
-overdispersion, or counts each with its own random effect. GCPO with its
-default singleton groups, `gcpo = GCPOOptions()`, removes the observation
-from the joint Gaussian approximation instead, which needs no refits: for
-a gamma-count regression of the satellites of 173 horseshoe crabs, its log
-score is 382.04, where the compact CPOs fail for 129 counts (862.95) and
-refits of these give 382.31, and it agrees with the compact CPOs where they
-hold. Under `INLACompat` R-INLA's gamma-count likelihood, whose
-probabilities are clamped at `2⁻²³`, gives compact CPOs without failures,
-but biased (387.10).
+overdispersion, or counts each with its own random effect. Where it fails,
+`ExactNumerics` takes the CPO and PIT of the Gaussian approximation without
+the observation, as GCPO's singleton groups (`gcpo = GCPOOptions()`)
+compute them, and keeps the failure flag, which `refit_cpo` acts on. For a
+gamma-count regression of the satellites of 173 horseshoe crabs, whose
+compact CPOs fail for 129 counts, the log score is then GCPO's, 382.04,
+against 382.31 with refits of those counts (and 862.95 from the failed
+densities). Under `INLACompat` the values are R-INLA's: its gamma-count
+likelihood, whose probabilities are clamped at `2⁻²³`, gives compact CPOs
+without failures, but biased (387.10). Not every wrong compact CPO is
+flagged, in R-INLA or here: in a Poisson model with an `iid` effect for
+each crab, 171 of the 173 fail, and the CPOs of the other two, counts of 14
+and 15, are 3.7 and 115 times below those of refits. GCPO is the safer
+criterion for such models.
 
 [`conflict_pvalues`](@ref) (R-INLA's `inla.cut`) checks groups of observations for
 conflict with the rest of the data by node splitting: for each value of a

@@ -96,3 +96,27 @@ end
     @test refit_cpo(plain) === plain
     @test_throws ArgumentError refit_cpo(r; idx = [31])
 end
+
+# Compact CPOs that fail: counts whose likelihood falls off much faster than
+# the predictors' Gaussian marginals, from strong overdispersion (gamma-count)
+# or an effect for each count. ExactNumerics then takes the values of the
+# Gaussian approximation without the observation, those of GCPO's singleton
+# groups, and keeps the failure flags; the densities divided by the
+# likelihood gave values far from them.
+@testset "Failed compact CPOs: the Gaussian approximation's, flagged" begin
+    df = DataFrame(y = repeat([0, 0, 1, 0, 3, 0, 7, 0, 0, 12], 6) .+ repeat([0, 1, 0, 2, 0, 0]; inner = 10),
+                   x = repeat(0.1:0.1:1.0, 6), obs = 1:60)
+    fit = inla(@inlaformula(y ~ 1 + x), df; family = GammaCount(), cpo = true, gcpo = GCPOOptions())
+    cpo, gcpo = Float64.(fit.cpo.cpo), Float64.(fit.gcpo.gcpo)
+    flagged = Float64.(fit.cpo.failure) .> 0
+    @test 0 < count(flagged) < length(cpo)
+    @test all(isfinite, cpo) && all(0 .< cpo .<= 1) && all(0 .<= Float64.(fit.cpo.pit) .<= 1)
+    @test cpo[flagged] ≈ gcpo[flagged] rtol = 0.01
+    @test cpo[.!flagged] ≈ gcpo[.!flagged] rtol = 0.01
+    # Failing at every θ, GCPO's values exactly: the likelihoods are expanded
+    # at the predictors' Laplace modes, not at their VB-corrected means.
+    iid = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), df; family = Poisson(), cpo = true, gcpo = GCPOOptions())
+    failed = Float64.(iid.cpo.failure) .≈ 1
+    @test count(failed) > 40
+    @test Float64.(iid.cpo.cpo[failed]) ≈ Float64.(iid.gcpo.gcpo[failed]) rtol = 1e-10
+end
