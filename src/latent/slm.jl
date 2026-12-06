@@ -24,6 +24,14 @@ terms cancel, as R's Matrix package computes them (its products' fused
 arithmetic too). The normalising constant is numerical, as in R-INLA (see
 [`numerical_log_normalizing_constant`](@ref)).
 
+Julia's broadcasting stores zeros that R's Matrix does not: a row-standardised
+`W = C ./ vec(sum(C; dims = 2))` of a sparse `C` stores all `n²` entries, and
+so has a dense graph, whose factorisation rounds otherwise than R-INLA's with
+R's `C / rowSums(C)`, which stores `C`'s entries only (a fit then differs
+from R-INLA's in the last digits, which the optimiser can carry to a few
+hundredths of a posterior standard deviation). `dropzeros(C ./ vec(sum(C; dims = 2)))`
+is R's matrix.
+
 Hyperparameters: `log τ` (`LogGamma(1, 5e-5)`, initial 4) and
 `θ = logit ρ*` with `ρ* = (ρ - rho_min)/(rho_max - rho_min)` (`"Rho_intern"`,
 `GaussianPrior(0, 10)`, initial 0). As in R-INLA, the user scale (`"Rho"`) is
