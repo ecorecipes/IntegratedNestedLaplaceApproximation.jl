@@ -65,6 +65,11 @@ end
     @test mean(x) ≈ 0.3 * mean(ra.marginals_fixed["x"]) + 0.7 * mean(rb.marginals_fixed["x"]) rtol = 1e-12
     @test mean(x) ≈ m.summary_fixed.mean[2] rtol = 1e-3
     @test length(m.marginals_random["t"]) == 8
+    # Shown by its number of fits, or by its mixtures' summaries.
+    @test repr(m) == "MergedFits(2 fits)"
+    shown = sprint(show, MIME"text/plain"(), m)
+    @test startswith(shown, "MergedFits of 2 fits\nFixed effects (mixture means and sds):\n") &&
+          occursin("\nHyperparameters (mixture means and sds):\n", shown) && occursin("Precision for t", shown)
 end
 
 @testset "result helpers: scopy_summary" begin

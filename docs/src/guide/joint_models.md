@@ -30,6 +30,7 @@ INLAjoint's `joint(..., run = FALSE)` returns, observed by running it.
 | `control = list(priorFixed, priorAssoc, priorSRE_ind, priorRandom, priorFrailty, priorRW, assocInit)` | `priors = (fixed, association, sre_ind, random, frailty, baseline, association_initial)` |
 | `run = FALSE` (the model before the fit) | the [`JointModel`](@ref)'s fields: `formula`, `data`, `random`, `family`, `E`, … |
 | `summary(fit)` | the fit's summaries: `summary_fixed`, `summary_hyperpar`, … |
+| `fit$dic`, `fit$waic` | `fit.dic`, `fit.waic`, the same (see [DIC and WAIC](@ref joint-criteria)) |
 | `predict(fit, newData, horizon, ...)` | `predict(model, fit, newdata; horizon, ...)` (see [Predictions](@ref joint-predictions)) |
 
 ## A marker and an event
@@ -39,7 +40,7 @@ event whose hazard depends on the marker's current value (section 4.3.3 of
 Rustand, van Niekerk, Krainski and Rue's book, RVKR below):
 
 ```julia
-using IntegratedNestedLaplaceApproximation, DataFrames, StatsModels
+using IntegratedNestedLaplaceApproximation, DataFrames
 
 # long: id, time, Y, trt (one row per measurement); surv: id, years, status, trt
 surv.event = SurvivalTime.(surv.years, surv.status)
@@ -50,6 +51,10 @@ fit = inla(model)
 fit.summary_fixed            # trt_L1, time_L1, …, trt_S1
 fit.summary_hyperpar         # "Beta for CV_L1_S1": the association
 ```
+
+The submodels' formulas are StatsModels' `@formula`, which the package
+re-exports (as GLM.jl and MixedModels.jl do: the same macro), with random
+effects written as MixedModels.jl writes them, `(1 + time | id)`.
 
 The random effects of a marker are correlated: an [`IIDKD`](@ref) of their
 number (`IDIntercept_L1`, its later blocks copied for the other effects:
@@ -148,6 +153,24 @@ left-censored marker below a detection limit (`SurvivalTime(limit, 2)`)
 with `family = LogNormal` is R-INLA's `lognormalsurv`, as RVKR fit it by
 editing INLAjoint's model.
 
+## [DIC and WAIC](@id joint-criteria)
+
+The time-dependent associations' pseudo-observations are a likelihood of
+the expanded model, and with their large fixed precision their terms
+dominate R-INLA's DIC and WAIC (in the tests, a current value and slope
+model has R-INLA's DIC −6006 and INLAjoint's 655). `inla(model)`
+reports them as INLAjoint does: `fit.dic.dic`, `fit.dic.p_eff`,
+`fit.waic.waic` and `fit.waic.p_eff` sum the local values of the markers'
+and the events' observations only, and the pseudo-observations' local
+values (`local_dic`, `local_p_eff`, `local_waic`) are 0; the other fields
+(the mean deviance and the deviance of the mean, the saturated deviances,
+the families' DIC) are R-INLA's, as INLAjoint leaves them. A model without
+pseudo-observations (`:SRE_ind` associations, competing risks, multi-state
+and frailty models, markers alone) has R-INLA's criteria, as in INLAjoint.
+`inla(model; criteria = :all)` gives R-INLA's over all the likelihoods.
+[`refit`](@ref) of a fit keeps its criteria, or takes `criteria`
+(`refit(fit; criteria = :all)` for R-INLA's).
+
 ## [Predictions](@id joint-predictions)
 
 `predict(model, fit, newdata; horizon)` is INLAjoint's `predict`: the
@@ -182,8 +205,9 @@ from which, say, a multi-state model's transition probabilities follow
 | INLAjoint (R) | Julia |
 |:--|:--|
 | `newData`, `id` | `newdata`, `id` (by default the model's) |
-| `horizon`, `NtimePoints`, `timePoints`, `startTime` | `horizon`, `ntimes`, `times`, `from` |
+| `horizon`, `NtimePoints`, `timePoints`, `startTime` | `horizon`, `ntimes`, `times` (without `horizon`), `from` |
 | `Csurv` (default: the last measurement) | `landmark` (the same default) |
+| the sums over the times at the intervals' right ends | `rule = :right` (the default under [`INLACompat`](@ref); otherwise `:trapezoid`) |
 | `NsampleHY × NsampleFE`, `NsampleRE` | `n` (400), `n_random` (50) |
 | `survival = TRUE`, `CIF = TRUE` | always `survival`; `cif = true` |
 | `inv.link = TRUE`, `resErrLong = TRUE` | `scale = :response`, `residual = true` |
@@ -198,12 +222,19 @@ approximation, at its mode, of their posterior given the subject's
 measurements and its survival from 0 to the landmark (in the intervals of
 the event's expansion, as in the model's likelihood). As INLAjoint does,
 the hazards are 0 before the landmark (INLAjoint's `Csurv`, by default the
-last measurement), a random-walk baseline's log hazard is interpolated
-linearly between the cut-points and constant beyond the last, and the
-survival and cumulative incidences are sums over the times after the
-landmark: `S(t) = exp(-Σ h(tⱼ)(tⱼ - tⱼ₋₁))` and `Σ hₘ(tⱼ) S̄(tⱼ)(tⱼ - tⱼ₋₁)`,
-with `S̄` the survival from all events, so that many times give accurate
-curves. The landmark is added to each subject's times.
+last measurement), and a random-walk baseline's log hazard is interpolated
+linearly between the cut-points and constant beyond the last. The landmark
+is added to each subject's times. The survival and the cumulative
+incidences are integrals from the landmark, `S(t) = exp(-∫ h)` and
+`∫ hₘ S̄`, with `S̄` the survival from all events, summed over the times.
+By default the sums follow the trapezoid rule,
+`Σ (f(tⱼ₋₁) + f(tⱼ))(tⱼ - tⱼ₋₁)/2`, whose error falls as the square of the
+times' spacing. INLAjoint sums at the intervals' right ends,
+`Σ f(tⱼ)(tⱼ - tⱼ₋₁)`, whose error falls only as the spacing: with its 50
+times, the two rules' survival and cumulative incidences can differ by
+several percent. `rule = :right` sums as INLAjoint does, and is the default
+under [`INLACompat`](@ref), which follows the reference implementation, as
+elsewhere ([Two numerics](@ref)).
 
 A new subject's predictions agree with the model's own posterior for it:
 the model fitted again with the subject in its data (its measurements, its
@@ -213,11 +244,12 @@ markers at those times, and in the tests the predictions' means are within
 0.15 of its sds, and their sds within 6%, for the current value and slope
 model, the shared deviation model with a Weibull baseline and the
 two-marker model. The predictions of scenarios of the competing risks,
-illness-death and joint frailty models agree with INLAjoint's within Monte
-Carlo error (the means and medians within 0.3 posterior sds, as two
-INLAjoint runs differ by up to 0.2); their tails differ near the ends of
-the follow-up, where the random-walk baselines are least informed and
-INLAjoint draws them otherwise.
+illness-death and joint frailty models, summed as INLAjoint sums them
+(`rule = :right`), agree with INLAjoint's within Monte Carlo error (the
+means and medians within 0.3 posterior sds, as two INLAjoint runs differ by
+up to 0.2); their tails differ near the ends of the follow-up, where the
+random-walk baselines are least informed and INLAjoint draws them
+otherwise.
 
 INLAjoint's `predict` differs elsewhere, as running it shows:
 
@@ -247,7 +279,8 @@ INLACompatGPL), against INLAjoint's models run by R-INLA 26.11.21 under the
 goldens' protocol (`test/reference/R/joint_models.R`): shared random effects
 (`:SRE_ind`, `:SRE` with a Weibull baseline), the current value and slope, two
 markers and two events, competing risks, an illness-death model and a joint
-frailty model with recurrent events, and a two-part model.
+frailty model with recurrent events, and a two-part model. So are their DIC
+and WAIC: R-INLA's local values, and INLAjoint's totals, R's sums of them.
 
 Under [`ExactNumerics`](@ref), the default, the fits agree with R-INLA's
 within a fraction of the posterior sds: the fixed effects within 0.12 sd,

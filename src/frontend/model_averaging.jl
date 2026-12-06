@@ -382,22 +382,18 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", a::AveragedFits)
     p = a.parameter
-    println(io, "AveragedFits over $(length(a.values)) values of the parameter in ",
-            "[$(minimum(a.values)), $(maximum(a.values))]")
-    println(io, "Parameter: mean $(mean(p)), sd $(std(p))")
-    isnan(a.mlik) || println(io, "log marginal likelihood: $(a.mlik)")
-    print(io, "Fixed effects (mixture means and sds):\n")
-    show(io, a.summary_fixed; summary = false, eltypes = false)
+    print(io, "AveragedFits over $(length(a.values)) values of the parameter in ",
+          "[$(minimum(a.values)), $(maximum(a.values))]")
+    print(io, "\nParameter: mean $(mean(p)), sd $(std(p))")
+    isnan(a.mlik) || print(io, "\nlog marginal likelihood: $(a.mlik)")
+    show_mixture_summaries(io, a)
 end
 Base.show(io::IO, a::AveragedFits) = print(io, "AveragedFits($(length(a.values)) values)")
 
 function Base.show(io::IO, ::MIME"text/plain", m::MetropolisFits)
-    println(io, "MetropolisFits: $(length(m.samples)) draws, acceptance rate $(round(mean(m.accepted); digits = 3))",
-            m.errors > 0 ? ", $(m.errors) failed fits" : "")
-    if eltype(m.samples) <: Real
-        println(io, "Parameter: mean $(mean(m.samples)), sd $(std(m.samples))")
-    end
-    print(io, "Fixed effects (mixture means and sds):\n")
-    show(io, m.summary_fixed; summary = false, eltypes = false)
+    print(io, "MetropolisFits: $(length(m.samples)) draws, acceptance rate $(round(mean(m.accepted); digits = 3))",
+          m.errors > 0 ? ", $(m.errors) failed fits" : "")
+    eltype(m.samples) <: Real && print(io, "\nParameter: mean $(mean(m.samples)), sd $(std(m.samples))")
+    show_mixture_summaries(io, m)
 end
 Base.show(io::IO, m::MetropolisFits) = print(io, "MetropolisFits($(length(m.samples)) draws)")
