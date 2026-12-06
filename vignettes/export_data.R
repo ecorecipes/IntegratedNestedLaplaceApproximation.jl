@@ -236,6 +236,17 @@ exports <- list(
         out(data.frame(polygon = xy[, "L2"], ring = xy[, "L1"], x = xy[, "X"], y = xy[, "Y"]),
             "41_spatial_survival", "nwengland.csv", quote = FALSE)
     },
+    ## The 100 counties of North Carolina, from spData's sids.gpkg (CC0), in
+    ## kilometres in the state's plane coordinates (NAD83 / North Carolina,
+    ## EPSG:32119), rounded to metres: one row per vertex, with the county's
+    ## number and name, its polygon and its ring (1: outer).
+    "62_change_of_support" = function() {
+        nc <- sf::st_read(system.file("shapes/sids.gpkg", package = "spData"), quiet = TRUE)
+        xy <- sf::st_coordinates(sf::st_transform(nc, 32119))
+        out(data.frame(county = xy[, "L3"], name = nc$NAME[xy[, "L3"]], polygon = xy[, "L2"], ring = xy[, "L1"],
+                       x = round(xy[, "X"] / 1000, 3), y = round(xy[, "Y"] / 1000, 3)),
+            "62_change_of_support", "counties.csv")
+    },
     "38_frailty_recurrent" = function() {
         data(Kidney, package = "INLA")
         out(Kidney, "38_frailty_recurrent", "kidney.csv")

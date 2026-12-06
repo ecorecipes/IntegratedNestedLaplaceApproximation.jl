@@ -6,7 +6,7 @@
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
 using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson, matern_cov, mesh_2d, spde2_matern, spde_sample, basis,
-                                            INLACompat
+                                            INLACompat, Polygon
 using CSV, DataFrames, LinearAlgebra, Random
 
 function out(df, dir, file)
@@ -178,6 +178,40 @@ const generators = Dict{String, Function}(
         loc = round.([10 .* rand(rng, 200) 5 .* rand(rng, 200)]; digits = 6)
         out(DataFrame(x = loc[:, 1], y = loc[:, 2], field = round.(basis(mesh, loc) * field; digits = 8)),
             "59_nonstationary_spde", "points.csv")
+    end,
+    # Misaligned exposure and health data, after the design of Cameletti,
+    # Gomez-Rubio and Blangiardo (2019): on a 6 km grid over the counties of
+    # North Carolina (counties.csv, written by export_data.R), an exposure
+    # 10 + xi(s), xi a Matern field (nu = 1) of variance 0.5 and range 150 km;
+    # the true exposure of a county, the mean of its grid points; 100
+    # monitoring stations at grid points drawn at random, measuring the
+    # exposure with errors of variance 0.1; and counts in the counties,
+    # Poisson with mean 100 exp(-2 + log(1.25) x + v), v of variance 0.05.
+    "62_change_of_support" => function ()
+        rng = Xoshiro(20261204)
+        dir = "62_change_of_support"
+        vertices = CSV.read(joinpath(dir, "counties.csv"), DataFrame)
+        polygons = [Polygon([Matrix{Float64}(r[:, [:x, :y]]) for r in groupby(c, [:polygon, :ring])])
+                    for c in groupby(vertices, :county; sort = true)]
+        xs = (floor(minimum(vertices.x) / 6) * 6 + 3):6:maximum(vertices.x)
+        ys = (floor(minimum(vertices.y) / 6) * 6 + 3):6:maximum(vertices.y)
+        grid = [(x, y) for y in ys for x in xs]
+        county = [something(findfirst(p -> point in p, polygons), 0) for point in grid]
+        keep = county .> 0
+        grid, county = grid[keep], county[keep]
+        n = length(grid)
+        distance = [hypot(grid[i][1] - grid[j][1], grid[i][2] - grid[j][2]) for i in 1:n, j in 1:n]
+        Σ = 0.5 .* reshape(matern_cov(1, sqrt(8) / 150, vec(distance); d = 2, corr = true), n, n)
+        exposure = 10 .+ cholesky(Symmetric(Σ)).L * randn(rng, n)
+        true_exposure = [sum(exposure[county .== k]) / count(county .== k) for k in eachindex(polygons)]
+        sites = sort(randperm(rng, n)[1:100])
+        measured = exposure[sites] .+ sqrt(0.1) .* randn(rng, 100)
+        out(DataFrame(station = 1:100, x = first.(grid[sites]), y = last.(grid[sites]),
+                      exposure = round.(measured; digits = 4)), dir, "stations.csv")
+        rate = exp.(-2 .+ log(1.25) .* true_exposure .+ sqrt(0.05) .* randn(rng, length(polygons)))
+        cases = [rand(rng, Poisson(100 * r)) for r in rate]
+        out(DataFrame(county = eachindex(polygons), y = cases, E = 100, true_exposure = round.(true_exposure; digits = 4),
+                      grid_points = [count(county .== k) for k in eachindex(polygons)]), dir, "cases.csv")
     end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
