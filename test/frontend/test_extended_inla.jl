@@ -200,3 +200,39 @@ end
                        numerics = INLACompat())
     rinla_fit_bit_for_bit(compiled, g.output; cpo = true, pit = true, name)
 end
+
+# slm with the "zero variance" of R-INLA's slm documentation
+# (slm_zero_variance.R): Gaussian observations of fixed precision e^20 and
+# e^25, whose log posterior R-INLA with the fixes takes at the mode
+# (fix/131-gaussian-data-large-precision-loses-digits; the official program's
+# is off by 43 at e^25, and by 4340 for the data times 10). With ρ and τ fixed
+# the marginal likelihood is exact, to the 7 digits that Model.ini holds of
+# the hyperparameters, and ExactNumerics' to those given. On the queen grid,
+# ρ's bounds are W's eigenvalues' reciprocals, which R writes to Model.ini to 7
+# significant digits.
+@testset "slm with a zero variance: R-INLA's fits bit for bit ($name)" for name in
+        ("fixed_e20", "fixed_e25", "fixed_e25_x10", "free_e25", "queen_e25")
+    g = load_golden("slm_zero_variance")
+    i, o = g.inputs, g.output[Symbol(name)]
+    queen = name == "queen_e25"
+    fixed = startswith(name, "fixed")
+    scale = name == "fixed_e25_x10" ? 10 : 1
+    hyper = if fixed
+        (precision = (initial = log(gscalar(i.tau) / scale^2), fixed = true),
+         rho = (initial = log(3), fixed = true))                 # ρ = 0.5: logit((ρ + 1)/2)
+    else
+        (precision = (prior = LogGamma(0.01, 0.01),), rho = (prior = Beta(1, 1), initial = 0.0))
+    end
+    model = SLM(gmatrix(i.X), gsparse(queen ? i.Wq : i.W); Qbeta = gsparse(i.Qbeta),
+                rho_min = queen ? gscalar(i.rho_min) : -1, rho_max = queen ? gscalar(i.rho_max) : 1, hyper...)
+    y = scale .* gvec(queen ? i.yq : i.y)
+    family = Likelihood(Normal; precision = (initial = name == "fixed_e20" ? 20.0 : 25.0, fixed = true))
+    fit(numerics) = inla(@inlaformula(y ~ -1 + f(idx, model)), DataFrame(y = y, idx = eachindex(y)); family, numerics,
+                         cmin = 0)
+    r = fit(INLACompat())
+    test_bit_for_bit(r, o; name = "slm_zero_variance_" * name)
+    if fixed
+        @test abs(first(values(r.mlik)) - gscalar(o.exact_ini)) < 1e-8
+        @test abs(first(values(fit(ExactNumerics()).mlik)) - gscalar(o.exact)) < 1e-8
+    end
+end

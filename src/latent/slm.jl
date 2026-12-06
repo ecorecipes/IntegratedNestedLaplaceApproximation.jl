@@ -71,6 +71,10 @@ function SLM(X::AbstractMatrix, W::AbstractMatrix; Qbeta::AbstractMatrix, rho_mi
                override(default_log_precision(), precision), override(ρ, rho))
 end
 
+# R writes rho.min and rho.max to Model.ini with `cat`, to 7 significant digits.
+ini_latent(m::SLM) = SLM(m.n, m.m, ini_digits(m.rho_min, 7), ini_digits(m.rho_max, 7), m.matrices, m.pattern,
+                         m.precision, m.rho)
+
 # A matrix as R-INLA tabulates it from R's triplets
 # (GMRFLib_tabulate_Qfunc_from_file): an edge for every stored entry, on
 # either side, with the value of the upper triangle's entry (zero where only

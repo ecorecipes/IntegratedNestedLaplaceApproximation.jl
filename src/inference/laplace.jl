@@ -134,9 +134,12 @@ there), and likewise under ExactNumerics.
 
 The log posterior is computed at the mode with the exact log-likelihood under
 [`ExactNumerics`](@ref). Under [`INLACompat`](@ref) it uses R-INLA's formula
-from the last expansion, `Σ aᵢ - log π_G(0)`, and `control`
-([`ControlINLA`](@ref)) gives R-INLA's `stencil`, `step_len` and
-`b_strategy`. Both include `control`'s `diagonal` `d` as R-INLA does: in the
+from the last expansion, `Σ aᵢ - log π_G(0)`, except for all-Gaussian data,
+whose log density of `(x, y)` it takes at the mode, minus the approximation's
+there, as R-INLA with the fixes does (the same in exact arithmetic, without
+the cancellation at 0; fix/131-gaussian-data-large-precision-loses-digits),
+and `control` ([`ControlINLA`](@ref)) gives R-INLA's `stencil`, `step_len`
+and `b_strategy`. Both include `control`'s `diagonal` `d` as R-INLA does: in the
 precision, and as a factor `exp(-d|x|²/2)` of the joint density.
 """
 function laplace(model::LatentGaussianModel, θ::AbstractVector; numerics::Numerics = ExactNumerics(),
@@ -374,9 +377,9 @@ function newton_mode(setting::NewtonSetting, x0::AbstractVector, step_factor::Re
         floored && (step = uphill_step(setting, x, x̂, step))
         newton_update!(x, step, x̂, setting.numerics)
         if converged
-            setting.gaussian_data && (a = gaussian_data_constants(setting, x, a, setting.numerics))
+            F = setting.numerics isa INLACompat && setting.gaussian_data ? log_joint_density(setting, x̂) : nothing
             lp = laplace_log_posterior(model, setting.θ, setting.full, x̂, g, setting.Qp, setting.bp, a,
-                                       setting.numerics; diagonal = setting.diagonal)
+                                       setting.numerics; diagonal = setting.diagonal, F)
             return LaplaceResult(setting.θ, x̂, g, setting.Qp, lp, iteration), diagonal
         end
         # A floored step's error is not comparable with the next one's.
@@ -453,26 +456,6 @@ function damped_newton(setting::NewtonSetting, x0::AbstractVector, max_iteration
     return result
 end
 
-# With all-Gaussian data R-INLA takes the constant terms aᵢ of the expansion
-# again at the new point x, by its 3-point finite differences with step 10⁻⁴
-# (the other coefficients are exact); their rounding errors enter log π̃.
-gaussian_data_constants(setting, x, a, ::Numerics) = a
-function gaussian_data_constants(setting, x, a, numerics::INLACompat)
-    model = setting.model
-    η = model.A * x
-    a = zeros(npredictor(model))
-    for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
-        aux = observation_aux(block.aux, i)
-        o = model.offset[row]
-        scales = observation_scales(model, setting.full, k)
-        f(t) = scales === nothing ? loglik(block.likelihood, block.y[i], o + t, setting.full[k], aux, numerics) :
-               lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], t, setting.full[k], aux, numerics)
-        f0, df, ddf = inla_three_point_derivatives(f, η[row])
-        a[row] = first(inla_taylor_coefficients(f0, df, ddf, η[row], block.weights[i]))
-    end
-    return a
-end
-
 # The largest of step, step/2, step/4, ... towards x̂ that increases the log
 # density of (x, y) given θ.
 function uphill_step(setting::NewtonSetting, x, x̂, step)
@@ -537,7 +520,8 @@ rounding_floor(::INLACompat, err, err_previous, xmax) = false
 
 # At the mode, with control.inla's diagonal d a factor exp(-d|x|²/2) of the
 # joint density, as R-INLA's formula (below) has it.
-function laplace_log_posterior(model, θ, full, x̂, g, Qp, bp, a, numerics::ExactNumerics; diagonal::Real = 0.0)
+function laplace_log_posterior(model, θ, full, x̂, g, Qp, bp, a, numerics::ExactNumerics; diagonal::Real = 0.0,
+                               F = nothing)
     loglikelihood = latent_loglikelihood(model, full, x̂)
     prior = -dot(x̂, Qp * x̂) / 2 + dot(bp, x̂) - diagonal * dot(x̂, x̂) / 2
     return log_hyperprior(model, θ, numerics) + log_latent_normalizing_constant(model, θ) +
@@ -562,17 +546,23 @@ end
 # order: the sum of the aᵢ as GMRFLib_dsum adds them, log π_G(0) as
 # GMRFLib_evaluate does, the prior means' constant (compat_mean_constant),
 # and the rest as inla.c's extra() (log_extra). With control.inla's diagonal
-# in g's precision.
-function laplace_log_posterior(model, θ, full, x̂, g, Qp, bp, a, numerics::INLACompat; diagonal::Real = 0.0)
-    return ((gmrflib_dsum(a) - gaussian_logdensity_at_zero(g)) + compat_mean_constant(model, full)) +
-           log_extra(model, θ, numerics)
+# in g's precision. For all-Gaussian data, R-INLA with the fixes takes the log
+# density of (x, y) at the mode, `F`, minus the approximation's there, which is
+# the same in exact arithmetic without the cancellation at 0
+# (fix/131-gaussian-data-large-precision-loses-digits).
+function laplace_log_posterior(model, θ, full, x̂, g, Qp, bp, a, numerics::INLACompat; diagonal::Real = 0.0,
+                               F = nothing)
+    lp = F === nothing ? gmrflib_dsum(a) - gaussian_logdensity_at_zero(g) : F - gaussian_logdensity_at(g, x̂)
+    return (lp + compat_mean_constant(model, full)) + log_extra(model, θ, numerics)
 end
 
-# GMRFLib_evaluate at x = 0: -½ n log 2π + ½ log|Q| - ½ μᵀQμ, then the
-# constraint terms -½ log|CCᵀ| + ½ nc log 2π + ½ log|S| + ½ tᵀS⁻¹t, with the
-# order and fused multiply-adds of R-INLA's compiled code.
-function gaussian_logdensity_at_zero(g::ConditionedGaussian)
-    r = -g.unconstrained_mean
+# GMRFLib_evaluate at x (or 0): -½ n log 2π + ½ log|Q| - ½ (x - μ)ᵀQ(x - μ),
+# then the constraint terms -½ log|CCᵀ| + ½ nc log 2π + ½ log|S| + ½ tᵀS⁻¹t,
+# with the order and fused multiply-adds of R-INLA's compiled code.
+gaussian_logdensity_at_zero(g::ConditionedGaussian) = gaussian_logdensity_at(g, zeros(length(g)))
+
+function gaussian_logdensity_at(g::ConditionedGaussian, x::AbstractVector)
+    r = x .- g.unconstrained_mean
     value = fma(-0.5, dot(g.Q * r, r), fma(-0.5 * length(g), LOG_2PI, logdet(g.chol) / 2))
     isempty(g.constraints) && return value
     nc = nconstraints(g.constraints)

@@ -2,7 +2,8 @@
 # R-INLA's INLA_DIAG_TRACE (diag-trace.h, build_trace.sh): every optimiser
 # evaluation (EVAL), every Laplace approximation's start (X0), Newton steps
 # (NEWTON) and parts (MH: A = Σ aᵢ, sub = the Gaussian approximation's log
-# density at zero, con, extra). Set PT[] to an open file before fitting.
+# density at zero, con, extra; for all-Gaussian data, A = the log density of
+# (x, y) at the mode and sub the approximation's there, fix/131). Set PT[] to an open file before fitting.
 # Redefines two internal functions (evaluate!, compat_newton_mode) in this
 # session only; models without R-INLA's pre-opt representation (no
 # CompatPreopt) give EVAL lines only.
@@ -84,9 +85,13 @@ end
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
         newton_update!(x, step, x̂, setting.numerics)
         if converged
-            setting.gaussian_data && (a = compat_gaussian_data_constants(setting, pre, x))
-            A = gmrflib_dsum(a)
-            sub = gmrflib_logdensity_at_zero(problem, sparse(Q'))
+            if setting.gaussian_data         # at the mode (fix/131)
+                A = CompatNewtonLogDensity(setting, pre, added_diagonal(setting, nothing, N))(x̂)
+                sub = gmrflib_logdensity_at(problem, sparse(Q'), x̂)
+            else
+                A = gmrflib_dsum(a)
+                sub = gmrflib_logdensity_at_zero(problem, sparse(Q'))
+            end
             mc = compat_mean_constant(model, setting.full)
             le = log_extra(model, setting.θ, setting.numerics)
             lp = ((A - sub) + mc) + le
