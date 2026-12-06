@@ -1,0 +1,370 @@
+---
+title: "Physical barriers: the Barrier model"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A stationary Matérn field correlates two places by their distance alone.
+Across a physical barrier that is wrong: fish on either side of a
+peninsula, or pollution on either side of a mountain range, may be close
+as the crow flies and far apart by any path that matters. A stationary
+model smooths across the barrier, and its predictions near the barrier
+borrow from the wrong side. The **Barrier model** of
+@bakka2019non makes the field's range small inside the barrier, so that
+dependence must go around it: on the normal area $\Omega_n$ and the
+barrier $\Omega_b$,
+
+$$
+u(s) - \nabla \cdot \frac{r^2}{8} \nabla u(s) = r \sqrt{\frac{\pi}{2}}\, \sigma\, \mathcal{W}(s), \quad s \in \Omega_n, \qquad
+u(s) - \nabla \cdot \frac{r_b^2}{8} \nabla u(s) = r_b \sqrt{\frac{\pi}{2}}\, \sigma\, \mathcal{W}(s), \quad s \in \Omega_b ,
+$$
+
+with range $r$ in the normal area and $r_b = f r$ in the barrier, a
+fraction $f$ of it. Away from the barrier, the field is a Matérn field
+with smoothness 1, range $r$ and standard deviation $\sigma$; the
+equations are solved by finite elements on a mesh whose triangles are
+either in the barrier or not [@bakka2019non]. The observations are
+
+$$
+y_i = \beta_0 + u(s_i) + e_i, \qquad e_i \sim N(0, \sigma_e^2).
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $u(s)$ | the field at $s$, with range $r$ and standard deviation $\sigma$ in the normal area |
+| $r_b = f r$ | the range in the barrier, a fraction $f$ of $r$ |
+| $\beta_0$, $e_i$ | the mean of the observations, and their noise, with standard deviation $\sigma_e$ |
+
+The vignette follows @bakka2019simulation: a field with a wall that has
+an opening in the middle, simulated from the Barrier model, observed
+with noise, and fitted with the stationary and the Barrier model. It
+adds the correlations that the two models imply, as in
+@krainski2019advanced [sec. 5.2] and @bakka2017ramsay. The data are
+simulated by the vignettes' `generate_data.jl`. The models are fitted
+with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla] and
+fmesher [@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/58_barrier.qmd) fits the same
+models with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: Polygon
+using CSV, DataFrames, LinearAlgebra, Plots, Statistics
+```
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image, for maps and meshes:
+
+```{julia}
+include("../figures.jl")
+```
+
+## Data
+
+`generate_data.jl` simulates the data of @bakka2019simulation: on the
+square $(0, 10)^2$, a wall 0.5 wide along $y = 5$, with an opening 0.2
+wide in the middle; a field from the Barrier model on the mesh below,
+with range $r = 3$, $r_b = 0.3$ in the wall, and $\sigma = 1$; and
+observations with noise of standard deviation $\sigma_e = 0.2$ at
+points drawn uniformly in $(2, 8)^2$, those in the wall left out.
+`truth.csv` holds the field on a lattice of $(2, 8)^2$, and `points.csv`
+the observations:
+
+```{julia}
+truth = CSV.read("truth.csv", DataFrame)
+points = CSV.read("points.csv", DataFrame)
+nrow(points)
+```
+
+The wall is a `Polygon` of two rectangles, which the maps draw in grey:
+
+```{julia}
+rectangle(x0, x1) = [x0 4.75; x1 4.75; x1 5.25; x0 5.25; x0 4.75]
+wall = Polygon([rectangle(-1.0, 4.9), rectangle(5.1, 11.0)])
+with_wall!(p) = plot!(p, [Shape(r[:, 1], r[:, 2]) for r in wall.rings]; fillcolor = :grey70, linecolor = nothing,
+                      label = "", xlims = (2, 8), ylims = (2, 8), aspect_ratio = :equal)
+```
+
+```{julia}
+#| label: fig-truth
+#| fig-cap: "The simulated field, the wall (grey) and the observations."
+xs, ys = sort(unique(truth.x)), sort(unique(truth.y))
+p = heatmap(xs, ys, permutedims(reshape(truth.field, length(xs), length(ys))); color = :plasma,
+            colorbar_title = "field", size = (560, 480))
+with_wall!(p)
+png_figure(scatter!(p, points.x, points.y; color = :black, markersize = 1.5, markerstrokewidth = 0, label = ""))
+```
+
+The field differs on the two sides of the wall, but for the opening,
+through which it flows.
+
+## The model
+
+### The mesh
+
+The mesh covers the square, extended by 1, with triangles of edges up
+to 0.4, and follows the wall's edges, which are given as interior lines,
+so that each triangle is either in the wall or out of it
+[@bakka2019simulation]. The barrier is the triangles whose centroids
+are in the wall:
+
+```{julia}
+corners = [0.0 0.0; 10.0 0.0; 0.0 10.0; 10.0 10.0]
+mesh = mesh_2d(corners; interior = wall, max_edge = 0.4, offset = 1)
+centroids(mesh) = [Tuple(sum(mesh.vertices[mesh.triangles[t, :], 1:2]; dims = 1) ./ 3) for t in axes(mesh.triangles, 1)]
+barrier = findall(c -> c in wall, centroids(mesh))
+(nodes = nbasis(mesh), triangles = size(mesh.triangles, 1), barrier = length(barrier))
+```
+
+`barrier_polygon`, R-INLA's `inla.barrier.polygon`, gives the
+barrier's outline, the union of its triangles:
+
+```{julia}
+#| label: fig-mesh
+#| fig-cap: "The mesh, with the barrier's outline (grey)."
+function mesh_lines(mesh)
+    x, y = Float64[], Float64[]
+    for t in eachrow(mesh.triangles)
+        append!(x, mesh.vertices[[t; t[1]], 1], NaN)
+        append!(y, mesh.vertices[[t; t[1]], 2], NaN)
+    end
+    return x, y
+end
+p = plot(mesh_lines(mesh)...; color = :grey, linewidth = 0.3, aspect_ratio = :equal, label = "", size = (520, 520))
+png_figure(plot!(p, [Shape(r[:, 1], r[:, 2]) for r in barrier_polygon(mesh, barrier)]; fillcolor = :grey50,
+                 linecolor = nothing, label = ""))
+```
+
+### The stationary and Barrier models
+
+Both fields have penalised complexity (PC) priors
+[@fuglstad2019constructing], $P(r < 1) = 0.5$ and $P(\sigma > 1) = 0.5$,
+and the noise $P(\sigma_e > 0.2) = 0.5$ [@bakka2019simulation]. The
+Barrier model, `barrier_pcmatern`, R-INLA's `inla.barrier.pcmatern`,
+has a range in the barrier a tenth of its range elsewhere,
+`range_fraction = 0.1`:
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (1, 0.5), prior_sigma = (1, 0.5))
+barrier_model = barrier_pcmatern(mesh, barrier; prior_range = (1, 0.5), prior_sigma = (1, 0.5), range_fraction = 0.1)
+noise = Likelihood(Normal; precision = PCPrecision(0.2, 0.5))
+```
+
+## Fitting the model
+
+One stack serves both models; it is built by a function of the mesh, so
+that the comparison with R-INLA can build it again on fmesher's mesh:
+
+```{julia}
+loc = Matrix(points[:, [:x, :y]])
+barrier_stack(mesh; numerics = ExactNumerics()) =
+    INLAStack(; data = (y = points.value,), A = [basis(mesh, loc; numerics), 1],
+              effects = [(s = 1:nbasis(mesh),), (intercept = ones(nrow(points)),)], tag = "est")
+stack = barrier_stack(mesh)
+model_formula(model) = @inlaformula(y ~ 0 + intercept + f(s, model))
+fit_stationary = inla(model_formula(spde), stack; family = noise)
+fit_barrier = inla(model_formula(barrier_model), stack; family = noise)
+```
+
+## Results
+
+### The parameters
+
+```{julia}
+fit_stationary.summary_hyperpar
+```
+
+The Barrier model's hyperparameters are $\log \sigma$ and $\log r$,
+`Theta1` and `Theta2`, whose quantiles give those of $\sigma$ and $r$:
+
+```{julia}
+fit_barrier.summary_hyperpar
+```
+
+```{julia}
+row(fit, name) = fit.summary_hyperpar[findfirst(==(name), fit.summary_hyperpar.name), ["0.025quant", "0.5quant", "0.975quant"]]
+DataFrame([(parameter = "stationary range", NamedTuple(row(fit_stationary, "Range for s"))...),
+           (parameter = "barrier range", map(exp, NamedTuple(row(fit_barrier, "Theta2 for s")))...),
+           (parameter = "stationary sigma", NamedTuple(row(fit_stationary, "Stdev for s"))...),
+           (parameter = "barrier sigma", map(exp, NamedTuple(row(fit_barrier, "Theta1 for s")))...)])
+```
+
+```{julia}
+(stationary = fit_stationary.mlik.integration, barrier = fit_barrier.mlik.integration)
+```
+
+Both models recover the simulation's range, 3, and standard deviation,
+1, within their 95% credible intervals, and the noise's precision, 25.
+The Barrier model's range is a little longer, 3.4 against 3.2: the
+stationary model shortens its range to keep the two sides of the wall
+apart. The Barrier model's log marginal likelihood is 6.4 higher: the
+data favour it, by a Bayes factor of about 600.
+
+### The estimated fields
+
+```{julia}
+lattice = MeshEvaluator(mesh; xlim = (2, 8), ylim = (2, 8), dims = (121, 121))
+field_map(values; kwargs...) =
+    with_wall!(heatmap(lattice.lattice.x, lattice.lattice.y, permutedims(evaluate_field(lattice, values));
+                       kwargs...))
+```
+
+```{julia}
+#| label: fig-estimates
+#| fig-cap: "The posterior means of the field in the stationary and the Barrier model, with the wall (grey)."
+means = [fit.summary_random["s"].mean for fit in (fit_stationary, fit_barrier)]
+limits = extrema(reduce(vcat, [filter(!isnan, vec(evaluate_field(lattice, m))) for m in means]))
+png_figure(plot(field_map(means[1]; color = :plasma, clims = limits, title = "stationary", titlefontsize = 10),
+                field_map(means[2]; color = :plasma, clims = limits, title = "Barrier", titlefontsize = 10);
+                layout = (1, 2), size = (760, 360)))
+```
+
+The two means look alike. Against the simulated field, at the points of
+`truth.csv` outside the wall, and at those within 1 of the wall's
+centre line, $|y - 5| < 1$:
+
+```{julia}
+outside = [!((x, y) in wall) for (x, y) in zip(truth.x, truth.y)]
+near = outside .& (abs.(truth.y .- 5) .< 1)
+A_truth = basis(mesh, Matrix(truth[:, [:x, :y]]))
+rmse(fit, rows) = sqrt(mean(abs2, (A_truth * fit.summary_random["s"].mean)[rows] .- truth.field[rows]))
+DataFrame(model = ["stationary", "barrier"], outside = [rmse(f, outside) for f in (fit_stationary, fit_barrier)],
+          near_wall = [rmse(f, near) for f in (fit_stationary, fit_barrier)])
+```
+
+The Barrier model's mean is a little closer to the simulated field, and
+most so near the wall, where its error is 8% smaller: the stationary
+model blends the field's values on the two sides.
+
+## Correlation across the barrier
+
+The correlations that each model implies follow from its precision
+matrix at the posterior medians of its parameters: `spde_precision` for
+the stationary model, and `barrier_fem` and `barrier_q`, R-INLA's
+`inla.barrier.fem` and `inla.barrier.q`, the finite element matrices of
+the Barrier model and its precision for given ranges and standard
+deviation, for the Barrier model. As in @bakka2017ramsay, the
+correlations with a point just below the wall, $(3.5, 4.5)$:
+
+```{julia}
+median_of(fit, name) = fit.summary_hyperpar[findfirst(==(name), fit.summary_hyperpar.name), "0.5quant"]
+Q_stationary = spde_precision(spde, [log(median_of(fit_stationary, "Range for s")),
+                                     log(median_of(fit_stationary, "Stdev for s"))])
+r_b = exp(median_of(fit_barrier, "Theta2 for s"))
+Q_barrier = barrier_q(barrier_fem(mesh, barrier), [r_b, 0.1 * r_b]; sigma = exp(median_of(fit_barrier, "Theta1 for s")))
+function correlation(Q, point)
+    k = argmin((mesh.vertices[:, 1] .- point[1]) .^ 2 .+ (mesh.vertices[:, 2] .- point[2]) .^ 2)
+    e = zeros(size(Q, 1))
+    e[k] = 1
+    variance = Vector(diag(qinv(Q)))
+    return (cholesky(Symmetric(Q)) \ e) ./ sqrt.(variance .* variance[k])
+end
+```
+
+At the point across the wall, $(3.5, 5.5)$:
+
+```{julia}
+across = basis(mesh, [3.5 5.5])
+correlations = [correlation(Q, (3.5, 4.5)) for Q in (Q_stationary, Q_barrier)]
+(stationary = sum(across * correlations[1]), barrier = sum(across * correlations[2]))
+```
+
+```{julia}
+#| label: fig-correlation
+#| fig-cap: "The correlations with the point (3.5, 4.5) in the stationary and the Barrier model, with the wall (grey)."
+png_figure(plot(field_map(correlations[1]; color = :viridis, clims = (0, 1), title = "stationary", titlefontsize = 10),
+                field_map(correlations[2]; color = :viridis, clims = (0, 1), title = "Barrier", titlefontsize = 10);
+                layout = (1, 2), size = (760, 360)))
+```
+
+In the stationary model, the point's correlations reach across the wall:
+0.63 at $(3.5, 5.5)$, 1 away on the other side. In the Barrier model
+they are 0.02 there: the dependence goes around the wall, through the
+opening, which is narrow, so that above the wall the correlation is
+small even near it.
+
+## Comparison with R-INLA
+
+The [R vignette](R/58_barrier.qmd) fits the models with the official
+builds of R-INLA and fmesher and with forked builds that carry the
+fixes of the bugs that this package fixes, both without the
+INLAspacetime package, whose faster implementation of the Barrier model
+R-INLA uses when it is installed. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]. Under
+`INLACompat()`, `mesh_2d` and `basis` reproduce fmesher's arithmetic as
+well, and the Barrier model's finite element and precision matrices are
+R-INLA's:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+mesh_compat = mesh_2d(corners; interior = wall, max_edge = 0.4, offset = 1, numerics = compat)
+barrier_compat = findall(c -> c in wall, centroids(mesh_compat))
+spde_compat = spde2_pcmatern(mesh_compat; prior_range = (1, 0.5), prior_sigma = (1, 0.5), numerics = compat)
+barrier_model_compat = barrier_pcmatern(mesh_compat, barrier_compat; prior_range = (1, 0.5), prior_sigma = (1, 0.5),
+                                        range_fraction = 0.1)
+stack_compat = barrier_stack(mesh_compat; numerics = compat)
+fit_stationary_compat = inla(model_formula(spde_compat), stack_compat; family = noise, numerics = compat)
+fit_barrier_compat = inla(model_formula(barrier_model_compat), stack_compat; family = noise, numerics = compat)
+(nodes = nbasis(mesh_compat), nodes_default = nbasis(mesh), barrier = length(barrier_compat))
+```
+
+```{julia}
+comparison_table(fit_stationary, fit_stationary_compat, "stationary")
+```
+
+```{julia}
+comparison_table(fit_barrier, fit_barrier_compat, "barrier")
+```
+
+`INLACompat()` reproduces the forked builds' fits bit for bit, the
+Barrier model's included, on fmesher's mesh, which its `mesh_2d`
+reproduces; the default numerics build a slightly different mesh, of
+2620 nodes rather than 2624, with as many barrier triangles. The
+official build differs from the forked one by less than 3e-7 posterior
+standard deviations, through the fix that the R vignette's section
+"Official and forked R-INLA" names. The default numerics' fits differ
+from R-INLA's by up to 0.043 posterior standard deviations, in the upper
+tail of the stationary model's range, by up to 0.025 in the Barrier
+model's, and by less than 0.004 in the intercept. Their log marginal
+likelihoods are 1.3 above R-INLA's, whose estimates include an offset
+that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)),
+and the Barrier model's is 6.4 above the stationary model's in both.
+
+## Summary
+
+In this vignette we:
+
+1. Read observations of a field simulated with a wall that blocks its
+   dependence but for an opening.
+2. Built a mesh that follows the wall, and found the barrier's
+   triangles.
+3. Fitted the stationary and the Barrier model, and compared their
+   parameters, marginal likelihoods and estimated fields.
+4. Computed the correlations that each model implies with a point next
+   to the wall.
+5. Compared the fits with R-INLA's.
+
+## References
+
+::: {#refs}
+:::

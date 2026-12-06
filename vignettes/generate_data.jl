@@ -6,7 +6,8 @@
 #   julia --project=. generate_data.jl
 #   julia --project=. generate_data.jl 05_predictor_matrix 48_multiple_likelihoods
 using IntegratedNestedLaplaceApproximation: Beta, Gamma, Poisson, matern_cov, mesh_2d, spde2_matern, spde_sample, basis,
-                                            INLACompat, Polygon
+                                            INLACompat, Polygon, barrier_fem, barrier_q, qsample, MeshEvaluator,
+                                            evaluate_field
 using CSV, DataFrames, LinearAlgebra, Random
 
 function out(df, dir, file)
@@ -212,6 +213,33 @@ const generators = Dict{String, Function}(
         cases = [rand(rng, Poisson(100 * r)) for r in rate]
         out(DataFrame(county = eachindex(polygons), y = cases, E = 100, true_exposure = round.(true_exposure; digits = 4),
                       grid_points = [count(county .== k) for k in eachindex(polygons)]), dir, "cases.csv")
+    end,
+    # A field with a physical barrier, after Bakka's "Simulation and inference
+    # with the Barrier model" (BTopic103): on the square (0, 10)^2, a wall 0.5
+    # wide along y = 5 with an opening 0.2 wide in the middle; on the mesh
+    # that fmesher builds with the wall as interior lines (INLACompat's
+    # mesh_2d reproduces it), the Barrier model with range 3 (0.3 in the wall)
+    # and standard deviation 1. Observations with noise of standard deviation
+    # 0.2 at uniform points of (2, 8)^2 outside the wall, and the field on a
+    # 61 x 61 lattice of (2, 8)^2.
+    "58_barrier" => function ()
+        rng = Xoshiro(20261204)
+        dir = "58_barrier"
+        wall = Polygon([[-1.0 4.75; 4.9 4.75; 4.9 5.25; -1.0 5.25; -1.0 4.75],
+                        [5.1 4.75; 11.0 4.75; 11.0 5.25; 5.1 5.25; 5.1 4.75]])
+        mesh = mesh_2d([0.0 0.0; 10.0 0.0; 0.0 10.0; 10.0 10.0]; interior = wall, max_edge = 0.4, offset = 1,
+                       numerics = INLACompat())
+        centroid(t) = Tuple(sum(mesh.vertices[mesh.triangles[t, :], 1:2]; dims = 1) ./ 3)
+        barrier = findall(t -> centroid(t) in wall, axes(mesh.triangles, 1))
+        field = vec(qsample(1, barrier_q(barrier_fem(mesh, barrier), [3.0, 0.3]); rng))
+        lattice = MeshEvaluator(mesh; xlim = (2, 8), ylim = (2, 8), dims = (61, 61))
+        values = evaluate_field(lattice, field)
+        out(DataFrame(x = repeat(lattice.lattice.x, outer = 61), y = repeat(lattice.lattice.y, inner = 61),
+                      field = round.(vec(values); digits = 6)), dir, "truth.csv")
+        loc = 2 .+ 6 .* rand(rng, 500, 2)
+        loc = round.(loc[[!((x, y) in wall) for (x, y) in eachrow(loc)], :]; digits = 6)
+        y = basis(mesh, loc) * field .+ 0.2 .* randn(rng, size(loc, 1))
+        out(DataFrame(x = loc[:, 1], y = loc[:, 2], value = round.(y; digits = 6)), dir, "points.csv")
     end,
     # Two simulated responses for continuous families. Proportions recorded
     # to two decimals, so that values within 0.005 of 0 or 1 read as exactly 0
