@@ -25,7 +25,7 @@ const M15_COMPAT_EXACT = ("stdgaussian", "poisson_quantile", "cenpoisson", "cenp
                           "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvolnig", "exponentialsurv_cure",
                           "coxph", "pom", "pom_iid", "bgev", "stochvolt", "beta_censor", "gp", "stochvol", "gompertz",
                           "gompertzsurv", "sn", "poisson_logoffset", "poisson_logoffset_beta", "binomial_logitoffset",
-                          "tweedie")
+                          "tweedie", "tweedie_small")
 # Four more are R-INLA's bit for bit with R-INLA's own Rmath (from
 # INLACompatGPL):
 # * the binomial's robit link (R-INLA's map_invrobit, Rmath's pt and dt);

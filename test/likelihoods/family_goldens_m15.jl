@@ -10,8 +10,8 @@ const M15_FAMILY_GOLDENS = ["stdgaussian", "poisson_logoffset", "poisson_logoffs
                             "binomial_robit", "poisson_quantile", "binomial_quantile", "binomial_pquantile",
                             "weibull_quantile", "gamma_quantile", "gompertz", "gompertzsurv", "cenpoisson", "cenpoisson2",
                             "zeroinflatedpoisson2", "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvol",
-                            "stochvolt", "stochvolnig", "gp", "sn", "tweedie", "weibullsurv_cure", "exponentialsurv_cure",
-                            "beta_censor", "pom", "pom_iid", "bgev", "coxph"]
+                            "stochvolt", "stochvolnig", "gp", "sn", "tweedie", "tweedie_small", "weibullsurv_cure",
+                            "exponentialsurv_cure", "beta_censor", "pom", "pom_iid", "bgev", "coxph"]
 
 const M15_FAMILIES = Dict{String, Any}(
     "stdgaussian" => () -> (family = Likelihood(Normal; precision = (value = 1.0, fixed = true)), scale = :s),
@@ -39,6 +39,7 @@ const M15_FAMILIES = Dict{String, Any}(
     "gp" => () -> (family = GeneralizedPareto,),
     "sn" => () -> (family = SkewNormal,),
     "tweedie" => () -> (family = Tweedie,),
+    "tweedie_small" => () -> (family = Tweedie,),
     "weibullsurv_cure" => () -> (family = Likelihood(Weibull; survival = true, cure = 2, beta1 = GaussianPrior(0.0, 0.1),
                                                      beta2 = GaussianPrior(0.0, 0.1)),),
     "exponentialsurv_cure" => () -> (family = Likelihood(Exponential; survival = true, cure = 2,

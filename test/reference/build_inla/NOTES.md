@@ -370,18 +370,19 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 80a32a9 (build tag
-`26.11.21+fixes-80a32a9`), whose code is that of 6b0fb8f, the head of
+program here is that of `fixes` at dfb9368 (build tag
+`26.11.21+fixes-dfb9368`), whose code is that of 0e3e7f3, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
-125, e2fe1f1 126 and 80a32a9 127, all in the program's C code only). The
-goldens below were written with the program of 0200c03, which differs from
-80a32a9's only in 118 to 127 (`hyper_interpolators`, the one golden 118
-changes, was written again with cb17bd8's, the two that 120 changes with
-3f9a4f0's, the 462 that 122 and 123 change with d763295's, the 84 that 124
-changes with d03d4cd's, the one that 125 changes and the two it adds with
-b745bff's, and the 18 that 126 and 127 change and the five they add with
-80a32a9's; below),
+125, e2fe1f1 126, 80a32a9 127 and dfb9368 the rest of 003, all in the
+program's C code only). The goldens below were written with the program of
+0200c03, which differs from dfb9368's only in 118 to 127 and 003's rest
+(`hyper_interpolators`, the one golden 118 changes, was written again with
+cb17bd8's, the two that 120 changes with 3f9a4f0's, the 462 that 122 and
+123 change with d763295's, the 84 that 124 changes with d03d4cd's, the one
+that 125 changes and the two it adds with b745bff's, the 18 that 126 and
+127 change and the five they add with 80a32a9's, and the two that 003's
+rest changes and the one it adds with dfb9368's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1157,3 +1158,28 @@ test/reference/build_inla/build.sh install check
   and the 18 written again agree bit for bit where their tests compare bit
   for bit; ExactNumerics agrees with them within 0.004 sd, and fits the
   late entries in days and in years alike.
+
+* **003, completed** (the tweedie series' lower bound searched from the
+  largest term): `fix/003-tweedie-series-drops-largest-terms`, amended
+  (7384f884c, one commit on b696fc7), and on `fixes` as a follow-up of its
+  first version (dfb9368, then FORK.md in 0e3e7f3), built incrementally
+  (80a32a9's program kept as `Version_26.11.21-fixes-80a32a9`). The first
+  version compared with the largest term's Stirling estimate, `a1 j*`, but
+  still searched downwards from `jmax = max(10, j*)`. For `j* < 10` the terms
+  rise from `jmax` towards `j*`, and when `j = 5`'s is already 30 below the
+  largest the search stops there and leaves out `j = 1..4`, the largest: at
+  `y = 0.00023, mu = 0.55, p = 1.544, phi = 1.88` the log-density is
+  −33.78 with 80a32a9's program (and the official one's), 0.4857 with
+  dfb9368's, the series' value (small observations, p below about 1.55 and
+  a large dispersion: a rainfall series to four significant digits). The
+  downward search now starts at `j*`; nothing changes when `j* >= 10`.
+  Machine code (80a32a9 against dfb9368): 5,388 functions identical, 15
+  differ, 14 only in the placement of the data they address and
+  `dtweedie2` in its instructions (the same kinds of floating-point
+  operations in other numbers).
+  * Goldens: `family_tweedie` and `criteria_tweedie` (the same fit) move by
+    up to 1.6e-3 sd (the θ mode by 9e-4 in `p`'s internal scale, the mlik
+    by 2.7e-4), and the new `family_tweedie_small` (p = 1.54, phi = 1.9,
+    three trace amounts among 60 observations) is the regime the first
+    version missed. The package's INLACompat follows (`inla_tweedie_series`
+    searches downwards from `j*`), bit for bit with the companion.

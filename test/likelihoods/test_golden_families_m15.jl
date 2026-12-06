@@ -28,7 +28,8 @@ m15_log_posterior_tolerance(name) =
 const M15_COMPAT_ARITHMETIC = ("gamma_quantile", "binomial_quantile", "binomial_pquantile", "cenpoisson", "cenpoisson2",
                                "zeroinflatedpoisson2", "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvolt",
                                "beta_censor", "pom", "pom_iid", "bgev", "gp", "stochvol", "gompertz", "gompertzsurv", "sn",
-                               "poisson_logoffset", "poisson_logoffset_beta", "binomial_logitoffset", "tweedie")
+                               "poisson_logoffset", "poisson_logoffset_beta", "binomial_logitoffset", "tweedie",
+                               "tweedie_small")
 const M15_COMPAT_LIKELIHOODS = M15_COMPAT_ARITHMETIC
 m15_gradient_tolerance(name) = name in M15_COMPAT_ARITHMETIC ? 0.0 :
     name == "binomial_robit" ? 2e-7 : name == "weibullsurv_cure" ? 5e-9 : 1e-9
