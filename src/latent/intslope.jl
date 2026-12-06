@@ -119,19 +119,21 @@ end
 # extra() for intslope: iid2d's Wishart prior with the Jacobian of
 # θ ↦ (τ, ρ) (if one of them is free), the priors of the free scalings γ,
 # then the constant N log(1/√(2π)) + (K log|Σ⁻¹| + n log(precision))/2, as
-# compiled.
+# compiled. Under control_update's prior, the constant alone (R-INLA with
+# the fixes, fix/129-update-prior-keeps-wishart-jacobian, adds the Jacobian
+# only with the prior).
 compat_joint_prior(::IntSlope) = true
 compat_add_joint_prior(value, ::IntSlope, hyper, free, θ) = value
 
-function compat_add_constant(value, t::LatentTerm{IntSlope, Nothing}, θ, symbolic)
+function compat_add_constant(value, t::LatentTerm{IntSlope, Nothing}, θ, symbolic, priors::Bool = true)
     m = t.model
     x, logjac = compat_wishart_user(θ[1:3], 2)
-    if !all(h -> h.fixed, m.hyper[1:3])
+    if priors && !all(h -> h.fixed, m.hyper[1:3])
         p = m.hyper[1].prior
         value += rinla_wishart_logprior(2, x, p.r, p.R) + logjac
     end
     for j in 4:length(m.hyper)
-        m.hyper[j].fixed || (value += logdensity(m.hyper[j].prior, θ[j], INLACompat()))
+        priors && !m.hyper[j].fixed && (value += logdensity(m.hyper[j].prior, θ[j], INLACompat()))
     end
     n, K = length(m.subject), m.nsubject
     logdet = fma(amath_log(m.precision), Float64(n), gmrflib_gsl_spd_logdet(rinla_wishart_precision(2, x)) * K)

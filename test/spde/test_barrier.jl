@@ -23,11 +23,12 @@ barrier_fit(mesh, barrier, data, fraction, numerics) =
     @test mesh.triangles == Int.(gmatrix(g.inputs.tv))       # the triangles' vertex order is R's
     F = g.output.fem
     fem = barrier_fem(mesh, barrier; numerics = INLACompat())
-    @test fem.I == golden_csc(F.I) && fem.D[1] == golden_csc(F.D1) && fem.D[2] == golden_csc(F.D2)
-    @test fem.C == [gvec(F.C1), gvec(F.C2)]
+    @test platform_equal(fem.I, golden_csc(F.I)) && platform_equal(fem.D[1], golden_csc(F.D1)) &&
+          platform_equal(fem.D[2], golden_csc(F.D2))
+    @test platform_equal(fem.C, [gvec(F.C1), gvec(F.C2)])
     θ = gvec(g.output.Q.theta)
     Q = barrier_q(fem, libm_exp(θ[2]) .* [1.0, 0.2]; sigma = libm_exp(θ[1]), numerics = INLACompat())
-    @test Q == golden_csc(g.output.Q.Q)
+    @test platform_equal(Q, golden_csc(g.output.Q.Q))
     # exactly computed, to rounding; the masses add up to the mesh's area and
     # the stiffness matrices' rows to zero
     exact = barrier_fem(mesh, barrier)

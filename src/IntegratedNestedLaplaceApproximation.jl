@@ -39,6 +39,9 @@ using StatsAPI: coef, coefnames, stderror, confint, vcov, coeftable, nobs, fitte
 # The table coeftable returns, as GLM.jl's and MixedModels.jl's.
 using StatsBase: CoefTable
 import StatsModels
+# StatsModels' @formula, re-exported for JointModel's submodels: the same
+# binding as GLM.jl's and MixedModels.jl's.
+using StatsModels: @formula
 import Tables
 using DataFrames: DataFrame, nrow
 using DataStructures: BinaryHeap, OrderedDict
@@ -429,7 +432,7 @@ export Gompertz, CensoredPoisson, MeanZeroInflated, StochVol, PCGevTail
 export GeneralizedPareto, NormalInverseGaussian, SkewNormal, PCSkewNormal, Tweedie, CumulativeOrdinal, DirichletCutpoints,
     BlendedGEV
 export CoxPH, coxph, coxph_expansion
-export JointModel, Longitudinal, TimeToEvent
+export JointModel, Longitudinal, TimeToEvent, @formula
 
 # M16: probability links and their priors.
 export SSLogitLink, PowerLogitLink, SkewNormalLink, GEVitLink, CGEVitLink, LogaLink, PCEgpTail, LinkSNIntercept

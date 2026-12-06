@@ -179,6 +179,23 @@ end
     @test_throws ArgumentError MetropolisFits(fit, 3.0; proposal, prior = Uniform(-1, 2.5))
 end
 
+# The shows: compact, or the mixtures' summaries of the fixed effects and of
+# the hyperparameters.
+@testset "model averaging: shows" begin
+    data = DataFrame(y = MA_Y, x = MA_X, g = repeat(1:4, 5))
+    fit(b) = inla(@inlaformula(y ~ 1 + x + f(g, IID())), data;
+                  family = Likelihood(Normal; precision = (value = exp(b), fixed = true)))
+    a = AveragedFits(fit, [0.0, 0.5, 1.0])
+    c = MetropolisFits(Xoshiro(1), fit, 0.5; proposal = b -> Normal(b, 0.3), prior = Uniform(-1, 2), n = 3,
+                       burnin = 0)
+    @test repr(a) == "AveragedFits(3 values)" && repr(c) == "MetropolisFits(3 draws)"
+    for (x, head) in ((a, "AveragedFits over 3 values"), (c, "MetropolisFits: 3 draws"))
+        shown = sprint(show, MIME"text/plain"(), x)
+        @test startswith(shown, head) && occursin("\nFixed effects (mixture means and sds):\n", shown) &&
+              occursin("\nHyperparameters (mixture means and sds):\n", shown) && occursin("Precision for g", shown)
+    end
+end
+
 @testset "model averaging: MetropolisFits against AveragedFits" begin
     # The chain's draws of log τ and its average of β against the averaged
     # posterior on a fine grid, within 4 Monte Carlo standard errors (by the

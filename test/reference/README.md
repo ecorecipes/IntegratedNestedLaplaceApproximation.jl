@@ -219,6 +219,48 @@ an inlabru fit (its stack, controls and results), and the scripts beside it
 refit those runs in the port; `build_inla/bru_stack_assessment.md` uses them
 to assess fitting inlabru models in inlabru's own representation.
 
+## Platforms
+
+The goldens are made on macOS arm64, the reference platform, where the port
+reproduces the arithmetic of R-INLA's, fmesher's, R's and PROJ's builds bit
+for bit, down to the C maths library they call
+(`src/numerics/system_libm.jl`: Apple's libm on macOS, glibc's on Linux,
+openlibm on Windows) and the fused multiply-adds of their arm64 builds.
+Elsewhere the last bits differ: other libms round otherwise, PROJ is built
+against them, and BLAS kernels and SIMD reductions differ on x86-64. So do,
+now and then, the discrete outcomes that rest on those bits: which diagonal
+splits a co-circular quadrilateral, where a mesh refinement stops, which of
+two triangles holds a point on their common edge, and the path of a θ
+optimiser over a flat posterior. The suite (`test/golden.jl`) therefore
+
+* compares bit for bit on the reference platform only, `REFERENCE_PLATFORM`
+  (`Sys.isapple() && Sys.ARCH === :aarch64`), where every exact check runs;
+* elsewhere compares floating-point outputs within a tolerance suited to
+  each quantity: `platform_equal(a, b; rtol, atol)` is `a == b` (or the
+  given `exact` comparison) on the reference platform and `close_values`
+  elsewhere (the same shape and non-finite entries, the finite ones within
+  `atol + rtol` times the golden's largest entry), and `platform_tol(tol)`
+  is zero on the reference platform and `tol` elsewhere;
+* elsewhere checks the discrete outputs that the last bits can change by
+  their invariants: `platform_same_mesh` asks of a mesh that it be a valid
+  triangulation (counter-clockwise triangles, each edge in two at most,
+  every vertex used), (constrained) Delaunay to rounding, with the golden
+  mesh's Euler characteristic, area and boundary length (relative 1e-9), as
+  many vertices within 10%, and a smallest angle and longest edge within 1°
+  and 5% of the golden's. Its vertices are not compared, as the point where
+  a refinement splits an encroached segment, a power-of-two fraction of its
+  length, can move along it with the last bits of that length.
+  `close_segments` compares boundary and interior segments by their end
+  points or, where they are split otherwise, each group's length and their
+  number within 10%; a refinement that cannot finish is checked to stop;
+* fixes in the code what is a portability bug rather than rounding (paths,
+  separators, line endings, integer widths, locale, temporary files).
+
+`INLA_TEST_REFERENCE_PLATFORM=false` runs the other platforms' comparisons
+on the reference platform, which checks the invariants on every golden mesh.
+CI runs the suite without the companion on Linux and Windows too
+(`.github/workflows/README.md`).
+
 ## Format
 
 JSON written with `jsonlite::toJSON(digits = I(17))`, which round-trips

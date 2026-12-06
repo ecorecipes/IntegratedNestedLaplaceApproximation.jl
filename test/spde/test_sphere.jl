@@ -17,7 +17,7 @@ sparse_golden(s) = gsparse(s; symmetric = false)
 @testset "globe points (fmesher_globe_points)" begin
     for k in 1:5
         @test maximum(abs, globe_points(k) .- gmatrix(SPHERE_GOLDEN.output.globe_points[k])) <= 2eps()
-        @test globe_points(k; numerics = INLACompat()) == gmatrix(SPHERE_GOLDEN.output.globe_points[k])
+        @test platform_equal(globe_points(k; numerics = INLACompat()), gmatrix(SPHERE_GOLDEN.output.globe_points[k]))
     end
 end
 
@@ -32,8 +32,9 @@ end
     @test fem.g1 ≈ sparse_golden(o.fem.g1) rtol = 1e-15
     @test fem.g2 ≈ sparse_golden(o.fem.g2) rtol = 1e-15
     compat = fem_matrices(mesh; numerics = INLACompat())
-    @test compat.c0.diag == diag(sparse_golden(o.fem.c0)) && compat.c1 == sparse_golden(o.fem.c1) &&
-          compat.g1 == sparse_golden(o.fem.g1) && compat.g2 == sparse_golden(o.fem.g2)
+    @test platform_equal(compat.c0.diag, diag(sparse_golden(o.fem.c0))) &&
+          platform_equal(compat.c1, sparse_golden(o.fem.c1)) && platform_equal(compat.g1, sparse_golden(o.fem.g1)) &&
+          platform_equal(compat.g2, sparse_golden(o.fem.g2))
     @test sum(fem.c0.diag) ≈ 4π                       # the geodesic areas cover the sphere
     # Data and prediction points, and three vertices of the globe mesh (the
     # refined mesh has the data points as vertices). Rows of points at a vertex
@@ -45,7 +46,7 @@ end
     @test count(.!at_vertex) >= 5
     @test maximum(abs, A[.!at_vertex, :] - Ar[.!at_vertex, :]) <= 1e-14
     @test maximum(abs, A - Ar) <= 1e-13
-    @test basis(mesh, points; numerics = INLACompat()) == Ar                          # fmesher's triangles
+    @test platform_equal(basis(mesh, points; numerics = INLACompat()), Ar)           # fmesher's triangles
     for (kind, spde) in (("pcmatern", spde2_pcmatern(mesh; prior_range = (0.5, 0.5), prior_sigma = (1.0, 0.5))),
                          ("matern", spde2_matern(mesh)))
         s = o[Symbol(kind)]
@@ -78,7 +79,7 @@ end
     @test all(k -> collect(d.sphere_barycentric(unit, triangles[k], Tuple(P[k, :]), INLACompat())) == W[k, :], axes(P, 1))
     q = gmatrix(i.points)
     A = sparse_golden(o.A)
-    @test basis(mesh, q; numerics = INLACompat()) == A
+    @test platform_equal(basis(mesh, q; numerics = INLACompat()), A)
     @test maximum(abs.(basis(mesh, q) .- A)) < 1e-12
 end
 
@@ -87,7 +88,7 @@ end
     mesh, reference = globe_mesh(4), sphere_mesh(o)
     canonical(T) = Set(Tuple(circshift(T[t, :], 1 - argmin(T[t, :]))) for t in axes(T, 1))
     @test maximum(abs, mesh.vertices .- reference.vertices) <= 2eps()
-    @test globe_mesh(4; numerics = INLACompat()).vertices == reference.vertices
+    @test platform_equal(globe_mesh(4; numerics = INLACompat()).vertices, reference.vertices)
     @test canonical(mesh.triangles) == canonical(reference.triangles)
     # The same triangles in another order: the matrices agree to rounding.
     @test fem_matrices(mesh).c0.diag ≈ fem_matrices(reference).c0.diag rtol = 1e-14

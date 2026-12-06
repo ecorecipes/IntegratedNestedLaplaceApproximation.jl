@@ -14,13 +14,19 @@ const DELAUNAY_EXACT_DIFFERS = (CHULL_EXACT_DIFFERS..., :hexagon)
 
 # A mesh's boundary segments against fmesher's mesh$segm$bnd (indices into
 # the mesh's vertices): end points and groups.
+# On the reference platform; elsewhere the C library's last bits can change
+# the triangles of co-circular points (golden.jl).
 function delaunay_same_boundary(mesh, out)
     P, s = gmatrix(out.loc), mesh.segments.boundary
-    idx = round.(Int, gmatrix(out.bnd.idx))
+    idx, grp = round.(Int, gmatrix(out.bnd.idx)), round.(Int, gvec(out.bnd.grp))
+    REFERENCE_PLATFORM ||
+        return close_segments(s.loc[s.idx[:, 1], :], s.loc[s.idx[:, 2], :], s.group, P[idx[:, 1], 1:size(s.loc, 2)],
+                              P[idx[:, 2], 1:size(s.loc, 2)], grp)
     return size(s.idx) == size(idx) && all(s.loc[s.idx[i, j], :] == P[idx[i, j], :] for i in axes(idx, 1), j in 1:2) &&
-           s.group == round.(Int, gvec(out.bnd.grp))
+           s.group == grp
 end
-delaunay_same_mesh(mesh, out) = mesh.vertices == gmatrix(out.loc) && mesh.triangles == round.(Int, gmatrix(out.tv))
+delaunay_same_mesh(mesh, out) = platform_same_mesh(mesh, gmatrix(out.loc), round.(Int, gmatrix(out.tv));
+                                                   segments = index_pairs(round.(Int, gmatrix(out.bnd.idx))))
 
 function delaunay_area(mesh)
     V, T = mesh.vertices, mesh.triangles
@@ -69,7 +75,7 @@ end
     if name in DELAUNAY_EXACT_DIFFERS
         @test delaunay_area(exact) ≈ delaunay_area(mesh) rtol = 1e-12
     else
-        @test exact.vertices == mesh.vertices && exact.triangles == mesh.triangles
+        @test platform_same_mesh(exact, mesh)
     end
 end
 

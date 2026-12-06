@@ -30,10 +30,10 @@
                        dic = true, waic = true, cpo = true, po = true)
     # Bit for bit (R-INLA's survival log-likelihoods, its weights).
     for (k, v) in pairs(c.dic)
-        @test agrees(v, o.dic[rname(k)]; rtol = 0)
+        @test agrees(v, o.dic[rname(k)]; rtol = platform_tol(1e-12), atol = platform_tol(1e-12))
     end
     for (k, v) in pairs(c.waic)
-        @test agrees(v, o.waic[rname(k)]; rtol = 0)
+        @test agrees(v, o.waic[rname(k)]; rtol = platform_tol(1e-12), atol = platform_tol(1e-12))
     end
     @test agrees(c.cpo.failure, o.cpo.failure; rtol = 0)
     @test agrees(c.cpo.cpo, o.cpo.cpo; rtol = criteria_tolerance(), atol = criteria_tolerance(), what = "CPO")

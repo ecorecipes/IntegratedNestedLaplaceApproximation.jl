@@ -104,17 +104,18 @@ function bru_mismatches(fit, o; correction = 0.0, skip = (), tol = nothing)
     function check_within(label, ours, golden)
         sd = gvec(golden.data[:sd])
         n = min(nrow(ours), length(sd))
-        worst = 0.0
+        worst, at = 0.0, ""
         for c in String.(golden.columns)
             ("$label.$c" in skip || c in ("ID", "kld")) && continue
             c in names(ours) || (push!(out, "$label: no column $c"); continue)
             a, b = Float64.(ours[1:n, c]), gvec(golden.data[Symbol(c)])[1:n]
             for i in 1:n
                 isequal(a[i], b[i]) && continue
-                worst = max(worst, abs(a[i] - b[i]) / (c == "sd" ? abs(b[i]) : sd[i]))
+                gap = abs(a[i] - b[i]) / (c == "sd" ? abs(b[i]) : sd[i])
+                gap > worst && ((worst, at) = (gap, "$c of row $i: $(a[i]) for $(b[i])"))
             end
         end
-        worst <= tol.sd || push!(out, "$label: $(round(worst; sigdigits = 2)) sds")
+        worst <= tol.sd || push!(out, "$label: $(round(worst; sigdigits = 2)) sds ($at)")
     end
     check("summary_fixed", fit.summary_fixed, o.summary_fixed)
     haskey(o, :summary_random) && foreach(k -> check("summary_random.$k", fit.summary_random[String(k)], o.summary_random[k]),
@@ -378,13 +379,18 @@ end
     # R-INLA's inla program crashes for fewer than 10), fgn (5 nodes per
     # time) and fgn2 (4). Under ExactNumerics the fit is that of R-INLA's
     # formula with the same model and intercept prior, which has no stack.
-    for (name, model, input, family) in (("bru_bym", BYM(W), :area, Poisson()),
-                                         ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))),
-                                          :idx, Poisson()),
-                                         ("bru_fgn", FGN(), :t, Normal()), ("bru_fgn2", FGN2(), :t, Normal()))
+    # Without the companion, fgn's two smallest eigenvalues of the Hessian at
+    # θ̂ are within 8%: where another platform's optimiser stops 0.02 away
+    # (x86-64 with AVX-512), their eigenvectors turn by 30°, and with them the
+    # skewness of the observations' precision, whose 0.975 quantile moves
+    # 0.62 posterior sds (test/reference/README.md, "Platforms").
+    @testset "$name" for (name, model, input, family, sd) in
+            (("bru_bym", BYM(W), :area, Poisson(), 0.5),
+             ("bru_generic2", Generic2(sparse(SymTridiagonal(fill(2.1, 12), fill(-1.0, 11)))), :idx, Poisson(), 0.5),
+             ("bru_fgn", FGN(), :t, Normal(), REFERENCE_PLATFORM ? 0.5 : 1.0), ("bru_fgn2", FGN2(), :t, Normal(), 0.5))
         g, fit = hidden_fit(name, model, input; family = family)
         @test fit.iterations.model.mappers[2] isa HiddenNodesMapper
-        @test isempty(bru_mismatches(fit, g.output; correction = compat_correction(fit), tol = bru_tol(0.5, 0.1)))
+        @test isempty(bru_mismatches(fit, g.output; correction = compat_correction(fit), tol = bru_tol(sd, 0.1)))
         _, exact = hidden_fit(name, model, input; family = family, numerics = ExactNumerics())
         @test exact.summary_random["field"] == hidden_formula_fit(g, model, input, family).summary_random["field"]
     end
@@ -1306,12 +1312,14 @@ bru_agrees(ours, r; tol) = length(ours) == length(r) &&
     both = integration_points([(:x, :y) => mesh, :time => mesh1]; method = :direct, nsub = 2, numerics = c)
     @test same(both, o.both, ("x" => "x", "y" => "y", "time" => "time", "weight" => "weight"))
 
-    # fmesher's block helpers: R's exp and log under INLACompat.
+    # fmesher's block helpers: R's exp and log under INLACompat (the C
+    # library's, bit for bit on the reference platform only, golden.jl).
     g = load_golden("bru_api_block")
     i, o = g.inputs, g.output
     block, v, w, lw, nb = Int.(gvec(i.block)), gvec(i.values), gvec(i.weights), gvec(i.log_weights), Int(only(gvec(i.n_block)))
     for numerics in (INLACompat(), ExactNumerics())
-        test(ours, r) = numerics isa INLACompat ? isequal(ours, gvec(r)) : isapprox(ours, gvec(r); rtol = 1e-14)
+        test(ours, r) = numerics isa INLACompat ? platform_equal(ours, gvec(r); exact = isequal) :
+                        isapprox(ours, gvec(r); rtol = 1e-14)
         @test test(block_sum(v, block; weights = w, n_block = nb, numerics), o.eval)
         @test test(block_sum(v, block; weights = w, rescale = true, n_block = nb, numerics), o.eval_rescale)
         @test test(block_sum(v, block; log_weights = lw, rescale = true, n_block = nb, numerics), o.eval_log)

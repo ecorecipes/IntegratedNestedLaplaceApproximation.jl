@@ -139,7 +139,9 @@ cd ../wt-impact-map && JULIA_MAX_NUM_PRECOMPILE_FILES=100 julia test/impact/buil
 It runs the suite in both configurations under `--code-coverage`, in
 parallel, in about the time of a full run (36-60 min on a loaded machine), and
 writes the map (`INLA_TEST_IMPACT_MAP`, or `common.jl`'s `default_map`), with the runs'
-logs, timings and LCOV files. The map records the commit it was built from;
+logs, timings and LCOV files. On a machine whose load allows one run at a
+time, `--sequential` runs the two configurations one after the other, in
+about twice that. The map records the commit it was built from;
 `affected.jl` says how many commits older than the merge base it is, and the
 standalone run's scope needs it to be no older than the merge base.
 

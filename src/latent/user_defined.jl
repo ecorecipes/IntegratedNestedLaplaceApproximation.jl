@@ -161,7 +161,8 @@ end
 # the log density at zero of the term's GMRFLib problem (TAUCS on the
 # model's graph; while it is not positive definite the ridge becomes √ε,
 # then ten times larger), and with it the model's log prior if a
-# hyperparameter is free: nrep (normc_g + c (ngroup - r_g)) + log prior.
+# hyperparameter is free and the priors are evaluated (not under
+# control_update's prior): nrep (normc_g + c (ngroup - r_g)) + log prior.
 compat_joint_prior(::UserLatent) = true
 compat_add_joint_prior(value, ::UserLatent, hyper, free, θ) = value
 
@@ -169,12 +170,12 @@ compat_symbolic(t::LatentTerm{<:UserLatent}) =
     t.model.log_norm_const === nothing ? compat_term_symbolic(t, sparse(t.model.rows, t.model.cols, 1.0, t.model.n, t.model.n)) :
     nothing
 
-function compat_add_constant(value, t::LatentTerm{<:UserLatent}, θ, symbolic)
+function compat_add_constant(value, t::LatentTerm{<:UserLatent}, θ, symbolic, priors::Bool = true)
     m = t.model
     θm, θg = split_theta(t, θ)
     θu = θm[1:length(m.hyper)]
     prior = 0.0
-    if !all(h -> h.fixed, m.hyper)
+    if priors && !all(h -> h.fixed, m.hyper)
         first(m.hyper).prior isa JointPrior && (prior = logdensity(first(m.hyper).prior, θu))
         for (j, h) in enumerate(m.hyper)
             h.fixed || h.prior isa Union{JointPrior, NoPrior} || (prior += logdensity(h.prior, θu[j], INLACompat()))

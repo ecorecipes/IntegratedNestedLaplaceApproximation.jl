@@ -12,19 +12,20 @@ using IntegratedNestedLaplaceApproximation: LogPosterior, ThetaMode, theta_poste
 const M15_FLAT = ("weibull_quantile", "weibullsurv_cure")
 # The fits of the families whose log-likelihoods, links and priors INLACompat
 # computes in R-INLA's arithmetic are R-INLA's bit for bit, with GSL's
-# functions, as R-INLA's (from INLACompatGPL) (M15_COMPAT_EXACT). Among
-# them are pom's (its initial values computed as R-INLA's C program computes
-# them), zeroinflatednbinomial2's and stochvolnig's, whose posteriors are
-# flat (with the package's port of log K₁, whose last bits differ from GSL's
-# for 0.2% of arguments, stochvolnig's θ moves by up to 4e-3 and its
-# marginal likelihoods by 5e-3), and the Poisson's quantile link's (GSL's
-# gamma quantile, and R-INLA's five-point derivative of the link for the
-# densities of the fitted values).
+# functions, as R-INLA's (from INLACompatGPL) (M15_COMPAT_EXACT). Among them
+# are pom's (its initial values computed as R-INLA's C program computes them,
+# and its Dirichlet prior added where R-INLA's extra() adds it, before the
+# group effect's constant and prior: pom_iid), zeroinflatednbinomial2's and
+# stochvolnig's, whose posteriors are flat (with the package's port of log K₁,
+# whose last bits differ from GSL's for 0.2% of arguments, stochvolnig's θ
+# moves by up to 4e-3 and its marginal likelihoods by 5e-3), and the Poisson's
+# quantile link's (GSL's gamma quantile, and R-INLA's five-point derivative of
+# the link for the densities of the fitted values).
 const M15_COMPAT_EXACT = ("stdgaussian", "poisson_quantile", "cenpoisson", "cenpoisson2", "zeroinflatedpoisson2",
                           "zeroinflatedbinomial2", "zeroinflatednbinomial2", "stochvolnig", "exponentialsurv_cure",
-                          "coxph", "pom", "bgev", "stochvolt", "beta_censor", "gp", "stochvol", "gompertz",
+                          "coxph", "pom", "pom_iid", "bgev", "stochvolt", "beta_censor", "gp", "stochvol", "gompertz",
                           "gompertzsurv", "sn", "poisson_logoffset", "poisson_logoffset_beta", "binomial_logitoffset",
-                          "tweedie")
+                          "tweedie", "tweedie_small")
 # Four more are R-INLA's bit for bit with R-INLA's own Rmath (from
 # INLACompatGPL):
 # * the binomial's robit link (R-INLA's map_invrobit, Rmath's pt and dt);
