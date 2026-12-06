@@ -96,3 +96,21 @@ using GeoFormatTypes: GeoFormatTypes
     @test point isa MultiPoint && point.coordinates ≈ transform_crs([8.0 50.0], utm; from = CRS(4326))
     @test_throws ArgumentError transform_crs(GI.LineString([(0.0, 0.0), (1.0, 1.0)]), utm)
 end
+
+# Plots' recipes (INLARecipesBaseExt): a polygon's rings as one shape, a
+# polyline's parts as one path, a multipoint's points as a scatter.
+using RecipesBase: RecipesBase
+
+@testset "Plots recipes for the geometries" begin
+    recipes(x) = RecipesBase.apply_recipe(Dict{Symbol, Any}(), x)
+    square = Polygon([0.0 0; 2 0; 2 2; 0 2], [0.5 0.5; 1 0.5; 1 1; 0.5 0.5])
+    s = only(recipes(square))
+    @test s.plotattributes[:seriestype] == :shape
+    @test isequal(s.args, ([0, 2, 2, 0, 0, NaN, 0.5, 1, 1, 0.5], [0, 0, 2, 2, 0, NaN, 0.5, 0.5, 1, 0.5]))
+    triangle = Polygon([3.0 0; 4 0; 4 1])
+    @test [r.args for r in recipes([square, triangle])] == [(square,), (triangle,)]
+    l = only(recipes(Polyline([0.0 0; 1 1], [2.0 0; 3 1])))
+    @test l.plotattributes[:seriestype] == :path && isequal(l.args, ([0, 1, NaN, 2, 3], [0, 1, NaN, 0, 1]))
+    m = only(recipes(MultiPoint([0.0 1; 2 3])))
+    @test m.plotattributes[:seriestype] == :scatter && m.args == ([0.0, 2.0], [1.0, 3.0])
+end

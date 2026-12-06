@@ -36,6 +36,7 @@ INLACompatGPL = "975ef66f-575c-4a15-9f75-b4dedba243b7"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 Proj = "c94c279d-25a6-4763-9509-64d165bea63e"
 Rasters = "a3a2b9e3-a471-40c9-b274-f788e487c689"
+RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
 
 [extensions]
 INLACategoricalArraysExt = "CategoricalArrays"
@@ -43,6 +44,7 @@ INLAGPLExt = "INLACompatGPL"
 INLAMakieExt = "Makie"
 INLAProjExt = "Proj"
 INLARastersExt = "Rasters"
+INLARecipesBaseExt = "RecipesBase"
 
 [compat]
 ADTypes = "1.24.0"
@@ -68,6 +70,7 @@ Proj = "1.8"
 QuadGK = "2.11.3"
 Rasters = "0.15"
 Random = "1.11.0"
+RecipesBase = "1.3"
 INLACompatGPL = "0.1"
 SelectedInversion = "0.2.2"
 SparseArrays = "1"
@@ -87,8 +90,10 @@ JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 PROJ_jll = "58948b4f-47e0-5654-a9ad-f609743f8632"
 Proj = "c94c279d-25a6-4763-9509-64d165bea63e"
+RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["CategoricalArrays", "INLACompatGPL", "JSON", "LinearAlgebra", "PROJ_jll", "Proj", "SparseArrays", "Test"]
+test = ["CategoricalArrays", "INLACompatGPL", "JSON", "LinearAlgebra", "PROJ_jll", "Proj", "RecipesBase", "SparseArrays",
+        "Test"]

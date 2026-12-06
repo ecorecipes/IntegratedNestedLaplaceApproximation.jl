@@ -127,6 +127,17 @@ plot(Segments(boundary)); poly(Polygon(outer, hole)); lines(Polyline(part1, part
 heatmap(ev, evaluate_field(ev, field))         # a field on a MeshEvaluator's (or a Lattice2D's) grid
 ```
 
+Plots.jl draws the samplers, through their recipes: a [`Polygon`](@ref)
+(or a vector of them) as a shape of all its rings, a [`Polyline`](@ref) as
+a path of its parts and a [`MultiPoint`](@ref) as a scatter. Plots fills
+each ring, so a hole shows by its outline; `seriestype = :path` draws the
+outlines alone:
+
+```julia
+using Plots
+plot(Polygon(outer, hole); fillalpha = 0.3); plot!(Polyline(part1, part2)); plot!(MultiPoint(points))
+```
+
 ## Coordinate reference systems
 
 A [`CRS`](@ref) is fmesher's `fm_crs`: a WKT2 text, with an optional oblique
