@@ -67,22 +67,26 @@ end
     pois = Likelihood(poisson_family())
     builtin = Likelihood(Poisson)
     @test aux_defaults(pois) == (E = 1.0,)
+    # The built-in's, to rounding: it computes y log λ from η itself (R-INLA's
+    # form), the family from the distribution Poisson(E λ).
+    same(a, b; rtol = 1e-14) = all(map((u, v) -> isapprox(u, v; rtol), a, b))
     for method in (AnalyticDerivatives(), AutomaticDerivatives())
-        # ForwardDiff on the same log-density: the built-in's own AD, bit for bit.
-        @test loglik_derivatives(pois, y, η, Float64[], (E = E,), method) ==
-              loglik_derivatives(builtin, y, η, Float64[], (E = E,), AutomaticDerivatives())
+        # ForwardDiff on the family's log-density.
+        @test same(loglik_derivatives(pois, y, η, Float64[], (E = E,), method),
+                   loglik_derivatives(builtin, y, η, Float64[], (E = E,), AutomaticDerivatives()))
     end
-    # Analytic derivatives, used with the family's own link only.
+    # Analytic derivatives, used with the family's own link only: the built-in's.
     analytic = Likelihood(poisson_family(; derivatives = (y, η, θ, aux) -> (μ = aux.E * exp(η); (y - μ, -μ))))
     @test has_analytic_derivatives(analytic)
-    @test loglik_derivatives(analytic, y, η, Float64[], (E = E,), AnalyticDerivatives()) ==
-          loglik_derivatives(builtin, y, η, Float64[], (E = E,), AnalyticDerivatives())
+    ours, theirs = (loglik_derivatives(ℓ, y, η, Float64[], (E = E,), AnalyticDerivatives()) for ℓ in (analytic, builtin))
+    @test same(ours, theirs) && ours[2:3] == theirs[2:3]
     @test !has_analytic_derivatives(Likelihood(analytic.family; link = IdentityLink()))
-    # The expansion equals the built-in's, and allocates only its results.
+    # The expansion equals the built-in's (finite differences of the
+    # log-likelihood amplify its rounding), and allocates only its results.
     x0, offset, w = η, zeros(n), ones(n)
-    for method in (AnalyticDerivatives(), IntegratedNestedLaplaceApproximation.FiniteDifferenceDerivatives())
-        @test expansion(analytic, y, x0, offset, Float64[], (E = E,), w, method; cmin = 0.0) ==
-              expansion(builtin, y, x0, offset, Float64[], (E = E,), w, method; cmin = 0.0)
+    for (method, rtol) in ((AnalyticDerivatives(), 1e-14), (IntegratedNestedLaplaceApproximation.FiniteDifferenceDerivatives(), 1e-5))
+        @test same(expansion(analytic, y, x0, offset, Float64[], (E = E,), w, method; cmin = 0.0),
+                   expansion(builtin, y, x0, offset, Float64[], (E = E,), w, method; cmin = 0.0); rtol)
     end
     expansion(pois, y, x0, offset, Float64[], (E = E,), w, AutomaticDerivatives(); cmin = 0.0)
     @test (@allocated expansion(pois, y, x0, offset, Float64[], (E = E,), w, AutomaticDerivatives(); cmin = 0.0)) <

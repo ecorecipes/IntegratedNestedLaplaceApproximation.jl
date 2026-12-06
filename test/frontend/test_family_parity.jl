@@ -167,10 +167,11 @@ same_fit(a, b) = all(isequal(x, y) for (x, y) in zip(summary_tables(a), summary_
     fit = inla(formula, df; options..., family = parity_family(name))
     @test all(names(x) == names(y) && (!hasproperty(y, :name) || x.name == y.name)
               for (x, y) in zip(summary_tables(fit), summary_tables(builtin)))
-    if name in ("beta", "zeroinflatedpoisson1")
-        # The built-in beta takes 1 - μ from the link (logistic(-η)), and the
+    if name in ("beta", "zeroinflatedpoisson1", "poisson")
+        # The built-in beta takes 1 - μ from the link (logistic(-η)), the
         # zero-inflated Poisson's p is logistic(θ) = eᶿ/(1 + eᶿ) where the
-        # logit transform gives 1/(1 + e⁻ᶿ): both differ in the last bit.
+        # logit transform gives 1/(1 + e⁻ᶿ), and the built-in Poisson computes
+        # y log λ from η itself: all differ in the last bit.
         @test machine_precision(fit, builtin)
     else
         @test same_fit(fit, builtin)
