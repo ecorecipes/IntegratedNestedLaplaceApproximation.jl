@@ -424,6 +424,15 @@ The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that
 fix them.
 
+Three R-INLA bugs were found after this release's reference build, and
+`INLACompat`, which reproduces that build, still has them: R-INLA's
+five-point differences of the likelihoods, whose rounding makes the log
+posterior of θ noisy for large overdispersed counts (R-INLA bug 136); its VB
+correction of the means, which steps with the Gaussian approximation's
+precision instead of its objective's Hessian and can diverge (137); and
+2diid's labels (135). `ExactNumerics` is unaffected by 136 and 137. See
+[Known R-INLA bugs not yet followed](@ref).
+
 fmesher's and inlabru's bugs are fixed the same way, under both numerics:
 `INLACompat` follows fmesher and inlabru with the fixes of the forks
 `ecorecipes/fmesher` and `ecorecipes/inlabru`, as R-INLA with the fixes of
@@ -448,7 +457,10 @@ Both numerics make R-INLA's variational-Bayes corrections. The mean correction
 keeps the Gaussian approximation's covariance, so the predictors' variances it
 uses are exact. R-INLA, and `INLACompat`, take Newton steps with the Gaussian
 approximation's precision rather than the current Hessian and stop when no
-node moves by more than 0.01 sd. `ExactNumerics`
+node moves by more than 0.01 sd; where the predictor's variance is large, as
+in log-Gaussian Cox processes, those steps overshoot and can diverge (R-INLA
+bug 137, not yet followed: see
+[Known R-INLA bugs not yet followed](@ref)). `ExactNumerics`
 ([`vb_mean_correction`](@ref IntegratedNestedLaplaceApproximation.vb_mean_correction))
 takes Newton steps with the current Hessian to the correction's fixed point (a
 step of 10⁻⁸ sd), which R-INLA's stop misses by up to 10⁻⁴ sd in the package's

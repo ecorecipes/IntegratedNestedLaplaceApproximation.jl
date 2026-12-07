@@ -391,6 +391,38 @@ elsewhere, and Linux now gates CI.
   tutorials and books, each with an R vignette that runs the same analysis
   with R-INLA on the same data, and a documentation page that lists them.
 
+### Known issues
+
+- **Three R-INLA bugs found after the reference build are not yet
+  followed.** `INLACompat` reproduces R-INLA built from its fork's
+  `fixes` at 8a9f5a1, which still has them. The package will follow their
+  fixes after 0.2.0, as it follows the others. [Upstream bugs and
+  fixes](docs/src/upstream_fixes.md), "Known R-INLA bugs not yet
+  followed", describes them:
+
+  - [`fix/136-likelihood-derivative-step-rounding-noise`](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise):
+    R-INLA takes the likelihoods' curvatures from five-point differences
+    with a step of 10⁻⁴. For overdispersed counts in the tens of thousands
+    their rounding makes log π̃(θ | y) noisy, and the θ search can stop
+    short of the mode. On Christmas Bird Counts with spatially varying
+    coefficients it stopped up to 0.9 below it in log posterior, and the
+    hyperparameters' quantiles moved by up to 1.3 posterior sds. A larger
+    `step_len` in `control_inla` avoids it.
+  - [`fix/137-vb-mean-correction-hessian-never-updated`](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated):
+    R-INLA's VB correction of the means steps with the Gaussian
+    approximation's precision instead of its objective's Hessian. For a log
+    link with a large predictor variance it diverges and is abandoned at
+    some configurations, and converges to a wrong point at others: in an
+    integrated species distribution model, abandoned at 18 of 35. `vb =
+    false` avoids it.
+  - [`fix/135-2diid-summary-ids-read-past-locations`](https://github.com/ecorecipes/r-inla/tree/fix/135-2diid-summary-ids-read-past-locations):
+    R-INLA's 2diid summaries label the second half of the nodes with values
+    read past an array. The fits are not affected, nor is the package, which
+    does not port 2diid.
+
+  `ExactNumerics` is unaffected by 136 and 137: it takes the likelihoods'
+  curvatures exactly, and the VB correction's exact Hessian.
+
 ## 0.1.0 (2026-12-04)
 
 The first release: integrated nested Laplace approximation in pure Julia.

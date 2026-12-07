@@ -154,6 +154,30 @@ Fixes of [hrue/r-inla](https://github.com/hrue/r-inla), on the fork [ecorecipes/
 | 133 | `inla.collect.logfile()` drops every line of a log that has no empty line (`x[-which(...)]` with no match), so that the result's `logfile` loses the program's second log, its standard error, which R-INLA keeps on Windows (an abort's message, with `silent = 2`) | [`fix/133-collect-logfile-drops-all-lines`](https://github.com/ecorecipes/r-inla/tree/fix/133-collect-logfile-drops-all-lines) |
 | 134 | The Newton iterations for the latent mode stop below `tolerance.step` only, and end as diverging where a step is 4 times the previous one: with a tolerance below their rounding floor, as `inla.rerun()`'s 1e-10 for a field of a few thousand nodes or an INLAjoint model, or a user's own small one, the rounding noise ends them, and the trust region's damped approximation, whose mode is not the posterior's, is kept (silently in the official program). The iterations now stop at the floor, by the rule the package's numerics use | [`fix/134-newton-tolerance-below-rounding-floor`](https://github.com/ecorecipes/r-inla/tree/fix/134-newton-tolerance-below-rounding-floor) |
 
+## Known R-INLA bugs not yet followed
+
+These R-INLA bugs were found after the reference build of this release, R-INLA
+built from the fork's `fixes` at 8a9f5a1. Their fixes are on the fork's
+branches but not in that build, so `INLACompat`, which reproduces the build bit
+for bit, still has them. The package will follow them after 0.2.0, as it
+follows the others.
+
+| Bug | What | Fix |
+|:--|:--|:--|
+| 135 | 2diid: the program doubles the model's nodes but keeps the n locations that R writes, and writes an ID for each of the 2n nodes, so `summary.random`'s `ID` for the second half is read past the end of an array (0, 1, denormals or unrelated values, changing from run to run). The fit is not affected. Neither is the package, which does not port 2diid: its equivalent under `ExactNumerics`, `IID2D` with a prior for each hyperparameter, labels every node (see [R-INLA models](@ref)). The fix gives each unit's second component the unit's ID | [`fix/135-2diid-summary-ids-read-past-locations`](https://github.com/ecorecipes/r-inla/tree/fix/135-2diid-summary-ids-read-past-locations) |
+| 136 | The likelihoods' curvatures are five-point differences with a step of 10⁻⁴ (`step.len = 0`), which multiply the rounding of the log-likelihood's terms by 5·10⁸. The negative binomial's terms, `y η` and `(y + size) log(1 + μ/size)`, grow like `y \|η\|` while its curvature stays at about `size`: for counts in the tens of thousands its curvatures are wrong by percents, differently at every expansion point, and log π̃(θ \| y) varies by about 10⁻³ between evaluations at the same θ. The θ optimiser's gradient is then mostly noise, and its search stops short of the mode, at a point that changes with rounding details (Christmas Bird Counts of American robins with spatially varying coefficients: up to 0.9 below the mode in log posterior, the hyperparameters' quantiles off by up to 1.3 posterior sds). The fix takes a step of 10⁻³, which makes the noise 100 times smaller | [`fix/136-likelihood-derivative-step-rounding-noise`](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise) |
+| 137 | The VB correction of the means takes Newton steps with a matrix meant to be its objective's Hessian, updated in its first `hessian.update` iterations, but the program forms it from a tabulation of the precision made before the iterations, so it stays the Gaussian approximation's precision at the mode's curvatures. For a log link those are `exp(-v/2)` times the expected curvatures, `v` the predictor's variance: where `v` is large the steps overshoot, and the correction diverges and is abandoned at some configurations, and converges to a wrong point at others (an integrated species distribution model, survey detections and presence-only records sharing a field: abandoned at 18 of 35 configurations, the survey intercept −5.95, sd 2.13, against −6.03, sd 1.28, with the fix). The fix forms the matrix from the expected curvatures | [`fix/137-vb-mean-correction-hessian-never-updated`](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated) |
+
+`ExactNumerics` is unaffected by 136 and 137: it takes the likelihoods'
+curvatures exactly, from analytic or automatic derivatives, and the VB
+correction's exact Hessian in every step, with which it converges at every
+configuration of that species distribution model. Under `INLACompat` fits of
+large overdispersed counts can stop short of the θ mode where R-INLA's do, and
+VB-corrected means can mix abandoned and wrong corrections where R-INLA's do.
+In both programs a larger `step_len` in `control_inla` (R's `step.len`, 10⁻³
+for example) or `stencil = 7` reduces the noise of 136, and `vb = false`
+(R's `control.vb = list(enable = FALSE)`) leaves out the correction of 137.
+
 ## fmesher
 
 Fixes of [inlabru-org/fmesher](https://github.com/inlabru-org/fmesher), on the fork [ecorecipes/fmesher](https://github.com/ecorecipes/fmesher).
