@@ -495,7 +495,7 @@ fitted_deaths = sids.expected .* fit_poisson.summary_fitted_values.mean
 sum((sids.deaths .- fitted_deaths) .^ 2 ./ fitted_deaths) / (nrow(sids) - 3)
 ```
 
-    1.6263274249636246
+    1.6263274249636248
 
 about 1.6: the counts vary more than the Poisson allows, as Cressie and
 Chan (1989) found. A random effect for each observation,
@@ -540,7 +540,7 @@ fit_overdispersed.summary_hyperpar
 expectation(x -> 1 / sqrt(x), fit_overdispersed.marginals_hyperpar["Precision for obs"])
 ```
 
-    0.2655595714899299
+    0.265559571489932
 
 The standard deviation of the observations’ effects has a posterior mean
 of about 0.27. The coefficients hardly change, but their posterior
@@ -568,10 +568,13 @@ DIC and WAIC prefer the model with the observations’ effects, by about
 >
 > The CPOs of this model are left out. Each count dominates its own
 > effect, and the CPOs, computed from the fit to all the data, are then
-> poor approximations: [vignette
-> 09](../09_model_criteria/09_model_criteria.qmd) explains why, and how
-> to check them by refitting the model without each observation
-> (`refit_cpo`).
+> poor approximations. The package flags 33 of the 200 as failures, and
+> gives those the value of the Gaussian approximation without the
+> observation, as GCPO does (see [model
+> criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
+> [Vignette 09](../09_model_criteria/09_model_criteria.qmd) explains why
+> the CPOs fail, and how to check them by refitting the model without
+> each observation (`refit_cpo`).
 
 ### Fitted relative rates
 
