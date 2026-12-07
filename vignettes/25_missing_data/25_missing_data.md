@@ -322,8 +322,21 @@ imputation_fits = map(1:50) do k
                                     randn(rng, length(missing_weight)) ./ sqrt(precision)
     inla(@inlaformula(hgt ~ age + girl + wgt), completed)
 end
-fit_mi = MergedFits(imputation_fits);
+fit_mi = MergedFits(imputation_fits)
 ```
+
+    MergedFits of 50 fits
+    Fixed effects (mixture means and sds):
+     Row │ name         mean       sd        
+    ─────┼───────────────────────────────────
+       1 │ (Intercept)  74.0495    0.75194
+       2 │ age           4.38283   0.170165
+       3 │ girl         -3.52037   0.705894
+       4 │ wgt           0.492346  0.0485827
+    Hyperparameters (mixture means and sds):
+     Row │ name                               mean        sd          
+    ─────┼────────────────────────────────────────────────────────────
+       1 │ Precision for the Gaussian obser…  0.00814648  0.000361222
 
 The coefficient of weight under each approach:
 
@@ -435,6 +448,10 @@ chain = MetropolisFits(Xoshiro(3), fit_bmi, fill(bmi_mean, length(missing_bmi));
        2 │ bmi           4.83612   2.17235
        3 │ age40_59     29.5984   17.842
        4 │ age60_99     48.5581   23.1351
+    Hyperparameters (mixture means and sds):
+     Row │ name                               mean        sd          
+    ─────┼────────────────────────────────────────────────────────────
+       1 │ Precision for the Gaussian obser…  0.00104653  0.000489899
 
 The chain keeps 100 draws, one in 10 of 1,000 steps after 50 of burn-in,
 and moved at about half of its steps:
@@ -508,11 +525,11 @@ comparison_table(fit_hgt, inla(@inlaformula(hgt ~ age + girl), fdgs; numerics = 
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 77.148 (0.7195) | 77.148 (0.7201) | 77.148 (0.7204) | 77.148 (0.7201) |
-| age | 6.0226 (0.05537) | 6.0226 (0.05542) | 6.0226 (0.05544) | 6.0226 (0.05542) |
-| girl | -4.7161 (0.7296) | -4.7161 (0.7302) | -4.7161 (0.7304) | -4.7161 (0.7302) |
-| Precision for the Gaussian observations | 0.0073998 (0.0003277) | 0.0073998 (0.0003272) | 0.0073973 (0.0003273) | 0.0073998 (0.0003272) |
-| log marginal likelihood | -3976.27 | -3975.90 | -3975.90 | -3975.90 |
+| (Intercept) | 77.148 (0.7195) | 77.148 (0.7195) | 77.148 (0.7204) | 77.148 (0.7195) |
+| age | 6.0226 (0.05537) | 6.0226 (0.05537) | 6.0226 (0.05544) | 6.0226 (0.05537) |
+| girl | -4.7161 (0.7296) | -4.7161 (0.7296) | -4.7161 (0.7304) | -4.7161 (0.7296) |
+| Precision for the Gaussian observations | 0.0073998 (0.0003277) | 0.0073998 (0.0003278) | 0.0073973 (0.0003273) | 0.0073998 (0.0003278) |
+| log marginal likelihood | -3976.27 | -3975.89 | -3975.90 | -3975.89 |
 
 ``` julia
 fit_wgt_compat = inla(@inlaformula(wgt ~ age + girl), fdgs; numerics = compat)
@@ -523,12 +540,12 @@ comparison_table(fit_plugin, inla(@inlaformula(hgt ~ age + girl + wgt), plugged_
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 73.982 (0.7507) | 73.982 (0.7506) | 73.982 (0.7512) | 73.982 (0.7506) |
+| (Intercept) | 73.982 (0.7507) | 73.982 (0.7507) | 73.982 (0.7512) | 73.982 (0.7507) |
 | age | 4.3479 (0.1708) | 4.3479 (0.1708) | 4.3479 (0.1709) | 4.3479 (0.1708) |
-| girl | -3.4902 (0.7047) | -3.4902 (0.7046) | -3.4902 (0.7051) | -3.4902 (0.7046) |
+| girl | -3.4902 (0.7047) | -3.4902 (0.7047) | -3.4902 (0.7051) | -3.4902 (0.7047) |
 | wgt | 0.5028 (0.04878) | 0.5028 (0.04878) | 0.5028 (0.04881) | 0.5028 (0.04878) |
-| Precision for the Gaussian observations | 0.008165 (0.0003618) | 0.0081619 (0.0003626) | 0.008165 (0.0003614) | 0.0081619 (0.0003626) |
-| log marginal likelihood | -3932.10 | -3931.73 | -3931.69 | -3931.73 |
+| Precision for the Gaussian observations | 0.008165 (0.0003618) | 0.008165 (0.0003619) | 0.008165 (0.0003614) | 0.008165 (0.0003619) |
+| log marginal likelihood | -3932.10 | -3931.71 | -3931.69 | -3931.71 |
 
 ``` julia
 comparison_table(fit_joint, inla(formula_joint, joint; family = [Normal(), Normal(), exact], numerics = compat),
@@ -537,16 +554,16 @@ comparison_table(fit_joint, inla(formula_joint, joint; family = [Normal(), Norma
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| beta0 | 73.954 (0.7506) | 73.939 (0.7512) | 73.942 (0.7506) | 73.939 (0.7512) |
-| beta_age | 4.3581 (0.1697) | 4.3506 (0.1706) | 4.352 (0.1701) | 4.3506 (0.1706) |
-| beta_girl | -3.4817 (0.7047) | -3.476 (0.7047) | -3.477 (0.7045) | -3.476 (0.7047) |
-| alpha0 | 6.2737 (0.4355) | 6.2738 (0.4354) | 6.2738 (0.4354) | 6.2738 (0.4354) |
-| alpha_age | 3.3304 (0.03367) | 3.3304 (0.03366) | 3.3304 (0.03366) | 3.3304 (0.03366) |
-| alpha_girl | -2.3691 (0.4456) | -2.3691 (0.4455) | -2.3691 (0.4456) | -2.3691 (0.4455) |
-| Precision for the Gaussian observations | 0.0081801 (0.0003628) | 0.0081788 (0.0003626) | 0.0081717 (0.0003622) | 0.0081788 (0.0003626) |
-| Precision for the Gaussian observations\[2\] | 0.019747 (0.0008729) | 0.01975 (0.0008703) | 0.019753 (0.0008705) | 0.01975 (0.0008703) |
-| Beta for x_outcome | 0.50035 (0.04841) | 0.49941 (0.04873) | 0.49908 (0.04875) | 0.49941 (0.04873) |
-| log marginal likelihood | -16210.85 | -16213.24 | -16213.22 | -16213.24 |
+| beta0 | 73.954 (0.7506) | 73.954 (0.7506) | 73.942 (0.7506) | 73.954 (0.7506) |
+| beta_age | 4.3581 (0.1697) | 4.3579 (0.1699) | 4.352 (0.1701) | 4.3579 (0.1699) |
+| beta_girl | -3.4817 (0.7047) | -3.4816 (0.7046) | -3.477 (0.7045) | -3.4816 (0.7046) |
+| alpha0 | 6.2737 (0.4355) | 6.2737 (0.4355) | 6.2738 (0.4354) | 6.2737 (0.4355) |
+| alpha_age | 3.3304 (0.03367) | 3.3304 (0.03367) | 3.3304 (0.03366) | 3.3304 (0.03367) |
+| alpha_girl | -2.3691 (0.4456) | -2.3691 (0.4456) | -2.3691 (0.4456) | -2.3691 (0.4456) |
+| Precision for the Gaussian observations | 0.0081801 (0.0003628) | 0.0081797 (0.0003619) | 0.0081717 (0.0003622) | 0.0081797 (0.0003619) |
+| Precision for the Gaussian observations\[2\] | 0.019747 (0.0008729) | 0.019746 (0.0008731) | 0.019753 (0.0008705) | 0.019746 (0.0008731) |
+| Beta for x_outcome | 0.50035 (0.04841) | 0.50038 (0.04847) | 0.49908 (0.04875) | 0.50038 (0.04847) |
+| log marginal likelihood | -16210.85 | -16212.15 | -16213.22 | -16212.15 |
 
 ``` julia
 comparison_table(fit_nhanes, inla(@inlaformula(chl ~ 1 + bmi + age40_59 + age60_99), nhanes[Not(missing_bmi), :];
@@ -555,21 +572,23 @@ comparison_table(fit_nhanes, inla(@inlaformula(chl ~ 1 + bmi + age40_59 + age60_
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 23.764 (62.37) | 23.336 (61.8) | 23.271 (61.73) | 23.336 (61.8) |
-| bmi | 5.5678 (2.202) | 5.579 (2.181) | 5.5807 (2.179) | 5.579 (2.181) |
-| age40_59 | 31.272 (17.91) | 31.455 (17.82) | 31.485 (17.8) | 31.455 (17.82) |
-| age60_99 | 56.916 (23.74) | 57.267 (23.65) | 57.324 (23.62) | 57.267 (23.65) |
-| Precision for the Gaussian observations | 0.0011019 (0.0005339) | 0.0011019 (0.0005328) | 0.0011008 (0.0005319) | 0.0011019 (0.0005328) |
-| log marginal likelihood | -81.91 | -81.59 | -81.59 | -81.59 |
+| (Intercept) | 23.764 (62.37) | 23.776 (62.24) | 23.271 (61.73) | 23.776 (62.24) |
+| bmi | 5.5678 (2.202) | 5.5677 (2.198) | 5.5807 (2.179) | 5.5677 (2.198) |
+| age40_59 | 31.272 (17.91) | 31.249 (17.91) | 31.485 (17.8) | 31.249 (17.91) |
+| age60_99 | 56.916 (23.74) | 56.874 (23.74) | 57.324 (23.62) | 56.874 (23.74) |
+| Precision for the Gaussian observations | 0.0011019 (0.0005339) | 0.001101 (0.0005333) | 0.0011008 (0.0005319) | 0.001101 (0.0005333) |
+| log marginal likelihood | -81.91 | -81.55 | -81.59 | -81.55 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, those of
 the weight model, the zeros and the complete cases too. The official
-build differs from the forked one by up to 2e-2 posterior standard
+build differs from the forked one by up to 3.5e-2 posterior standard
 deviations, through the skewness correction of the hyperparameters’
-standard deviations (see the R vignette’s section “Official and forked
-R-INLA”). The default numerics give the same posteriors, to within 0.05
+standard deviations and through the log posterior of the hyperparameters
+with all-Gaussian data, which also moves the joint model’s log marginal
+likelihood by 1.1 (see the R vignette’s section “Official and forked
+R-INLA”). The default numerics give the same posteriors, to within 3e-3
 posterior standard deviations; their log marginal likelihoods differ
-from the forked build’s by 0.3 to 2.4, as R-INLA’s estimate includes an
+from the forked build’s by 0.4 to 1.3, as R-INLA’s estimate includes an
 offset that depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 

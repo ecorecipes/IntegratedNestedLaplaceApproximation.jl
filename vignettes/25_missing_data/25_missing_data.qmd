@@ -211,7 +211,7 @@ imputation_fits = map(1:50) do k
                                     randn(rng, length(missing_weight)) ./ sqrt(precision)
     inla(@inlaformula(hgt ~ age + girl + wgt), completed)
 end
-fit_mi = MergedFits(imputation_fits);
+fit_mi = MergedFits(imputation_fits)
 ```
 
 The coefficient of weight under each approach:
@@ -347,12 +347,14 @@ comparison_table(fit_nhanes, inla(@inlaformula(chl ~ 1 + bmi + age40_59 + age60_
 
 `INLACompat()` reproduces the forked build's fits bit for bit, those of
 the weight model, the zeros and the complete cases too. The official
-build differs from the forked one by up to 2e-2 posterior standard
+build differs from the forked one by up to 3.5e-2 posterior standard
 deviations, through the skewness correction of the hyperparameters'
-standard deviations (see the R vignette's section "Official and forked
-R-INLA"). The default numerics give the same posteriors, to within 0.05
+standard deviations and through the log posterior of the hyperparameters
+with all-Gaussian data, which also moves the joint model's log marginal
+likelihood by 1.1 (see the R vignette's section "Official and forked
+R-INLA"). The default numerics give the same posteriors, to within 3e-3
 posterior standard deviations; their log marginal likelihoods differ
-from the forked build's by 0.3 to 2.4, as R-INLA's estimate includes an
+from the forked build's by 0.4 to 1.3, as R-INLA's estimate includes an
 offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
