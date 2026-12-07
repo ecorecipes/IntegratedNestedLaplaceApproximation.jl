@@ -74,7 +74,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -498,7 +499,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -521,26 +522,34 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 
 |            | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:-----------|------------------------:|-------------------:|---------------------:|
-| pulp       |                 2.5e-04 |            9.1e-06 |              7.9e-05 |
-| penicillin |                -3.3e-04 |            5.7e-05 |              7.5e-04 |
-| irrigation |                -1.0e-05 |            1.2e-05 |              3.2e-05 |
-| eggs       |                 1.4e-09 |            1.1e-09 |              1.1e-08 |
-| abrasion   |                -7.0e-01 |            9.3e-02 |              6.4e-01 |
-| pulp_z     |                -5.9e-05 |            1.2e-05 |              1.1e-04 |
+| pulp       |                -8.2e-03 |            1.2e-03 |              8.8e-02 |
+| penicillin |                -4.6e-03 |            1.4e-03 |              9.4e-02 |
+| irrigation |                 9.8e-04 |            2.4e-03 |              2.8e-03 |
+| eggs       |                -1.6e-06 |            2.0e-07 |              5.4e-06 |
+| abrasion   |                -7.1e-01 |            9.1e-02 |              6.0e-01 |
+| pulp_z     |                 3.4e-03 |            1.3e-03 |              7.9e-02 |
 
-The differences are tiny but for the crossed effects, whose fit differs
-from the forked build’s by 0.64 posterior standard deviations in the
-hyperparameters and by 0.7 in the log marginal likelihood. There
-R-INLA’s optimiser stops short of the mode of the hyperparameters, and
-falls back on a “stupid” local search, whose step the official build
-grows only once ([R-INLA bug
-111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)):
-with that fix alone, 0.006 posterior standard deviations remain. As
-refits with the official program plus one fix show, the other
-differences come from the fix of the skewness correction of the
-hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
-which alone reproduces the forked build’s other fits.
+As refits with the official program plus one fix, and with earlier
+forks, show, the differences come from three fixes. For the crossed
+effects, R-INLA’s optimiser stops short of the mode of the
+hyperparameters, and falls back on a “stupid” local search, whose step
+the official build grows only once ([R-INLA bug
+111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
+That fix brings the official fit’s differences from the forked build’s
+down from 0.6 to 0.26 posterior standard deviations in the
+hyperparameters, and from 0.7 to 0.01 in the log marginal likelihood.
+The fix of the skewness correction of the hyperparameters’ standard
+deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the fits by less than 0.007 posterior standard deviations. The
+fix of the log posterior of the hyperparameters for Gaussian data
+([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits))
+changes them by up to 0.1, and the crossed effects’ by 0.26: R-INLA
+computes it from the likelihood’s expansion about zero, whose terms
+cancel and lose digits, and the fix takes the log densities at the mode,
+the same in exact arithmetic. The eggs’ fat contents, about 0.4, lose
+almost none: their fit changes by less than 1e-5.
 
 ## Summary
 
