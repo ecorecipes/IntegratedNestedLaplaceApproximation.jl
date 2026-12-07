@@ -79,7 +79,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -202,7 +203,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 0.405, Running = 0.696, Post = 0.0444, Total = 1.15 
+        Pre = 0.739, Running = 0.818, Post = 0.06, Total = 1.62 
     Fixed effects:
                mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     landuse2 -0.933 0.278     -1.479   -0.933     -0.387 -0.933   0
@@ -436,7 +437,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

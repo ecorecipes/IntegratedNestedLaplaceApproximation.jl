@@ -215,7 +215,7 @@ fit = inla(formula, fisher; family = Poisson(), lincombs = slopes)
        1 │ Precision for id  3890.74  87336.1      1.2867    29.237     15780.2  2 ⋯
                                                                     1 column omitted
 
-    log marginal likelihood: -5366.747042395623 (integration), -5366.844108316345 (Gaussian)
+    log marginal likelihood: -5366.74704239562 (integration), -5366.844108316033 (Gaussian)
 
 ## Results
 
@@ -273,7 +273,7 @@ filter(:name => ==("dist"), fit.summary_fixed)
 (mean = mean(σ), lower = quantile(σ, 0.025), median = quantile(σ, 0.5), upper = quantile(σ, 0.975))
 ```
 
-    (mean = 0.2536219133684889, lower = 0.00796055765764103, median = 0.18494107584900804, upper = 0.8815799398946111)
+    (mean = 0.25362191336635637, lower = 0.007960557655245113, median = 0.1849410758471181, upper = 0.8815799398873206)
 
 Its posterior median is about 0.2, small against the slope itself, about
 -1.06, but its interval is wide, reaching about 0.9. The fit’s summary
@@ -348,7 +348,7 @@ fit_default = inla(formula_default, fisher; family = Poisson())
  upper = quantile(σ_default, 0.975))
 ```
 
-    (mean = 0.0115485325139631, lower = 0.0036733715614457427, median = 0.008463064245595092, upper = 0.04058684750862234)
+    (mean = 0.011548532513423661, lower = 0.003673371561428461, median = 0.008463064245553157, upper = 0.04058684750452109)
 
 ``` julia
 select(filter(:name => ==("dist"), fit_default.summary_fixed), :name, :mean, :sd)
