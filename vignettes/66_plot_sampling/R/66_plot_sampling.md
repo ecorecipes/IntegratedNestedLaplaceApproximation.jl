@@ -80,7 +80,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times. inlabru passes these settings on to R-INLA.
+times. inlabru passes these settings on to R-INLA. TAUCS also avoids the
+expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -259,21 +260,22 @@ all three fits.
 `predict` samples the posterior jointly and summarises an expression of
 the components, here the intensity at the centres of a grid of pixels
 covering the survey region, from `fm_pixels`. Its sampler takes its own
-seed, `seed`, besides R’s:
+seed, `seed`, besides R’s, which `set.seed` sets immediately before each
+call:
 
 ``` r
 pixels <- fm_pixels(mesh, dims = c(150, 150), mask = boundary)
-set.seed(20261206)
 intensity <- lapply(fits, function(f) {
+    set.seed(20261206)
     predict(f, pixels, ~ exp(field + Intercept), n.samples = 1000, seed = 20261206L)
 })
 t(sapply(intensity, function(p) c(summary(p$mean))))
 ```
 
-                Min.  1st Qu.   Median     Mean  3rd Qu.     Max.
-    plots  2.1854324 3.105959 6.982478 32.05201 33.69814 337.7424
-    counts 2.3800050 3.249768 7.370552 34.62311 34.92223 340.3157
-    all    0.7231146 1.201221 3.420168 32.98090 32.73845 362.2075
+               Min.  1st Qu.   Median     Mean  3rd Qu.     Max.
+    plots  2.185432 3.105959 6.982478 32.05201 33.69814 337.7424
+    counts 2.335651 3.204706 7.359582 34.59923 34.99520 338.8782
+    all    0.717636 1.196426 3.422517 32.98077 32.76549 361.5467
 
 ``` r
 titles <- c(plots = "points in plots", counts = "counts in plots", all = "full survey")
@@ -321,36 +323,35 @@ ips_region$inside <- 0
 ips_plots$inside <- 1
 ips_both <- rbind(ips_region[, c("weight", "inside")], ips_plots[, c("weight", "inside")])
 found <- nrow(plot_nests)
-summaries <- function(p) unlist(p[c("mean", "sd", "q0.025", "q0.975")])
+summaries <- function(fit, data, formula, seed) {
+    set.seed(seed)
+    p <- predict(fit, data, formula, n.samples = 1000, seed = seed)
+    unlist(p[c("mean", "sd", "q0.025", "q0.975")])
+}
 abundance <- rbind(
-    "points in plots" = summaries(predict(fit_plots, ips_region, ~ sum(weight * exp(field + Intercept)),
-                                          n.samples = 1000, seed = 20261207L)),
-    "points in plots, found plus outside" = summaries(predict(
-        fit_plots, ips_both, ~ sum((1 - 2 * inside) * weight * exp(field + Intercept)) + found,
-        n.samples = 1000, seed = 20261208L)),
-    "counts in plots" = summaries(predict(fit_counts, ips_region, ~ sum(weight * exp(field + Intercept)),
-                                          n.samples = 1000, seed = 20261209L)),
-    "counts in plots, found plus outside" = summaries(predict(
-        fit_counts, ips_both, ~ sum((1 - 2 * inside) * weight * exp(field + Intercept)) + found,
-        n.samples = 1000, seed = 20261210L)),
-    "full survey" = summaries(predict(fit_all, ips_region, ~ sum(weight * exp(field + Intercept)),
-                                      n.samples = 1000, seed = 20261211L)))
+    "points in plots" = summaries(fit_plots, ips_region, ~ sum(weight * exp(field + Intercept)), 20261207L),
+    "points in plots, found plus outside" = summaries(
+        fit_plots, ips_both, ~ sum((1 - 2 * inside) * weight * exp(field + Intercept)) + found, 20261208L),
+    "counts in plots" = summaries(fit_counts, ips_region, ~ sum(weight * exp(field + Intercept)), 20261209L),
+    "counts in plots, found plus outside" = summaries(
+        fit_counts, ips_both, ~ sum((1 - 2 * inside) * weight * exp(field + Intercept)) + found, 20261210L),
+    "full survey" = summaries(fit_all, ips_region, ~ sum(weight * exp(field + Intercept)), 20261211L))
 round(abundance, 1)
 ```
 
                                          mean   sd q0.025 q0.975
-    points in plots                     653.5 52.7  562.9  770.0
-    points in plots, found plus outside 638.5 39.0  566.2  719.0
-    counts in plots                     703.9 64.4  589.4  845.5
-    counts in plots, found plus outside 683.9 51.0  599.0  801.4
-    full survey                         674.6 27.5  623.7  728.1
+    points in plots                     653.3 52.6  561.8  768.7
+    points in plots, found plus outside 638.8 38.3  567.8  715.9
+    counts in plots                     704.1 64.9  588.2  848.3
+    counts in plots, found plus outside 684.0 51.4  598.4  801.4
+    full survey                         674.6 27.5  623.7  729.6
 
 The full survey gives about 675 nests in the region, with a 95% credible
-interval from 624 to 728. The points in the plots give 654, from 563 to
-770, and, with the 238 nests found, 639, from 566 to 719, close to the
-647 in the region and with an interval half again as wide as the full
-survey’s. The counts in the plots give 704 and 684, with intervals about
-twice as wide as the full survey’s.
+interval from 624 to 730. The points in the plots give 653, from 562 to
+769, and, with the 238 nests found, 639, from 568 to 716, close to the
+647 in the region and with an interval 1.4 times as wide as the full
+survey’s. The counts in the plots give 704 and 684, with intervals two
+to two and a half times as wide as the full survey’s.
 
 ## Official and forked R-INLA
 
@@ -399,7 +400,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

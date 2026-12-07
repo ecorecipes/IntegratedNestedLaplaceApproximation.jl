@@ -366,8 +366,8 @@ The full survey gives about 677 nests in the region, with a 95% credible
 interval from 627 to 732. The points in the plots give 653, from 564 to
 763, and, with the 238 nests found, 639, from 575 to 715, close to the
 647 in the region and with an interval a third wider than the full
-survey’s. The counts in the plots give 703 and 687, with intervals about
-twice as wide as the full survey’s.
+survey’s. The counts in the plots give 703 and 687, with intervals two
+to two and a half times as wide as the full survey’s.
 
 ## Comparison with R-INLA
 
