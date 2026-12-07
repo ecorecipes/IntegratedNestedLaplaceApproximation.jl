@@ -10,6 +10,7 @@ Simon Frost
   - [Sensitivity and specificity](#sensitivity-and-specificity)
   - [Between-study variation](#between-study-variation)
 - [Summary measures](#summary-measures)
+- [Separate priors](#separate-priors)
 - [Official and forked R-INLA](#official-and-forked-r-inla)
 - [Summary](#summary)
 - [References](#references)
@@ -72,7 +73,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -190,7 +192,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 0.82, Running = 0.687, Post = 0.0635, Total = 1.57 
+        Pre = 0.742, Running = 0.785, Post = 0.09, Total = 1.62 
     Fixed effects:
              mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     lag_se  0.805 0.257      0.305    0.802      1.320  0.802   0
@@ -282,10 +284,12 @@ positive result, and the negative one,
 $\text{LR}^- = (1 - \text{Se})/\text{Sp}$, after a negative result. The
 **diagnostic odds ratio** is their ratio,
 $\text{DOR} = \text{LR}^+/\text{LR}^-$. `inla.posterior.sample()` draws
-4000 joint samples of the latent field, with a seed for reproducibility,
-and `inla.posterior.sample.eval()` evaluates the fixed effects in each:
+4000 joint samples of the latent field, with seeds for reproducibility
+(R’s, for its choice of the hyperparameters’ values, and its own), and
+`inla.posterior.sample.eval()` evaluates the fixed effects in each:
 
 ``` r
+set.seed(1)
 samples <- inla.posterior.sample(4000, fit, seed = 1)
 effects <- inla.posterior.sample.eval(function(...) c(lag_se, ct_se, mr_se, lag_sp, ct_sp, mr_sp), samples)
 se <- plogis(effects[1:3, ])
@@ -301,15 +305,15 @@ knitr::kable(summary_rows, digits = 3)
 
 | measure | test |   mean |  lower |  upper |
 |:--------|:-----|-------:|-------:|-------:|
-| LR+     | LAG  |  4.178 |  2.945 |  6.100 |
-| LR+     | CT   |  7.464 |  4.558 | 11.722 |
-| LR+     | MR   | 12.349 |  6.358 | 22.398 |
-| LR-     | LAG  |  0.375 |  0.260 |  0.500 |
-| LR-     | CT   |  0.547 |  0.414 |  0.673 |
-| LR-     | MR   |  0.476 |  0.318 |  0.633 |
-| DOR     | LAG  | 11.547 |  6.461 | 19.742 |
-| DOR     | CT   | 14.010 |  7.281 | 24.460 |
-| DOR     | MR   | 27.224 | 11.272 | 55.793 |
+| LR+     | LAG  |  4.177 |  2.942 |  6.041 |
+| LR+     | CT   |  7.466 |  4.544 | 11.773 |
+| LR+     | MR   | 12.352 |  6.348 | 22.395 |
+| LR-     | LAG  |  0.376 |  0.260 |  0.499 |
+| LR-     | CT   |  0.546 |  0.414 |  0.672 |
+| LR-     | MR   |  0.476 |  0.318 |  0.634 |
+| DOR     | LAG  | 11.532 |  6.492 | 19.675 |
+| DOR     | CT   | 14.018 |  7.280 | 24.542 |
+| DOR     | MR   | 27.234 | 11.375 | 55.739 |
 
 A positive LAG result multiplies the odds of affected lymph nodes by
 about 4, a positive CT result by about 7.5 and a positive MR result by
@@ -325,7 +329,7 @@ c("DOR: MR > LAG" = mean(dor[3, ] > dor[1, ]), "DOR: MR > CT" = mean(dor[3, ] > 
 ```
 
     DOR: MR > LAG  DOR: MR > CT  Se: LAG > CT  Sp: MR > LAG 
-          0.94825       0.88175       0.98775       0.99975 
+          0.94950       0.88275       0.98775       0.99950 
 
 MR is probably the best of the three overall, with posterior
 probabilities of about 0.95 and 0.9 that its diagnostic odds ratio
@@ -377,6 +381,42 @@ points are well determined, but a new study of the same test could
 report a sensitivity and specificity far from them, as the between-study
 standard deviations show.
 
+## Separate priors
+
+Jamil (2025) first fits the model with a prior for each hyperparameter
+rather than the Wishart prior: log-gamma priors with shape 0.25 and rate
+0.025 for the two log precisions, and a normal prior with mean 0 and
+precision 0.4 for the correlation’s internal value,
+$\log\{(1 + \rho)/(1 - \rho)\}$, roughly uniform on $\rho$. R-INLA’s
+`iid2d` takes only the Wishart prior. Its `2diid` model, which its
+documentation calls obsolete, takes these priors, with each study’s two
+effects adjacent, at nodes $2i - 1$ and $2i$:
+
+``` r
+long$id2 <- c(2 * seq_len(k) - 1, 2 * seq_len(k))
+separate <- list(prec1 = list(param = c(0.25, 0.025)), prec2 = list(param = c(0.25, 0.025)),
+                 cor = list(param = c(0, 0.4)))
+formula_separate <- y ~ -1 + lag_se + ct_se + mr_se + lag_sp + ct_sp + mr_sp +
+    f(id2, model = "2diid", n = 2 * k, hyper = separate)
+fit_separate <- inla(formula_separate, family = "binomial", Ntrials = n, data = long)
+fit_separate$summary.hyperpar
+```
+
+                                               mean        sd 0.025quant  0.5quant
+    Precision for id2 (first component)   1.3573647 0.5126137  0.6230356  1.268532
+    Precision for id2 (second component)  1.6493635 0.6105523  0.7650332  1.546432
+    Rho for id2                          -0.4287764 0.1918916 -0.7496194 -0.446979
+                                           0.975quant       mode
+    Precision for id2 (first component)   2.609990485  1.1081748
+    Precision for id2 (second component)  3.133153367  1.3595009
+    Rho for id2                          -0.007136918 -0.4872677
+
+The precisions, with posterior means of about 1.36 and 1.65, and the
+correlation, about -0.43 with a 95% interval from -0.75 to -0.01, are
+close to their posteriors under the Wishart prior, and the sensitivities
+and specificities hardly move: with 46 studies, the data outweigh either
+prior.
+
 ## Official and forked R-INLA
 
 The fits above use R-INLA as installed, its official build. The Julia
@@ -384,7 +424,7 @@ package fixes a number of R-INLA’s bugs, listed with their fixes in
 [upstream bugs and
 fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
 and its `INLACompat()` mode follows a forked build of R-INLA that
-carries those fixes. This section refits the model with the forked
+carries those fixes. This section refits the models with the forked
 build, in a separate R process, and names the fix behind each
 difference. The helper `rinla_builds.R` finds the forked build through
 the environment variable `INLA_FORK_LIB` (see the vignettes’ README),
@@ -393,7 +433,8 @@ comparison.
 
 ``` r
 source("../../rinla_builds.R")
-write_rinla_results(list(bivmeta = fit), "official")
+official_fits <- list(bivmeta = fit, separate = fit_separate)
+write_rinla_results(official_fits, "official")
 fork_available <- rinla_fork_available()
 str(rinla_build())
 ```
@@ -405,18 +446,21 @@ str(rinla_build())
      $ inlabru: chr "2.15.0.9007"
 
 ``` r
-forked <- with_rinla_fork(function(formula, long, wishart, k) {
+forked <- with_rinla_fork(function(formula, formula_separate, long, wishart, separate, k) {
     environment(formula) <- environment()
-    list(fit = inla(formula, family = "binomial", Ntrials = n, data = long, control.compute = list(config = TRUE)),
-         build = rinla_build())
-}, formula = formula, long = long, wishart = wishart, k = k)
-write_rinla_results(list(bivmeta = forked$fit), "fixes", info = forked$build)
+    environment(formula_separate) <- environment()
+    fits <- list(bivmeta = inla(formula, family = "binomial", Ntrials = n, data = long,
+                                control.compute = list(config = TRUE)),
+                 separate = inla(formula_separate, family = "binomial", Ntrials = n, data = long))
+    list(fits = fits, build = rinla_build())
+}, formula = formula, formula_separate = formula_separate, long = long, wishart = wishart, separate = separate, k = k)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
 str(forked$build)
 ```
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -427,22 +471,24 @@ the forked build’s posterior standard deviations:
 
 ``` r
 largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
-differences <- c("log marginal likelihood" = unname(fit$mlik[1, 1] - forked$fit$mlik[1, 1]),
-                 "fixed effects (sd)" = largest(fit$summary.fixed, forked$fit$summary.fixed),
-                 "hyperparameters (sd)" = largest(fit$summary.hyperpar, forked$fit$summary.hyperpar))
-knitr::kable(data.frame(difference = ifelse(differences == 0, "0", sprintf("%.1e", differences)),
-                        row.names = names(differences)), align = "r")
+differences <- t(sapply(names(official_fits), function(name) {
+    a <- official_fits[[name]]
+    b <- forked$fits[[name]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+}))
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-|                         | difference |
-|:------------------------|-----------:|
-| log marginal likelihood |    4.6e-08 |
-| fixed effects (sd)      |    7.9e-08 |
-| hyperparameters (sd)    |    1.4e-06 |
+|          | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
+|:---------|------------------------:|-------------------:|---------------------:|
+| bivmeta  |                 4.6e-08 |            7.9e-08 |              1.4e-06 |
+| separate |                 3.0e-07 |            4.5e-07 |              1.7e-05 |
 
-The differences are tiny, at most 1.4e-6 posterior standard deviations.
-As a refit with the official program plus one fix shows, they come from
-the fix of the skewness correction of the hyperparameters’ standard
+The differences are tiny, at most 2e-5 posterior standard deviations. As
+refits with the official program plus one fix show, they come from the
+fix of the skewness correction of the hyperparameters’ standard
 deviations ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
 which alone leaves differences below 1e-8.
@@ -461,7 +507,9 @@ In this vignette we:
 4.  Derived likelihood ratios, diagnostic odds ratios, comparisons of
     the tests and credible regions of their summary points from joint
     posterior samples.
-5.  Refitted the model with the forked build of R-INLA, and named the
+5.  Fitted the model with a prior for each hyperparameter, as R-INLA’s
+    `2diid`.
+6.  Refitted the models with the forked build of R-INLA, and named the
     fixes behind the differences.
 
 ## References
