@@ -301,10 +301,17 @@ joint_criteria_agree(ours, theirs, what; tol) =
     standalone_run() ? parity_close(ours, theirs; tol, what) : platform_equal(ours, theirs; exact = isequal)
 
 # The standalone run's tolerance for a model's criteria (absolute): three
-# times the largest gaps measured (2026-12-05), 0.58 (the deviance of the
-# mean of `cv_cs`), and 1.02 in `multi`, whose baselines' precisions are
-# flat.
-joint_criteria_tolerance(name) = name === :multi ? 3.1 : 1.8
+# times the largest gaps measured on the reference platform (2026-12-05),
+# 0.58 (the deviance of the mean of `cv_cs`), and 1.02 in `multi`, whose
+# baselines' precisions are flat. Elsewhere the fits' last bits differ, and
+# with them where BFGS stops on these flat posteriors (`cv_cs`'s θ̂ is 0.12
+# internal sds from R-INLA's on one CPU, 0.08 on others); R-INLA's totals
+# over the pseudo-observations of precision e¹² (the mean deviance, the
+# deviance of the mean, and their saturated forms) follow θ̂ most. Their
+# gaps on GitHub's runners (2026-12-07; Linux on AMD EPYC 9V45 and 9V74,
+# Windows on EPYC 7763 and 9V74): `cv_cs` 0.38 to 1.91 (the deviance of the
+# mean, Linux on the 9V74), `multi` 0.96 to 1.23; three times the largest.
+joint_criteria_tolerance(name) = name === :multi ? 3.1 + platform_tol(0.6) : 1.8 + platform_tol(4.0)
 
 # A golden's criterion (of its `dic` or `waic`) by the package's name, and
 # the package's local values with `missing` as NaN, as the goldens have R's NA.

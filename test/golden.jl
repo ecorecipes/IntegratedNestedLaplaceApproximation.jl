@@ -599,9 +599,11 @@ const STANDALONE_FLAT = Dict(
     "control_inla_nostupid" => (theta = 1.0, deviance = 10.0),                       # 0.35; DIC 3.3, WAIC 1.0
     # INLAjoint's joint models: the baselines' precisions, flat (their sds on
     # the user's scale), and with them a baseline's quantiles and the
-    # selection's means
-    "joint_multi" => (hyper = 20.0, summary = 1.5, mlik = 0.6),                      # 6.7, 0.49, 0.19
-    "joint_cv_cs" => (hyper = 1.2,),                                                 # 0.39
+    # selection's means. Off the reference platform BFGS stops elsewhere on
+    # them (θ̂ 0.035 to 0.142 sds away in `multi`, 0.073 to 0.118 in `cv_cs`,
+    # on GitHub's runners, 2026-12-07): three times the largest.
+    "joint_multi" => (hyper = 20.0, summary = 1.5, mlik = 0.6, theta = 0.15 + platform_tol(0.3)),  # 6.7, 0.49, 0.19
+    "joint_cv_cs" => (hyper = 1.2, theta = 0.15 + platform_tol(0.2)),                             # 0.39
 )
 standalone_tolerances(name) = get(STANDALONE_FLAT, name, (;))
 
