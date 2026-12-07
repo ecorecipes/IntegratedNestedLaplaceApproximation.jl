@@ -75,7 +75,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -171,7 +172,7 @@ summary(fit_poisson)
 ```
 
     Time used:
-        Pre = 0.675, Running = 2.13, Post = 0.426, Total = 3.23 
+        Pre = 20, Running = 5.75, Post = 1.15, Total = 26.9 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  8.156 0.103      7.955    8.156      8.358  8.156   0
@@ -337,10 +338,35 @@ negative binomial model by 167. DIC and WAIC assess the fit of each
 count given the latent field, here the level of its day, which in the
 Poisson model is fitted to that count; with an effective parameter for
 nearly every count, they do not penalise the model enough for it (Millar
-2009). The CPO predicts a day’s count from all the others, with the
-day’s level between those of the days on either side, which the Poisson
-model’s level follows closely. The marginal likelihood is the
-probability of the counts in their order,
+2009). The same makes the Poisson model’s CPOs, which R-INLA computes
+from the fit to all the data, far too large, though it flags none of
+them. Refits without a count, as `inla.cpo()` makes them (here by hand,
+for three days, in R-INLA’s classic mode; see the model criteria
+vignette), give CPOs six to twenty times smaller:
+
+``` r
+days <- c(448, 185, 98)
+fit_classic <- inla(level_rw1, family = "poisson", data = bikes, control.compute = list(cpo = TRUE),
+                    control.predictor = list(compute = TRUE, link = 1), inla.mode = "classic")
+refitted <- sapply(days, function(i) {
+    refit <- inla(level_rw1, family = "poisson", data = bikes, control.compute = list(cpo = TRUE),
+                  control.predictor = list(compute = TRUE, link = 1), inla.mode = "classic",
+                  control.expert = list(cpo.manual = TRUE, cpo.idx = i),
+                  control.mode = list(result = fit_classic, restart = TRUE))
+    refit$cpo$cpo[i]
+})
+data.frame(day = days, cpo = fit_poisson$cpo$cpo[days], refitted = refitted)
+```
+
+      day          cpo     refitted
+    1 448 0.0007428450 3.633388e-05
+    2 185 0.0008835880 4.834844e-05
+    3  98 0.0008384487 1.336913e-04
+
+The Julia vignette’s CPOs of the Poisson model, which agree with such
+refits, give it an LPML of $-6068$, so that LPML favours the negative
+binomial model, as the marginal likelihood does. The marginal likelihood
+is the probability of the counts in their order,
 $p(y_1)\, p(y_2 \mid y_1) \cdots p(y_n \mid y_1, \dots, y_{n-1})$, a
 product of forecasts one day ahead, as the model would be used.
 
@@ -521,13 +547,15 @@ Samples from the joint posterior of the linear predictor and the
 hyperparameters (`inla.posterior.sample`, which needs `config = TRUE` in
 the fit), each with a count drawn from the likelihood, give predictive
 intervals for the counts; the last line counts the week’s rentals inside
-them:
+them. The sampler chooses the integration points with R’s random numbers
+and draws the latent field with the INLA program’s, so `set.seed()` and
+the argument `seed` together make the samples reproducible:
 
 ``` r
 predictive_interval <- function(fit, family) {
+    set.seed(33)
     draws <- inla.posterior.sample(4000, fit, selection = list(Predictor = test), seed = 33L)
     mu <- sapply(draws, function(draw) exp(draw$latent[, 1]))
-    set.seed(33)
     counts <- if (family == "poisson") {
         rpois(length(mu), mu)
     } else {
@@ -542,13 +570,13 @@ intervals[["negative binomial"]]
 ```
 
              2.5%    97.5%
-    [1,] 1487.950 4073.075
-    [2,]  777.000 2118.025
-    [3,] 1495.950 4078.050
-    [4,] 1808.800 4984.225
-    [5,] 1703.975 4760.050
-    [6,] 1565.975 4350.075
-    [7,] 1615.925 4631.125
+    [1,] 1472.875 4079.100
+    [2,]  759.975 2112.025
+    [3,] 1450.925 4012.300
+    [4,] 1838.975 4923.025
+    [5,] 1706.975 4777.225
+    [6,] 1554.950 4373.000
+    [7,] 1652.950 4783.425
 
 ``` r
 sapply(intervals, function(i) sum(bikes$cnt[test] >= i[, 1] & bikes$cnt[test] <= i[, 2]))
@@ -743,7 +771,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -800,7 +828,7 @@ In this vignette we:
     its level take up the overdispersion of the counts.
 2.  Fitted the negative binomial model, with a smooth level, and
     compared the models by DIC, WAIC, LPML and the marginal likelihood,
-    which disagree.
+    which disagree, with refits to check the CPOs.
 3.  Separated the weekly and annual cycles of the rentals, and replaced
     the random walk by an AR(1) level with growth between the years.
 4.  Forecast a held-out week from one fit and one day ahead from refits,

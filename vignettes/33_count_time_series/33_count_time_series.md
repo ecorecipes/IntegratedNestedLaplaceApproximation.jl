@@ -173,9 +173,9 @@ fit_poisson = inla(level_rw1, bikes; family = Poisson(), control_predictor = (li
        2 │ Precision for day  40135.5     27240.2        9148.86    33445.1      1
                                                                    2 columns omitted
 
-    log marginal likelihood: -6232.229610614125 (integration), -6232.206487433761 (Gaussian)
-    DIC: 8726.944716922271 (effective parameters 658.6207281623247)
-    WAIC: 8823.439415856426 (effective parameters 471.45697439797465)
+    log marginal likelihood: -6232.229610615401 (integration), -6232.206487443705 (Gaussian)
+    DIC: 8726.944716948503 (effective parameters 658.6207281745164)
+    WAIC: 8823.439416149458 (effective parameters 471.4569745440422)
 
 ## Results
 
@@ -225,7 +225,7 @@ fit_poisson.summary_hyperpar
 (effective_parameters = fit_poisson.dic.p_eff, counts = n - length(test))
 ```
 
-    (effective_parameters = 658.6207281623247, counts = 724)
+    (effective_parameters = 658.6207281745164, counts = 724)
 
 The level’s posterior precision is about 12.7, so that from one day to
 the next it moves with a standard deviation of about
@@ -304,21 +304,44 @@ model_criteria(["Poisson" => fit_poisson, "negative binomial" => fit_negbin])
 | Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML |
 |---:|:---|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Poisson | -6232.2 | 8726.9 | 658.6 | 8823.4 | -5039.1 |
-| 2 | negative binomial | -6064.8 | 11931.6 | 82.6 | 11883.6 | -5962.0 |
+| 1 | Poisson | -6232.2 | 8726.9 | 658.6 | 8823.4 | -6068.0 |
+| 2 | negative binomial | -6064.8 | 11931.6 | 82.6 | 11883.6 | -5967.6 |
 
 </div>
 
 The criteria disagree. DIC and WAIC favour the Poisson model by about
-3,000, and LPML by 923, while the marginal likelihood favours the
-negative binomial model by 167. DIC and WAIC assess the fit of each
-count given the latent field, here the level of its day, which in the
-Poisson model is fitted to that count; with an effective parameter for
-nearly every count, they do not penalise the model enough for it (Millar
-2009). The CPO predicts a day’s count from all the others, with the
-day’s level between those of the days on either side, which the Poisson
-model’s level follows closely. The marginal likelihood is the
-probability of the counts in their order,
+3,000, while LPML favours the negative binomial model by 100, and the
+marginal likelihood by 167. DIC and WAIC assess the fit of each count
+given the latent field, here the level of its day, which in the Poisson
+model is fitted to that count; with an effective parameter for nearly
+every count, they do not penalise the model enough for it (Millar 2009).
+The same makes the Poisson model’s CPOs hard to compute from the fit to
+all the data: all 724 are flagged as failures, and take the CPO of the
+Gaussian approximation without the count instead (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
+Refits without the count (`refit_cpo`, for three days here) agree with
+them:
+
+``` julia
+days = [448, 185, 98]
+refits = refit_cpo(fit_poisson; idx = days)
+DataFrame(day = days, cpo = fit_poisson.cpo.cpo[days], refitted = refits.cpo.cpo[days])
+```
+
+<div><div style = "float: left;"><span>3×3 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+
+| Row |   day |         cpo |    refitted |
+|----:|------:|------------:|------------:|
+|     | Int64 |    Float64? |    Float64? |
+|   1 |   448 |  4.44633e-5 |  4.42815e-5 |
+|   2 |   185 |  6.18606e-5 |  6.16004e-5 |
+|   3 |    98 | 0.000127724 | 0.000128135 |
+
+</div>
+
+R-INLA’s CPOs, from the fit, are six to seventeen times larger, and give
+the Poisson model the better LPML (see the R vignette). The marginal
+likelihood is the probability of the counts in their order,
 $p(y_1)\, p(y_2 \mid y_1) \cdots p(y_n \mid y_1, \dots, y_{n-1})$, a
 product of forecasts one day ahead, as the model would be used.
 
@@ -414,9 +437,9 @@ model_criteria(["Poisson" => fit_poisson, "negative binomial" => fit_negbin,
 | Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML |
 |---:|:---|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Poisson | -6232.2 | 8726.9 | 658.6 | 8823.4 | -5039.1 |
-| 2 | negative binomial | -6064.8 | 11931.6 | 82.6 | 11883.6 | -5962.0 |
-| 3 | negative binomial, AR(1) level | -6072.6 | 11927.6 | 89.2 | 11903.7 | -5959.7 |
+| 1 | Poisson | -6232.2 | 8726.9 | 658.6 | 8823.4 | -6068.0 |
+| 2 | negative binomial | -6064.8 | 11931.6 | 82.6 | 11883.6 | -5967.6 |
+| 3 | negative binomial, AR(1) level | -6072.6 | 11927.6 | 89.2 | 11903.7 | -5966.5 |
 
 </div>
 
@@ -736,7 +759,7 @@ In this vignette we:
     its level take up the overdispersion of the counts.
 2.  Fitted the negative binomial model, with a smooth level, and
     compared the models by DIC, WAIC, LPML and the marginal likelihood,
-    which disagree.
+    which disagree, with refits to check the CPOs.
 3.  Separated the weekly and annual cycles of the rentals, and replaced
     the random walk by an AR(1) level with growth between the years.
 4.  Forecast a held-out week from one fit and one day ahead from refits,
