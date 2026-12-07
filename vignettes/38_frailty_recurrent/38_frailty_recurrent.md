@@ -139,7 +139,7 @@ fit_weibull = inla(formula, kidney; family = weibull, dic = true, waic = true)
 fit_independent = inla(formula0, kidney; family = weibull, dic = true, waic = true)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean         sd         0.025quant  0.5quant     0.975quan ⋯
@@ -499,16 +499,8 @@ formula_joint = @inlaformula(Y ~ 0 + mu1 + female_r + chemo_r + dukesC_r + dukes
 
     @inlaformula(Y ~ 0 + mu1 + female_r + chemo_r + dukesC_r + dukesD_r + mu2 + female_d + chemo_d + dukesC_d + dukesD_d + f(id1, frailty) + f(id2, association))
 
-The package’s default numerics do not fit this model reliably yet: their
-optimisation of the hyperparameters stops at different points from
-different starts, all below R-INLA’s mode. The fit therefore uses
-`INLACompat()`, which reproduces R-INLA’s approximations, and needs the
-companion package INLACompatGPL (Frost 2026a):
-
 ``` julia
-using INLACompatGPL
-compat = INLACompat()
-fit_joint = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true, numerics = compat)
+fit_joint = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true)
 fit_joint.summary_fixed
 ```
 
@@ -517,16 +509,16 @@ fit_joint.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | mu1 | -1.15987 | 0.166493 | -1.49393 | -1.15723 | -0.840658 | -1.15717 | 6.01929e-8 |
-| 2 | female_r | -0.462236 | 0.139961 | -0.737407 | -0.462061 | -0.188072 | -0.462063 | 1.44604e-9 |
-| 3 | chemo_r | -0.137673 | 0.14463 | -0.421384 | -0.13772 | 0.146295 | -0.137722 | 1.18018e-9 |
-| 4 | dukesC_r | 0.432609 | 0.164848 | 0.110301 | 0.432188 | 0.757318 | 0.432189 | 2.61515e-9 |
-| 5 | dukesD_r | 1.61924 | 0.194837 | 1.24172 | 1.61755 | 2.0063 | 1.61751 | 1.81925e-8 |
-| 6 | mu2 | -5.06486 | 0.491772 | -6.06675 | -5.04849 | -4.14669 | -5.04595 | 3.02287e-7 |
-| 7 | female_d | -0.300205 | 0.244305 | -0.782055 | -0.299462 | 0.177386 | -0.299471 | 5.79441e-9 |
-| 8 | chemo_d | 1.0101 | 0.265644 | 0.501728 | 1.00544 | 1.54477 | 1.00535 | 7.26636e-8 |
-| 9 | dukesC_d | 1.65391 | 0.361549 | 0.952975 | 1.65091 | 2.372 | 1.65092 | 1.7701e-8 |
-| 10 | dukesD_d | 4.29931 | 0.44346 | 3.47227 | 4.28389 | 5.20756 | 4.21484 | 2.89746e-7 |
+| 1 | mu1 | -1.16007 | 0.166514 | -1.494 | -1.15742 | -0.840973 | -1.152 | 0.000708078 |
+| 2 | female_r | -0.46226 | 0.139968 | -0.737312 | -0.462084 | -0.188213 | -0.46174 | 1.56382e-5 |
+| 3 | chemo_r | -0.137595 | 0.144639 | -0.421186 | -0.137643 | 0.146257 | -0.137743 | 1.20429e-5 |
+| 4 | dukesC_r | 0.43279 | 0.164862 | 0.11061 | 0.432368 | 0.757371 | 0.431531 | 2.98493e-5 |
+| 5 | dukesD_r | 1.61994 | 0.194858 | 1.24252 | 1.61826 | 2.00679 | 1.61483 | 0.000210014 |
+| 6 | mu2 | -5.06875 | 0.492059 | -6.06975 | -5.05283 | -4.14953 | -5.01489 | 0.0028412 |
+| 7 | female_d | -0.300359 | 0.244439 | -0.782252 | -0.299611 | 0.177253 | -0.29815 | 6.00289e-5 |
+| 8 | chemo_d | 1.01116 | 0.265785 | 0.502725 | 1.00651 | 1.54576 | 0.99704 | 0.000865514 |
+| 9 | dukesC_d | 1.65479 | 0.361687 | 0.953933 | 1.65179 | 2.3728 | 1.64583 | 0.000211986 |
+| 10 | dukesD_d | 4.30247 | 0.443748 | 3.47473 | 4.28731 | 5.21019 | 4.2526 | 0.00299416 |
 
 </div>
 
@@ -539,10 +531,10 @@ fit_joint.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | alpha parameter for weibullsurv | 0.660712 | 0.0261084 | 0.610709 | 0.660228 | 0.713491 | 0.659331 |
-| 2 | alpha parameter for weibullsurv\[2\] | 1.22713 | 0.121882 | 1.00613 | 1.22064 | 1.48555 | 1.20681 |
-| 3 | Precision for id1 | 1.50047 | 0.27625 | 1.03477 | 1.47411 | 2.11866 | 1.42035 |
-| 4 | Beta for id2 | 1.24872 | 0.238735 | 0.78326 | 1.24717 | 1.72324 | 1.24069 |
+| 1 | alpha parameter for weibullsurv | 0.660694 | 0.0261033 | 0.610783 | 0.660275 | 0.713087 | 0.659556 |
+| 2 | alpha parameter for weibullsurv\[2\] | 1.22681 | 0.121785 | 1.00528 | 1.22087 | 1.48215 | 1.20916 |
+| 3 | Precision for id1 | 1.49968 | 0.27612 | 1.03626 | 1.47276 | 2.11439 | 1.41885 |
+| 4 | Beta for id2 | 1.24984 | 0.239117 | 0.784307 | 1.2485 | 1.72159 | 1.24413 |
 
 </div>
 
@@ -577,25 +569,28 @@ frailty in the hazard of death.
 
 The [R vignette](R/38_frailty_recurrent.qmd) fits the models with
 R-INLA’s official build and with the forked build that carries the fixes
-of the R-INLA bugs that this package fixes. Here the models are also
-fitted with `INLACompat()`, as the joint model was:
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA’s approximations and needs
+the companion package INLACompatGPL (Frost 2026a):
 
 ``` julia
+using INLACompatGPL
 include("../comparison.jl")
+compat = INLACompat()
 fit_weibull_compat = inla(formula, kidney; family = weibull, dic = true, waic = true, numerics = compat)
 comparison_table(fit_weibull, fit_weibull_compat, "weibull")
 ```
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | -5.1797 (0.9131) | -5.1789 (0.9129) | -5.1805 (0.9128) | -5.1797 (0.9129) |
-| age | 0.0026791 (0.01236) | 0.0026783 (0.01236) | 0.0026792 (0.01236) | 0.0026788 (0.01236) |
-| sex | -1.6863 (0.3909) | -1.6862 (0.3907) | -1.6867 (0.3908) | -1.6864 (0.3908) |
-| dis1 | 1.233 (0.6803) | 1.2326 (0.6803) | 1.2329 (0.6804) | 1.2327 (0.6803) |
-| dis2 | 1.3074 (0.6279) | 1.3071 (0.6279) | 1.3074 (0.628) | 1.3072 (0.628) |
-| dis3 | 1.7696 (0.6481) | 1.7692 (0.6482) | 1.7697 (0.6482) | 1.7695 (0.6482) |
-| alpha parameter for weibullsurv | 1.0472 (0.1452) | 1.0472 (0.1452) | 1.0479 (0.1454) | 1.0475 (0.1453) |
-| Precision for ID | 24.61 (78.99) | 24.563 (77.08) | 24.172 (75.16) | 24.418 (76.39) |
+| (Intercept) | -5.1797 (0.9131) | -5.179 (0.9129) | -5.1805 (0.9128) | -5.179 (0.9129) |
+| age | 0.0026791 (0.01236) | 0.0026784 (0.01236) | 0.0026792 (0.01236) | 0.0026784 (0.01236) |
+| sex | -1.6863 (0.3909) | -1.6862 (0.3908) | -1.6867 (0.3908) | -1.6862 (0.3908) |
+| dis1 | 1.233 (0.6803) | 1.2326 (0.6803) | 1.2329 (0.6804) | 1.2326 (0.6803) |
+| dis2 | 1.3074 (0.6279) | 1.3071 (0.6279) | 1.3074 (0.628) | 1.3071 (0.6279) |
+| dis3 | 1.7696 (0.6481) | 1.7693 (0.6482) | 1.7697 (0.6482) | 1.7693 (0.6482) |
+| alpha parameter for weibullsurv | 1.0472 (0.1452) | 1.0471 (0.1452) | 1.0479 (0.1454) | 1.0471 (0.1452) |
+| Precision for ID | 24.61 (78.99) | 24.713 (77.9) | 24.172 (75.16) | 24.713 (77.9) |
 | log marginal likelihood | -357.71 | -358.24 | -354.85 | -358.24 |
 
 ``` julia
@@ -622,7 +617,7 @@ comparison_table(fit_gamma, fit_gamma_compat, "gamma")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| a0 | -0.73067 (0.1393) | -0.73068 (0.1393) | -0.73068 (0.1393) | -0.73068 (0.1393) |
+| a0 | -0.73067 (0.1393) | -0.73069 (0.1393) | -0.73068 (0.1393) | -0.73069 (0.1393) |
 | female | -0.49565 (0.1266) | -0.49566 (0.1266) | -0.49566 (0.1266) | -0.49566 (0.1266) |
 | chemo | -0.20926 (0.1302) | -0.20927 (0.1302) | -0.20927 (0.1302) | -0.20927 (0.1302) |
 | dukesC | 0.35608 (0.1463) | 0.35609 (0.1463) | 0.35609 (0.1463) | 0.35609 (0.1463) |
@@ -632,61 +627,47 @@ comparison_table(fit_gamma, fit_gamma_compat, "gamma")
 | log marginal likelihood | -2998.11 | -2998.55 | -2995.16 | -2998.55 |
 
 ``` julia
-function compat_table(fit, name)
-    official, forked = (rinla_results(build)["fits"][name] for build in ("official", "fixes"))
-    rows = DataFrame(quantity = String[], julia = String[], compat = String[], official = String[], forked = String[])
-    for (part, table) in (("fixed", fit.summary_fixed), ("hyperpar", fit.summary_hyperpar))
-        for (k, q) in enumerate(table.name)
-            push!(rows, (q, "—", entry(table.mean[k], table.sd[k]), rinla_entry(official[part], q),
-                         rinla_entry(forked[part], q)))
-        end
-    end
-    mlik(x) = @sprintf("%.2f", x)
-    push!(rows, ("log marginal likelihood", "—", mlik(fit.mlik.integration), mlik(official["mlik"]["integration"]),
-                 mlik(forked["mlik"]["integration"])))
-    return ComparisonTable(rows)
-end
-compat_table(fit_joint, "joint")
+fit_joint_compat = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true,
+                        numerics = compat)
+comparison_table(fit_joint, fit_joint_compat, "joint")
 ```
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| mu1 | — | -1.1599 (0.1665) | -1.16 (0.1665) | -1.1599 (0.1665) |
-| female_r | — | -0.46224 (0.14) | -0.46227 (0.14) | -0.46224 (0.14) |
-| chemo_r | — | -0.13767 (0.1446) | -0.13761 (0.1446) | -0.13767 (0.1446) |
-| dukesC_r | — | 0.43261 (0.1648) | 0.43271 (0.1648) | 0.43261 (0.1648) |
-| dukesD_r | — | 1.6192 (0.1948) | 1.6197 (0.1948) | 1.6192 (0.1948) |
-| mu2 | — | -5.0649 (0.4918) | -5.0674 (0.4917) | -5.0649 (0.4918) |
-| female_d | — | -0.3002 (0.2443) | -0.30029 (0.2444) | -0.3002 (0.2443) |
-| chemo_d | — | 1.0101 (0.2656) | 1.0109 (0.2657) | 1.0101 (0.2656) |
-| dukesC_d | — | 1.6539 (0.3615) | 1.6545 (0.3616) | 1.6539 (0.3615) |
-| dukesD_d | — | 4.2993 (0.4435) | 4.3013 (0.4434) | 4.2993 (0.4435) |
-| alpha parameter for weibullsurv | — | 0.66071 (0.02611) | 0.6607 (0.02611) | 0.66071 (0.02611) |
-| alpha parameter for weibullsurv\[2\] | — | 1.2271 (0.1219) | 1.2269 (0.1216) | 1.2271 (0.1219) |
-| Precision for id1 | — | 1.5005 (0.2762) | 1.5001 (0.2761) | 1.5005 (0.2762) |
-| Beta for id2 | — | 1.2487 (0.2387) | 1.2489 (0.2389) | 1.2487 (0.2387) |
-| log marginal likelihood | — | -880.01 | -873.23 | -880.01 |
+| mu1 | -1.1601 (0.1665) | -1.1599 (0.1665) | -1.16 (0.1665) | -1.1599 (0.1665) |
+| female_r | -0.46226 (0.14) | -0.46226 (0.14) | -0.46227 (0.14) | -0.46226 (0.14) |
+| chemo_r | -0.1376 (0.1446) | -0.13771 (0.1446) | -0.13761 (0.1446) | -0.13771 (0.1446) |
+| dukesC_r | 0.43279 (0.1649) | 0.43252 (0.1649) | 0.43271 (0.1648) | 0.43252 (0.1649) |
+| dukesD_r | 1.6199 (0.1949) | 1.6189 (0.1949) | 1.6197 (0.1948) | 1.6189 (0.1949) |
+| mu2 | -5.0688 (0.4921) | -5.0601 (0.4921) | -5.0674 (0.4917) | -5.0601 (0.4921) |
+| female_d | -0.30036 (0.2444) | -0.30001 (0.2442) | -0.30029 (0.2444) | -0.30001 (0.2442) |
+| chemo_d | 1.0112 (0.2658) | 1.0087 (0.2656) | 1.0109 (0.2657) | 1.0087 (0.2656) |
+| dukesC_d | 1.6548 (0.3617) | 1.6529 (0.3615) | 1.6545 (0.3616) | 1.6529 (0.3615) |
+| dukesD_d | 4.3025 (0.4437) | 4.2954 (0.4436) | 4.3013 (0.4434) | 4.2954 (0.4436) |
+| alpha parameter for weibullsurv | 0.66069 (0.0261) | 0.66071 (0.02611) | 0.6607 (0.02611) | 0.66071 (0.02611) |
+| alpha parameter for weibullsurv\[2\] | 1.2268 (0.1218) | 1.2277 (0.1225) | 1.2269 (0.1216) | 1.2277 (0.1225) |
+| Precision for id1 | 1.4997 (0.2761) | 1.5008 (0.2765) | 1.5001 (0.2761) | 1.5008 (0.2765) |
+| Beta for id2 | 1.2498 (0.2391) | 1.2477 (0.2383) | 1.2489 (0.2389) | 1.2477 (0.2383) |
+| log marginal likelihood | -877.79 | -880.01 | -873.23 | -880.01 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
-their DIC and WAIC: those of the joint model, the readmission models and
-the kidney models without a frailty and with the Cox baseline. The
-kidney model with a frailty and a Weibull baseline it reproduces only to
-within 0.014 posterior standard deviations, in the long tail of the
-frailty’s precision; with the kind of disease as a factor, its Newton
-iterations fail at one of the design’s points, where R-INLA’s succeed.
-The official build differs from the forked one by up to 0.02 posterior
-standard deviations, and its log marginal likelihoods are 3.39 higher
-for each Weibull shape, through the differences that the R vignette’s
-section “Official and forked R-INLA” describes. The default numerics
-differ from R-INLA by up to 0.015 posterior standard deviations for the
-readmission models, and by more for the kidney models, whose posteriors
-are awkward: by up to 0.75 in the summaries of the Cox model’s frailty
-precision, whose posterior has a very long right tail, and by 0.36 in
-the upper quantile of the Weibull shape of the model without a frailty,
-whose PC prior has a kink at 1, close to the posterior. Their log
-marginal likelihoods differ from R-INLA’s by −0.14 to 0.64, as R-INLA’s
-estimate includes an offset that depends on its integration design (see
-[numerics and
+their DIC and WAIC: these four, and the kidney models without a frailty
+and with the Cox baseline. The official build differs from the forked
+one by up to 0.04 posterior standard deviations, and its log marginal
+likelihoods are 3.39 higher for each Weibull shape, through the
+differences that the R vignette’s section “Official and forked R-INLA”
+describes. The default numerics differ from R-INLA by up to 0.015
+posterior standard deviations for the models of the readmissions alone,
+and by 0.06 for the joint model, in the upper tail of the death model’s
+Weibull shape. They differ by more for the kidney models, whose
+posteriors are awkward: by up to 0.75 in the summaries of the Cox
+model’s frailty precision, whose posterior has a very long right tail,
+and by 0.37 in the upper quantile of the Weibull shape of the model
+without a frailty, whose PC prior has a kink at 1, close to the
+posterior. Their log marginal likelihoods differ from R-INLA’s by -0.14
+to 0.64 for the single models, and by 2.2 for the joint model, with four
+hyperparameters, as R-INLA’s estimate includes an offset that depends on
+its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

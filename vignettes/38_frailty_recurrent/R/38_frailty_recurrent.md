@@ -77,7 +77,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -564,7 +565,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff-audit"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -588,8 +589,8 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 |                         | weibull | independent |      cox | recurrent |   gamma |   joint |
 |:------------------------|--------:|------------:|---------:|----------:|--------:|--------:|
 | log marginal likelihood | 3.4e+00 |     3.4e+00 | -9.8e-08 |   3.4e+00 | 3.4e+00 | 6.8e+00 |
-| fixed effects (sd)      | 9.1e-04 |     7.4e-05 |  5.9e-06 |   1.1e-05 | 8.4e-06 | 5.1e-03 |
-| hyperparameters (sd)    | 1.6e-02 |     4.5e-04 |  1.9e-06 |   5.7e-05 | 6.0e-05 | 2.5e-03 |
+| fixed effects (sd)      | 1.6e-03 |     1.8e-04 |  5.9e-06 |   1.2e-05 | 2.9e-05 | 1.5e-02 |
+| hyperparameters (sd)    | 3.5e-02 |     1.1e-03 |  1.9e-06 |   5.5e-05 | 7.5e-05 | 7.3e-03 |
 
 The models differ little. The log marginal likelihoods of the models
 with a Weibull baseline are higher by
@@ -600,13 +601,23 @@ prior on the shape adds $\lambda$ where its density has $\log \lambda$
 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
 Through the rounding of R-INLA’s optimisation, the constant also moves
 the joint model’s summaries by up to 5e-3 posterior standard deviations,
-as a refit with the official program plus that fix shows. The kidney
-model with a frailty differs by up to 0.02 posterior standard
-deviations, in the summaries of the frailty’s precision, whose posterior
-is flat with a long right tail; refits with the official program plus
-one fix differ from both builds by as much, so that the difference comes
-from the path of R-INLA’s optimisation over this flat posterior rather
-than from one fix. The other differences are in the last digits.
+as a refit with the official program plus that fix shows. As refits with
+the official program plus one fix, and with earlier forks, show, two
+more fixes account for the larger differences. The fix of the censored
+terms of survival likelihoods, which the forked build takes from the log
+survival function rather than from differences of the distribution
+function ([R-INLA bug
+126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)),
+moves the joint model by 0.01 posterior standard deviations, and the
+kidney model with a frailty by 0.02, in the summaries of the frailty’s
+precision, whose posterior is flat with a long right tail. That model
+also moves by 0.03 through a portability bug of the official macOS build
+([R-INLA bug
+054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+with the default `cmin = -Inf` it takes the adaptive step of the
+likelihood’s finite differences that other builds take only for
+`cmin = Inf`. The other differences are below 2e-3 posterior standard
+deviations.
 
 ## Summary
 
