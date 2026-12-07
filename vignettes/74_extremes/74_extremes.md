@@ -430,15 +430,14 @@ prior matters. The posterior of $\xi$ moves away from the base model,
 $\xi = 0$, a Gumbel tail, to a mean of 0.12, but with a 95% credible
 interval from 0.02 to 0.29
 (<a href="#fig-calder-tail" class="quarto-xref">Figure 4</a>). The
-figure draws the posterior density of $\xi$ from that of its internal
-parameter, $\theta = \operatorname{logit}(2\xi)$, transformed with
-`transform_marginal`, and the prior’s density on the scale of $\xi$ from
-`UserScale`.
+figure draws the posterior density of $\xi$, the fit’s marginal of it
+(`marginals_hyperpar`), from that of its internal parameter,
+$\theta = \operatorname{logit}(2\xi)$, and the prior’s density on the
+scale of $\xi$ from `UserScale`.
 
 ``` julia
 ξ = range(0.001, 0.499; length = 300)
-tail_marginal = transform_marginal(θ -> 0.5 / (1 + exp(-θ)),
-                                   fit_calder.internal_marginals_hyperpar["intern tail for BGEV observations"])
+tail_marginal = fit_calder.marginals_hyperpar["tail for BGEV observations"]
 plot(ξ, pdf.(Ref(tail_marginal), ξ); label = "posterior", xlabel = "ξ", ylabel = "density", size = (700, 350))
 plot!(ξ, pdf.(UserScale(PCGevTail(7, 0, 0.5)), ξ); label = "prior", linestyle = :dash)
 ```
