@@ -86,7 +86,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -665,7 +666,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-3a8d374"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -697,23 +698,28 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-|                         |  robins | constant |    stack | components |
-|:------------------------|--------:|---------:|---------:|-----------:|
-| log marginal likelihood |       0 |  1.7e-01 | -1.9e-06 |   -1.9e-06 |
-| fixed effects (sd)      |       — |  6.1e-02 |  6.0e-08 |    6.0e-08 |
-| hyperparameters (sd)    | 6.1e-03 |  2.5e-01 |  1.1e-06 |    1.1e-06 |
+|                         |  robins | constant |   stack | components |
+|:------------------------|--------:|---------:|--------:|-----------:|
+| log marginal likelihood |       0 |  1.7e-01 | 3.6e-06 |    3.6e-06 |
+| fixed effects (sd)      |       — |  6.1e-02 | 4.5e-06 |    4.5e-06 |
+| hyperparameters (sd)    | 6.1e-03 |  2.5e-01 | 1.2e-05 |    1.2e-05 |
 
 The forked builds reproduce the official builds’ fits of the robins’
 model and of the simulated data to within 0.007 posterior standard
-deviations, and the constant model’s to within 0.25. Two fixes explain
+deviations, and the constant model’s to within 0.25. Three fixes explain
 the differences. The skewness correction of the hyperparameters’
 standard deviations starts one of its evaluations of their posterior
 from a stale latent field ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program plus that fix reproduces the forked build’s fits of
-the robins’ model and of the simulated data. The constant model’s
-difference comes from a portability bug of R-INLA’s official macOS build
-([R-INLA bug
+the official program plus that fix reproduces the forked build’s fit of
+the robins’ model, and its fits of the simulated data to 1.1e-5
+posterior standard deviations, which the forked build’s log posterior of
+the hyperparameters for Gaussian data moves: it takes it from the log
+densities at the mode, where the official build sums an expansion whose
+terms cancel and lose digits ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+The constant model’s difference comes from a portability bug of R-INLA’s
+official macOS build ([R-INLA bug
 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
 with the default `cmin = -Inf` it takes the adaptive step of the
 likelihood’s finite differences that other builds take only for
