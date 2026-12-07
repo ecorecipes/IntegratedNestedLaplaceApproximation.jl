@@ -1,0 +1,385 @@
+---
+title: "Posterior marginals, transformations and posterior sampling in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+INLA's main output is the posterior marginal distribution of each
+parameter. A marginal answers questions about one parameter at a time:
+its mean, its quantiles, the probability that it is negative. Questions
+about several parameters at once, such as the effect of a treatment that
+depends on a covariate, need their joint posterior. INLA gives it in two
+ways: joint samples from the approximation to the posterior, and an
+approximation of the joint distribution of a few chosen parameters
+[@rue2009approximate; @chiuchiolo2023joint].
+
+This vignette shows both, with a Poisson model of the numbers of epileptic
+seizures in a clinical trial [@thall1990some]. Patient $j$ has $y_{jk}$
+seizures in the two weeks before visit $k$, with a patient effect $b_j$
+and an observation effect $e_{jk}$ for the overdispersion:
+
+$$
+y_{jk} \sim \text{Poisson}(\mu_{jk}), \qquad
+\log \mu_{jk} = \beta_0 + \beta_1 B_j + \beta_2 T_j + \beta_3 (TB)_j
++ \beta_4 A_j + \beta_5 V_k + b_j + e_{jk},
+$$
+
+with $b_j \sim N(0, \sigma_b^2)$ and $e_{jk} \sim N(0, \sigma_e^2)$.
+
+| Term | Meaning |
+|:--|:--|
+| $B_j$ | the log of a quarter of the patient's baseline count, centred |
+| $T_j$, $(TB)_j$ | the treatment, and its product with $B_j$, centred |
+| $A_j$, $V_k$ | the log of the patient's age, and an indicator of the fourth visit, centred |
+| $\sigma_b$, $\sigma_e$ | standard deviations of the patient and observation effects |
+
+The vignette follows the sections on marginals and sampling of
+@gomezrubio2020bayesianinference [§2.6–2.7] and @krainski2019advanced
+[§1.5], and R-INLA's vignettes on functions of posterior samples
+[@rue2023inla] and on joint marginals [@chiuchiolo2023approximating]. The
+model is the BUGS examples' "Epil" [@lunn2000winbugs], which
+@breslow1993approximate also fitted. It is fitted with R-INLA
+[@rue2026inla], an R [@rcoreteam2026r] package, and the figures are drawn
+with ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../04_posterior_marginals.qmd) fits the same model with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The data have a row for each of the 59 patients at each of 4 visits: the
+number of seizures `y`, the treatment `Trt` (progabide, 1, or placebo,
+0), the patient's seizure count in the 8 weeks before the trial `Base`,
+the patient's age `Age`, the indicator `V4` of the fourth visit, the
+patient `Ind` and the observation `rand`. The centred covariates of the
+model are those of R-INLA's version of the example: `ClBase4` is
+$\log(\text{Base}/4)$ centred, `CTrt` the treatment centred, `CBT` their
+product centred, `ClAge` the log of the age centred and `CV4` the fourth
+visit centred:
+
+```{r}
+epil <- read.csv("../epil.csv")
+head(epil, 5)
+```
+
+## The model
+
+Both random effects are iid, with penalised complexity priors on their
+standard deviations, $P(\sigma > 1) = 0.01$ [@simpson2017penalising]. The
+fixed effects have vague Gaussian priors:
+
+```{r}
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc) +
+    f(rand, model = "iid", hyper = pc)
+```
+
+## Fitting the model
+
+`control.compute = list(config = TRUE)` keeps what `inla.posterior.sample()`
+needs, and `selection` asks for the joint approximation of the treatment's
+two coefficients, $\beta_2$ and $\beta_3$, used below:
+
+```{r}
+fit <- inla(formula, family = "poisson", data = epil,
+            control.predictor = list(compute = TRUE),
+            control.compute = list(config = TRUE),
+            selection = list(CTrt = 1, CBT = 1))
+summary(fit)
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fit$summary.fixed
+```
+
+The baseline count raises the rate of seizures strongly ($\beta_1$). The
+treatment's coefficient $\beta_2$ is negative, and its 95% credible
+interval just excludes 0.
+
+### Hyperparameters
+
+```{r}
+fit$summary.hyperpar
+```
+
+### Random effects
+
+The first patients' effects $b_j$:
+
+```{r}
+head(fit$summary.random$Ind, 5)
+```
+
+### Fitted values
+
+The fitted values are the expected numbers of seizures $\mu_{jk}$ of the
+first patient at its four visits:
+
+```{r}
+head(fit$summary.fitted.values, 4)
+```
+
+## Marginals as distributions
+
+R-INLA stores each posterior marginal as a table of points and densities,
+here that of $\beta_2$, and its functions treat the table as a
+distribution:
+
+| R-INLA | Result |
+|:--|:--|
+| `inla.dmarginal` | the density |
+| `inla.pmarginal` | the distribution function |
+| `inla.qmarginal` | quantiles |
+| `inla.rmarginal` | random draws |
+| `inla.smarginal` | a smoothed table for plotting |
+
+```{r}
+beta2 <- fit$marginals.fixed$CTrt
+list(density_at_0 = inla.dmarginal(0, beta2), prob_negative = inla.pmarginal(0, beta2),
+     quartiles = inla.qmarginal(c(0.25, 0.5, 0.75), beta2))
+```
+
+The probability that $\beta_2 < 0$, that the treatment reduces the rate
+of seizures of a patient with the average (log) baseline count, is about
+0.99. Draws from the marginal follow its density:
+
+```{r}
+#| label: fig-beta2
+#| fig-cap: 'Posterior marginal of the treatment coefficient $\beta_2$, with a histogram of 10000 draws from it.'
+set.seed(1)
+draws <- data.frame(x = inla.rmarginal(10000, beta2))
+grid <- seq(inla.qmarginal(0.0005, beta2), inla.qmarginal(0.9995, beta2), length.out = 200)
+ggplot(draws, aes(x)) +
+    geom_histogram(aes(y = after_stat(density)), bins = 60, alpha = 0.3) +
+    geom_line(data = data.frame(x = grid, y = inla.dmarginal(grid, beta2)), aes(x, y), linewidth = 1) +
+    labs(x = expression(beta[2]), y = "density") +
+    theme_minimal()
+```
+
+## Transformed marginals
+
+`inla.tmarginal()` gives the marginal of a monotone function. The rate
+ratio of the treatment, for a patient with the average baseline count, is
+$\exp(\beta_2)$; the standard deviations of the random effects are
+$\tau^{-1/2}$:
+
+```{r}
+rate_ratio <- inla.tmarginal(exp, beta2)
+sigma_b <- inla.tmarginal(function(t) 1 / sqrt(t), fit$marginals.hyperpar[["Precision for Ind"]])
+sigma_e <- inla.tmarginal(function(t) 1 / sqrt(t), fit$marginals.hyperpar[["Precision for rand"]])
+t(sapply(list(rate_ratio = rate_ratio, sigma_b = sigma_b, sigma_e = sigma_e),
+         function(m) unlist(inla.zmarginal(m, silent = TRUE))))
+```
+
+## Joint posterior samples
+
+`inla.posterior.sample()` draws joint samples of the whole latent field
+and the hyperparameters from INLA's approximation of their posterior, and
+any function of them has a posterior sample too. The treatment's rate
+ratio depends on the baseline count: for a patient whose centred log
+baseline is $c$, it is $\exp(\beta_2 + \beta_3 c)$, since the product term
+changes by $c$ when the treatment does. Its posterior needs the joint
+posterior of $\beta_2$ and $\beta_3$. `inla.posterior.sample.eval()`
+evaluates a function of the effects, by name, on each sample:
+
+```{r}
+set.seed(2)
+samples <- inla.posterior.sample(4000, fit, seed = 2)
+centre <- mean(log(epil$Base / 4))
+base <- seq(5, 150, by = 5)
+ratio <- inla.posterior.sample.eval(function(...) exp(CTrt + CBT * (log(base / 4) - centre)), samples)
+at <- match(c(10, 30, 100), base)
+data.frame(baseline = c(10, 30, 100), median = unname(apply(ratio[at, ], 1, median)),
+           prob_reduction = unname(rowMeans(ratio[at, ] < 1)))
+```
+
+```{r}
+#| label: fig-ratio
+#| fig-cap: "Posterior median and 95% credible interval of the treatment's rate ratio against the baseline seizure count, from 4000 joint posterior samples."
+bands <- data.frame(base = base, lower = apply(ratio, 1, quantile, 0.025),
+                    middle = apply(ratio, 1, median), upper = apply(ratio, 1, quantile, 0.975))
+ggplot(bands, aes(base, middle)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25) +
+    geom_line(linewidth = 1) +
+    geom_hline(yintercept = 1, linetype = "dashed", colour = "grey") +
+    labs(x = "baseline count of seizures (8 weeks)", y = "rate ratio of the treatment") +
+    theme_minimal()
+```
+
+The treatment probably reduces the rate of seizures of patients with few
+seizures at baseline, but its effect on those with many is uncertain:
+$\beta_3$, the coefficient of the product, is positive.
+
+## Samples of the hyperparameters
+
+`inla.hyperpar.sample()` draws the hyperparameters alone, from the
+approximation to their joint posterior. Their transformations agree with
+the transformed marginals above, within Monte Carlo error:
+
+```{r}
+set.seed(3)
+theta <- inla.hyperpar.sample(4000, fit)
+sigma_samples <- data.frame(sigma_b = 1 / sqrt(theta[, "Precision for Ind"]),
+                            sigma_e = 1 / sqrt(theta[, "Precision for rand"]))
+sapply(sigma_samples, function(s) c(mean = mean(s), sd = sd(s), median = median(s)))
+```
+
+## Joint marginals
+
+The fit's `selection` holds the approximation of the joint posterior of
+the selected nodes [@chiuchiolo2023joint]: their means and covariance,
+with skew-normal margins. `summary()` gives its summaries, and
+`inla.tjmarginal()` the joint marginal of linear combinations, here
+$\beta_2 + \beta_3 c$ for a patient with a baseline count of 100:
+
+```{r}
+summary(fit$selection)
+```
+
+```{r}
+c100 <- log(100 / 4) - centre
+A <- matrix(c(1, c100), nrow = 1, dimnames = list("combination", NULL))
+combination <- inla.tjmarginal(jmarginal = fit, A = A)
+summary(combination)
+```
+
+Draws from the joint approximation give any function of the selected
+nodes, as `inla.rjmarginal.eval()` evaluates it on each draw. The rate
+ratio at a baseline count of 100 agrees with the joint posterior samples
+above:
+
+```{r}
+#| warning: false
+draws <- inla.rjmarginal(4000, fit)
+ratio_100 <- inla.rjmarginal.eval(function(...) exp(CTrt + CBT * c100), draws)
+c(joint_marginal = median(ratio_100), posterior_samples = median(ratio[match(100, base), ]))
+```
+
+## Official and forked R-INLA
+
+The fit above uses R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the model with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variables
+`INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes' README), and
+writes the summaries of both builds' fits for the Julia vignette's
+comparison.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(list(epil = fit), "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(epil) {
+    pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    fit <- inla(y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc) +
+                    f(rand, model = "iid", hyper = pc),
+                family = "poisson", data = epil, control.predictor = list(compute = TRUE),
+                control.compute = list(config = TRUE), selection = list(CTrt = 1, CBT = 1))
+    list(fits = list(epil = fit), build = rinla_build(),
+         selection = as.data.frame(summary(fit$selection)$matrix))
+}, epil = epil)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects, the hyperparameters, the fitted values
+and the joint approximation of the selection, in units of the forked
+build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+b <- forked$fits$epil
+selection <- as.data.frame(summary(fit$selection)$matrix)
+differences <- c("log marginal likelihood" = unname(fit$mlik[1, 1] - b$mlik[1, 1]),
+                 "fixed effects (sd)" = largest(fit$summary.fixed, b$summary.fixed),
+                 "hyperparameters (sd)" = largest(fit$summary.hyperpar, b$summary.hyperpar),
+                 "fitted values (sd)" = largest(fit$summary.fitted.values, b$summary.fitted.values),
+                 "selection (sd)" = largest(selection, forked$selection))
+knitr::kable(data.frame(difference = sprintf("%.1e", differences), row.names = names(differences)),
+             align = "r")
+```
+
+The two builds agree to within $7 \times 10^{-6}$ posterior standard
+deviations. Fits with the official program plus a single fix show that
+one fix explains all but about $10^{-8}$ of the differences: that of the
+skewness correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves the summaries of the hyperparameters and the log marginal
+likelihood, and through them those of the fixed effects, the fitted values
+and the joint approximation. Posterior samples are not compared: each
+build draws its own random numbers, so they differ by Monte Carlo error.
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a Poisson model with patient and observation random effects to
+   the numbers of seizures in an epilepsy trial.
+2. Used the posterior marginal of the treatment's coefficient as a
+   distribution: its density, distribution function, quantiles and draws.
+3. Transformed marginals into a rate ratio and standard deviations.
+4. Drew joint posterior samples, and from them found how the treatment's
+   rate ratio depends on the baseline count of seizures.
+5. Drew samples of the hyperparameters alone.
+6. Approximated the joint posterior of two coefficients, and computed a
+   linear combination of them and draws from it.
+7. Refitted the model with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

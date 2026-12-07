@@ -18,9 +18,9 @@ vignettes/**/*_files/libs/
 vignettes/**/*_files/figure-html/
 vignettes/**/*_files/figure-pdf/
 /test/reference/cloglike/
-# Shared libraries the R companion of vignette 21 compiles from its C code.
-vignettes/21_custom_likelihood/R/build/
 # R-INLA built from source (test/reference/build_inla): its compiler, build
 # trees and binaries live in BUILD_ROOT, outside the repository by default
 /test/reference/build_inla/build/
 /test/reference/build_inla/__pycache__/
+# Shared libraries that R vignettes compile from their C code.
+vignettes/*/R/build/

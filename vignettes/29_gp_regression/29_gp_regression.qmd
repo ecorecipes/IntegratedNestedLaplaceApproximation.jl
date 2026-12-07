@@ -1,0 +1,481 @@
+---
+title: "Gaussian process regression in one dimension"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A **Gaussian process** gives a smooth function a prior: the values of
+$f$ at any points are jointly Gaussian, with a covariance that decreases
+with the distance between them. With a Matérn covariance, the process is
+the solution of a stochastic partial differential equation (SPDE), and
+on a mesh of an interval it is represented by weights $w$ on basis
+functions $\psi_k$, which form a Gaussian Markov random field
+[@lindgren2011explicit]:
+
+$$
+y_i = f(x_i) + \varepsilon_i, \qquad
+f(x) = \sum_k \psi_k(x)\, w_k, \qquad
+w \sim N\{0, Q(\tau, \kappa)^{-1}\},
+$$
+
+with Gaussian errors $\varepsilon_i$. In one dimension, with
+$\alpha = 2$, the smoothness is $\nu = \alpha - 1/2 = 3/2$, the range,
+at which the correlation has fallen to about 0.13, is
+$\rho = \sqrt{8\nu}/\kappa$, and the standard deviation is
+$\sigma = 1/\sqrt{4 \kappa^3 \tau^2}$.
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$, $x_i$ | the response and the covariate of observation $i$ |
+| $f$ | a smooth function, a Gaussian process with a Matérn covariance |
+| $\psi_k$, $w_k$ | the mesh's basis functions and their weights |
+| $\tau$, $\kappa$ | the SPDE's parameters; $\rho$ and $\sigma$, the range and standard deviation of $f$ |
+| $\varepsilon_i$ | the measurement error |
+
+The vignette follows the Gaussian process regression chapter of
+@wang2018bayesian [ch. 8], whose examples are the strontium isotopes of
+fossil shells [@bralower1997mid; @chaudhuri1999sizer], the
+interpolation of a few points, and a smooth effect of age on the
+survival of larynx cancer patients [@kardaun1983statistical]; and the
+non-stationary smoothing of @faraway2020non, whose standard deviation and
+range vary along the interval [@yue2014bayesian]. Smoothing with the
+SPDE is also the subject of @gomezrubio2020bayesianinference [sec. 9.4].
+The models are fitted with integrated nested Laplace approximations
+[INLA, @rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla] and
+fmesher [@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/29_gp_regression.qmd) fits the
+same models with R-INLA.
+
+## Setup
+
+R's `seq(from, to, length.out = n)` places the knots of the R vignette's
+meshes; `rseq` computes the same numbers, which Julia's `range` can
+round differently in the last bit.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+rseq(from, to, n) = [from; [from + k * ((to - from) / (n - 1)) for k in 1:(n - 2)]; to]
+```
+
+## Data
+
+The fossil and larynx data are distributed with brinla under the GNU
+General Public License, so they are not part of this repository: the
+[R vignette](R/29_gp_regression.qmd) writes them to the CSV files read
+here (render it first).
+
+```{julia}
+fossil = CSV.read("fossil.csv", DataFrame)
+larynx = CSV.read("larynx.csv", DataFrame)
+fossil.y = (fossil.sr .- 0.7) .* 100
+(shells = nrow(fossil), men = nrow(larynx))
+```
+
+The ratio `sr` of strontium isotopes in 106 fossil shells varies with
+their age, in millions of years [@bralower1997mid]. As in the book, the
+response is $y = 100\,(\text{sr} - 0.7)$:
+
+```{julia}
+#| label: fig-fossil-data
+#| fig-cap: "Strontium isotope ratios of the fossil shells against their age."
+scatter(fossil.age, fossil.y; color = :black, markersize = 3, legend = false, xlabel = "age (million years)",
+        ylabel = "100 (sr - 0.7)", size = (650, 350))
+```
+
+## The model
+
+### The mesh and the basis
+
+The mesh has 25 equally spaced knots over the range of the ages, with
+quadratic B-splines as its basis functions. `basis`, fmesher's
+`fm_basis`, gives the matrix $A$, with $A_{ik} = \psi_k(x_i)$, that maps
+the weights to the function at the data:
+
+```{julia}
+mesh = IntervalMesh(rseq(minimum(fossil.age), maximum(fossil.age), 25); degree = 2)
+A = basis(mesh, fossil.age)
+(basis_functions = nbasis(mesh), observations = size(A, 1))
+```
+
+### Two parameterisations
+
+`spde2_matern`, R-INLA's `inla.spde2.matern`, parameterises the field by
+$\log\tau = \log\tau_0 + \theta_1$ and $\log\kappa = \log\kappa_0 + \theta_2$,
+the columns of its matrices `B_tau` and `B_kappa`. With $\theta = 0$,
+$\tau_0$ and $\kappa_0$ give a range of a quarter of the span of the ages
+and a standard deviation equal to that of $y$, and $\theta$ has a vague
+normal prior, of precision $10^{-4}$, as in the book:
+
+```{julia}
+ν = 2 - 1 / 2
+σ0 = std(fossil.y)
+ρ0 = 0.25 * (maximum(fossil.age) - minimum(fossil.age))
+κ0 = sqrt(8ν) / ρ0
+τ0 = 1 / sqrt(4 * κ0^3 * σ0^2)
+spde = spde2_matern(mesh; alpha = 2, B_tau = [log(τ0) 1 0], B_kappa = [log(κ0) 0 1], theta_prior_prec = 1e-4)
+```
+
+`spde2_pcmatern`, R-INLA's `inla.spde2.pcmatern`, parameterises it by its
+range and standard deviation instead, with penalised complexity (PC)
+priors [@fuglstad2019constructing], here $P(\rho < 5) = 0.05$ and
+$P(\sigma > 2) = 0.05$:
+
+```{julia}
+spde_pc = spde2_pcmatern(mesh; alpha = 2, prior_range = (5, 0.05), prior_sigma = (2, 0.05))
+```
+
+The data enter through a stack, `INLAStack`, R-INLA's `inla.stack`, which
+holds the response, the matrix $A$ and the index of the weights,
+`field`; the formula has no intercept, as the field is not constrained:
+
+```{julia}
+stack = INLAStack(; data = (y = fossil.y,), A = [A], effects = [(field = 1:nbasis(mesh),)], tag = "est")
+fit_stack(spde, stack; kwargs...) = inla(@inlaformula(y ~ -1 + f(field, spde)), stack; kwargs...)
+```
+
+## Fitting the model
+
+```{julia}
+fit_matern = fit_stack(spde, stack; dic = true, waic = true)
+fit_pc = fit_stack(spde_pc, stack; dic = true, waic = true);
+```
+
+## Results
+
+### Range and standard deviation
+
+```{julia}
+fit_matern.summary_hyperpar
+```
+
+`spde_result`, R-INLA's `inla.spde.result`, turns the posteriors of
+$\theta$ into those of the nominal range and variance of the field:
+
+```{julia}
+field = spde_result(fit_matern, "field")
+range_marginal = transform_marginal(exp, only(field.marginals_log_range_nominal))
+sd_marginal = transform_marginal(x -> exp(x / 2), only(field.marginals_log_variance_nominal))
+DataFrame(quantity = ["range", "sd"], mean = mean.([range_marginal, sd_marginal]),
+          sd = std.([range_marginal, sd_marginal]), q025 = quantile.([range_marginal, sd_marginal], 0.025),
+          q975 = quantile.([range_marginal, sd_marginal], 0.975))
+```
+
+and the PC parameterisation gives them directly:
+
+```{julia}
+fit_pc.summary_hyperpar
+```
+
+```{julia}
+DataFrame(model = ["spde2_matern", "spde2_pcmatern"], DIC = [fit_matern.dic.dic, fit_pc.dic.dic],
+          WAIC = [fit_matern.waic.waic, fit_pc.waic.waic])
+```
+
+The two parameterisations fit the data equally well, by DIC and WAIC,
+but their priors differ, and so do the posteriors of the range and the
+standard deviation. Under the PC priors the posterior of the range is
+narrower, with a 95% credible interval from about 16 to 40 million years
+against 15 to 57, and the standard deviation smaller, with a posterior
+mean of about 2.4 against 3.3: the PC prior puts only 5% of its
+probability on standard deviations above 2.
+
+### The fitted curve
+
+```{julia}
+#| label: fig-fossil
+#| fig-cap: "Strontium ratios against age, with the posterior mean of the fitted curve and its 95% credible interval."
+fitted = fit_matern.summary_fitted_values[stack_index(stack, "est").data, :]
+order = sortperm(fossil.age)
+m = fitted.mean[order]
+plot(fossil.age[order], m; ribbon = (m .- fitted[order, "0.025quant"], fitted[order, "0.975quant"] .- m),
+     fillalpha = 0.25, color = :black, label = "", xlabel = "age (million years)", ylabel = "100 (sr - 0.7)",
+     size = (650, 350))
+scatter!(fossil.age, fossil.y; color = :black, markersize = 2, label = "")
+```
+
+The fitted curve follows the rise and fall of the ratio with age, with
+its trough near 115 million years.
+
+## Interpolation with uncertainty
+
+Six points on $[0, 1]$ are interpolated by a Gaussian process on a finer
+mesh, of 100 knots, with priors $P(\rho < 0.05) = 0.1$ and
+$P(\sigma > 5) = 0.05$, as in the book. The observations are treated as
+almost exact: the log precision of the noise is fixed at 12, a standard
+deviation of about 0.0025. The predictions at 101 points of a grid come
+from a second stack, whose responses are missing, joined to that of the
+data:
+
+```{julia}
+x = [0, 0.1, 0.2, 0.3, 0.7, 1]
+y = [0, 0.5, 0, -0.5, 1, 0]
+grid = rseq(0.0, 1.0, 101)
+mesh_unit = IntervalMesh(rseq(0.0, 1.0, 100); degree = 2)
+spde_unit = spde2_pcmatern(mesh_unit; alpha = 2, prior_range = (0.05, 0.1), prior_sigma = (5, 0.05))
+weights = (field = 1:nbasis(mesh_unit),)
+stack_est = INLAStack(; data = (y = y,), A = [basis(mesh_unit, x)], effects = [weights], tag = "est")
+stack_pred = INLAStack(; data = (y = missing,), A = [basis(mesh_unit, grid)], effects = [weights], tag = "pred")
+stack_all = vcat(stack_est, stack_pred)
+exact_noise = Likelihood(Normal; precision = (initial = 12, fixed = true))
+fit_interpolation = fit_stack(spde_unit, stack_all; family = exact_noise)
+fit_interpolation.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-interpolation
+#| fig-cap: "The six points, and the posterior mean of the interpolating process with its 95% credible interval."
+predicted = fit_interpolation.summary_linear_predictor[stack_index(stack_all, "pred").data, :]
+plot(grid, predicted.mean; ribbon = (predicted.mean .- predicted[!, "0.025quant"],
+                                     predicted[!, "0.975quant"] .- predicted.mean),
+     fillalpha = 0.25, color = :black, label = "", xlabel = "x", ylabel = "y", size = (650, 350))
+scatter!(x, y; color = :black, label = "")
+```
+
+The interpolating process passes through the six points, almost
+exactly, and its uncertainty grows away from them, most in the gap
+between 0.3 and 0.7. Its range, with a posterior mean of about 0.18, is
+of the order of the spacing of the points.
+
+## A Gaussian process in a survival model
+
+The survival times `time` of 90 men with cancer of the larynx, censored
+when `delta` is 0, have a Weibull likelihood whose log hazard is a smooth
+function of the men's age at diagnosis [@wang2018bayesian, ch. 8],
+
+$$
+h(t) = \alpha t^{\alpha - 1} \exp\{f(\text{age})\},
+$$
+
+with $f$ a Matérn process on a 25-knot mesh over the ages, and priors
+$P(\rho < 20) = 0.1$ and $P(\sigma > 10) = 0.05$. The model has no
+intercept: the field includes it. The stack's response is a vector of
+`SurvivalTime`s, R-INLA's `inla.surv`:
+
+```{julia}
+mesh_age = IntervalMesh(rseq(minimum(larynx.age), maximum(larynx.age), 25); degree = 2)
+spde_age = spde2_pcmatern(mesh_age; alpha = 2, prior_range = (20, 0.1), prior_sigma = (10, 0.05))
+stack_age = INLAStack(; data = (y = SurvivalTime.(larynx.time, larynx.delta),),
+                      A = [basis(mesh_age, Float64.(larynx.age))], effects = [(field = 1:nbasis(mesh_age),)],
+                      tag = "est")
+fit_survival = fit_stack(spde_age, stack_age; family = Likelihood(Weibull; survival = true), dic = true,
+                         waic = true)
+fit_survival.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-survival
+#| fig-cap: "Log hazard against age at diagnosis, up to the Weibull baseline: posterior mean and 95% credible interval."
+eta = fit_survival.summary_linear_predictor[stack_index(stack_age, "est").data, :]
+order = sortperm(larynx.age)
+m = eta.mean[order]
+plot(larynx.age[order], m; ribbon = (m .- eta[order, "0.025quant"], eta[order, "0.975quant"] .- m),
+     fillalpha = 0.25, color = :black, legend = false, xlabel = "age at diagnosis", ylabel = "log hazard",
+     size = (650, 350))
+```
+
+The log hazard rises a little with the age at diagnosis, but its 95%
+interval is wide and holds flat lines: the data say little about the
+effect of age. The posterior of the field's range lies mostly beyond the
+45 years spanned by the ages, so that the field bends little, and the
+Weibull shape $\alpha$ is close to 1, an exponential baseline.
+
+## A non-stationary Gaussian process
+
+A stationary process has the same standard deviation and range
+everywhere. The function $f(x) = \sin^3(2\pi x^3)$ is smooth near 0 and
+oscillates fast near 1, so no single range suits it
+[@faraway2020non]. The vignettes' `generate_data.jl` simulates it at 100
+points of $[0, 1]$, with noise of standard deviation 0.2:
+
+```{julia}
+nonstationary = CSV.read("nonstationary.csv", DataFrame)
+mesh_ns = IntervalMesh((0:64) ./ 64)
+A_ns = basis(mesh_ns, nonstationary.x)
+stack_ns = INLAStack(; data = (y = nonstationary.y,), A = [A_ns], effects = [(field = 1:nbasis(mesh_ns),)],
+                     tag = "est");
+```
+
+The mesh has 65 knots and linear basis functions. A stationary fit, with
+PC priors $P(\rho < 0.05) = 0.1$ and $P(\sigma > 2) = 0.05$:
+
+```{julia}
+spde_stationary = spde2_pcmatern(mesh_ns; alpha = 2, prior_range = (0.05, 0.1), prior_sigma = (2, 0.05))
+fit_stationary = fit_stack(spde_stationary, stack_ns; dic = true, waic = true)
+fit_stationary.summary_hyperpar
+```
+
+### Local standard deviation and range
+
+In a non-stationary model, the logarithms of the standard deviation and
+of the range are smooth functions of $x$, combinations of a few
+B-splines $b_j$ with coefficients $\theta$ [@lindgren2011explicit;
+@yue2014bayesian]:
+
+$$
+\log\sigma(x) = \log\sigma_0 + \sum_{j=1}^3 \theta_j b_j(x), \qquad
+\log\rho(x) = \log\rho_0 + \sum_{j=1}^3 \theta_{3+j} b_j(x).
+$$
+
+`raw_basis`, fmesher's `fm_raw_basis`, gives three quadratic B-splines on
+the interval, at the mesh's knots, and `spde2_matern_sd_basis`, R-INLA's
+`inla.spde2.matern.sd.basis`, turns these bases into the matrices
+`B_tau` and `B_kappa` of `spde2_matern`. The coefficients have
+independent standard normal priors, around $\sigma_0$, the standard
+deviation of the data rounded to two digits (so that the R vignette
+takes the same value), and $\rho_0 = 0.25$:
+
+```{julia}
+splines = Matrix(raw_basis(mesh_ns; type = :bspline, n = 3, degree = 2))
+σ0_ns = round(std(nonstationary.y); digits = 2)
+ρ0_ns = 0.25
+B = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
+                          [fill(log(ρ0_ns), nbasis(mesh_ns)) splines])
+spde_ns = spde2_matern(mesh_ns; alpha = 2, B_tau = B.B_tau, B_kappa = B.B_kappa, theta_prior_mean = zeros(6),
+                       theta_prior_prec = 1)
+fit_ns = fit_stack(spde_ns, stack_ns; dic = true, waic = true)
+fit_ns.summary_hyperpar
+```
+
+```{julia}
+DataFrame(model = ["stationary", "non-stationary"], DIC = [fit_stationary.dic.dic, fit_ns.dic.dic],
+          WAIC = [fit_stationary.waic.waic, fit_ns.waic.waic])
+```
+
+DIC and WAIC prefer the non-stationary model, by about 5 and 7. Its
+coefficients of the log range fall along the interval, from positive to
+negative: the range shrinks where the function oscillates fastest. Its
+fit is smoother where the function is flat, and follows the minimum near
+0.9 more closely than the stationary fit (@fig-nonstationary).
+
+```{julia}
+#| label: fig-nonstationary
+#| fig-cap: "The noisy function (points), the true function (dashed), and the posterior means of the stationary (grey) and non-stationary (black) fits."
+rows = stack_index(stack_ns, "est").data
+p = scatter(nonstationary.x, nonstationary.y; color = :grey60, markersize = 2, markerstrokewidth = 0, label = "",
+            xlabel = "x", ylabel = "f(x)", size = (650, 350))
+plot!(p, nonstationary.x, nonstationary.f; color = :black, linestyle = :dash, label = "")
+plot!(p, nonstationary.x, fit_stationary.summary_fitted_values.mean[rows]; color = :grey50, label = "")
+plot!(p, nonstationary.x, fit_ns.summary_fitted_values.mean[rows]; color = :black, label = "")
+```
+
+### Credible bands for the local range
+
+The local standard deviation and range are functions of the coefficients
+$\theta$, so their posteriors come from joint samples of the
+hyperparameters, which `hyperparameter_sample`, R-INLA's
+`inla.hyperpar.sample`, draws on the internal scale:
+
+```{julia}
+θ = Matrix(hyperparameter_sample(Xoshiro(20261204), fit_ns, 4000; internal = true)[:, 2:end])
+function local_band(offset, columns)
+    values = exp.(offset .+ splines * θ[:, columns]')
+    return DataFrame(x = mesh_ns.knots, median = median.(eachrow(values)),
+                     lower = quantile.(eachrow(values), 0.025), upper = quantile.(eachrow(values), 0.975))
+end
+bands = (sd = local_band(log(σ0_ns), 1:3), range = local_band(log(ρ0_ns), 4:6));
+```
+
+```{julia}
+#| label: fig-bands
+#| fig-cap: "Posterior medians and 95% credible bands of the local standard deviation and range of the non-stationary process."
+panel(band, title) = plot(band.x, band.median; ribbon = (band.median .- band.lower, band.upper .- band.median),
+                          fillalpha = 0.25, color = :black, legend = false, title, titlefontsize = 10, xlabel = "x")
+plot(panel(bands.sd, "standard deviation"), panel(bands.range, "range"); layout = (1, 2), size = (700, 320))
+```
+
+The local standard deviation grows along the interval, from about 0.17
+near 0, where the function is flat, to about 0.6 near 1, and the local
+range falls, from about 0.45 to about 0.15, where the function
+oscillates fastest. The bands are wide: 100 noisy points say only
+roughly how the smoothness changes.
+
+## Comparison with R-INLA
+
+The [R vignette](R/29_gp_regression.qmd) fits the models with the
+official builds of R-INLA and fmesher, and with forked builds that carry
+the fixes of the bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and
+fmesher's basis functions, and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+spde_compat = spde2_matern(mesh; alpha = 2, B_tau = [log(τ0) 1 0], B_kappa = [log(κ0) 0 1], theta_prior_prec = 1e-4,
+                           numerics = compat)
+fit_matern_compat = fit_stack(spde_compat, stack; dic = true, waic = true, numerics = compat)
+comparison_table(fit_matern, fit_matern_compat, "matern")
+```
+
+```{julia}
+spde_age_compat = spde2_pcmatern(mesh_age; alpha = 2, prior_range = (20, 0.1), prior_sigma = (10, 0.05),
+                                 numerics = compat)
+fit_survival_compat = fit_stack(spde_age_compat, stack_age; family = Likelihood(Weibull; survival = true),
+                                dic = true, waic = true, numerics = compat)
+comparison_table(fit_survival, fit_survival_compat, "survival")
+```
+
+For the non-stationary model, `spde2_matern_sd_basis` also takes
+`numerics = compat`, so that the marginal variances behind its matrices
+follow R-INLA's arithmetic:
+
+```{julia}
+B_compat = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
+                                 [fill(log(ρ0_ns), nbasis(mesh_ns)) splines]; numerics = compat)
+spde_ns_compat = spde2_matern(mesh_ns; alpha = 2, B_tau = B_compat.B_tau, B_kappa = B_compat.B_kappa,
+                              theta_prior_mean = zeros(6), theta_prior_prec = 1, numerics = compat)
+fit_ns_compat = fit_stack(spde_ns_compat, stack_ns; dic = true, waic = true, numerics = compat)
+comparison_table(fit_ns, fit_ns_compat, "nonstationary")
+```
+
+`INLACompat()` reproduces the forked builds' fits bit for bit, with
+their DIC and WAIC, the non-stationary model's included. The official
+builds differ from the forked ones by up to 8e-3 posterior standard
+deviations, through fixes that the R vignette's section "Official and
+forked R-INLA" names. The default numerics differ from R-INLA by up to
+0.03 posterior standard deviations, apart from the survival model: there
+they differ by up to 1.2, in the upper quantiles of the field's range,
+whose posterior is flat and long-tailed, and the default numerics'
+interval reaches further. Their log marginal likelihoods are 0.6 to 1.8
+above R-INLA's, and 5.0 for the non-stationary model, with seven
+hyperparameters, as R-INLA's estimate includes an offset that depends on
+its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the fossil and larynx data, and the simulated function of
+   varying smoothness.
+2. Represented a Gaussian process with a Matérn covariance by the SPDE
+   on a mesh of an interval, with its basis matrix and a stack.
+3. Fitted it with two parameterisations, `B_tau` and `B_kappa` with
+   vague priors, and the range and standard deviation with PC priors, and
+   turned the first into the range and standard deviation.
+4. Interpolated six points, with predictions from a stack of missing
+   responses.
+5. Gave a Weibull survival model a smooth effect of age.
+6. Let the standard deviation and the range of a process vary along the
+   interval through B-spline bases, and drew credible bands for them.
+7. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

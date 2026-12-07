@@ -1,0 +1,533 @@
+---
+title: "Spatially varying coefficients"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A regression coefficient need not be the same everywhere. Over a large
+region, the effect of a covariate, or a trend in time, can change from
+place to place. A **spatially varying coefficient** (SVC) model lets it,
+by making the coefficient a spatial random field: the covariate's value
+multiplies the field at the observation's location
+[@gelfand2003spatial]. @meehan2019spatial used such a model to map how
+the numbers of birds counted in the Audubon Christmas Bird Count change
+over time, and how they depend on the effort spent counting. Here the
+counts of American robins at site $s$ in year $t$ are negative binomial
+with mean $\lambda_{st}$, and
+
+$$
+\log \lambda_{st} = \kappa_s + \alpha(s) + \varepsilon(s) \log h_{st} + \tau(s)\, t,
+$$
+
+where $h_{st}$ is the effort, in hours, and $t$ the year, counted from
+2016, so that $t = 0$ in the last year. $\alpha$, $\varepsilon$ and
+$\tau$ are three Matérn fields, each represented by the stochastic
+partial differential equation (SPDE) on one mesh [@lindgren2011explicit]:
+a spatially varying intercept, effort exponent and trend.
+
+| Term | Meaning |
+|:--|:--|
+| $\kappa_s$ | the effect of site $s$, independent between sites and summing to zero |
+| $\alpha(s)$ | the log of the expected count in 2016 for one hour of effort |
+| $\varepsilon(s)$ | the exponent of effort: the count grows as $h^{\varepsilon(s)}$ |
+| $\tau(s)$ | the trend: the count changes by a factor $e^{\tau(s)}$ a year |
+
+The vignette follows the R-INLA vignette [@meehan2026spatiallyr] and the
+inlabru article [@meehan2026spatiallyinlabru] on spatially varying
+coefficients, which fit this model to a subset of the data of
+@meehan2019spatial, distributed with inlabru as `robins_subset`. The
+models are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+inlabru [@bachl2019inlabru; @lindgren2026inlabru] and fmesher
+[@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/60_spatially_varying_coefficients.qmd)
+fits the same models with R-INLA and inlabru.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image, for maps:
+
+```{julia}
+include("../figures.jl")
+```
+
+## Data
+
+inlabru's `robins_subset` holds the Christmas Bird Counts of American
+robins (*Turdus migratorius*) in six states of the south-central United
+States, 1987–2016, with the hours of effort of each count
+[@meehan2019spatial]. As in @meehan2026spatiallyinlabru, only the sites
+counted in at least 20 of the 30 years are kept. inlabru's licence, the
+GPL, and Audubon's terms for the counts do not allow the counts in this
+repository, so the [R vignette](R/60_spatially_varying_coefficients.qmd)
+writes them, projected to the Albers equal-area projection of the
+contiguous states in kilometres, to `robins.csv` (render it first). It
+also writes the outlines of the six states, from the R package spData
+[@bivand2026spdata], to `states.csv`, and the centres of a grid of 25 km
+cells over them, for the maps, to `grid.csv`:
+
+```{julia}
+robins = CSV.read("robins.csv", DataFrame)
+states = CSV.read("states.csv", DataFrame)
+cells = CSV.read("grid.csv", DataFrame)
+(counts = nrow(robins), sites = maximum(robins.site), cells = nrow(cells))
+```
+
+The maps draw the states' outlines, and a key beside their panels when
+these share a colour scale:
+
+```{julia}
+function states!(p)
+    for part in groupby(states, :part)
+        plot!(p, part.x, part.y; color = :grey50, linewidth = 0.5, label = "")
+    end
+    return p
+end
+base_map(; kwargs...) = states!(plot(; aspect_ratio = :equal, framestyle = :none, kwargs...))
+function key(limits, colours, title)
+    levels = range(limits...; length = 100)
+    return heatmap([0, 1], levels, [levels levels]; color = colours, clims = limits, colorbar = false,
+                   xticks = false, ymirror = true, title, titlefontsize = 9)
+end
+```
+
+```{julia}
+#| label: fig-counts
+#| fig-cap: "The counts of American robins at the sites in four years, on a log scale, with the outlines of the six states."
+limits = (0, maximum(log1p.(robins.count)))
+panels = map([1987, 1997, 2007, 2016]) do year
+    rows = robins[robins.year .== year, :]
+    scatter!(base_map(; title = string(year), titlefontsize = 10), rows.easting, rows.northing;
+             zcolor = log1p.(rows.count), color = :viridis, clims = limits, markersize = 2.5,
+             markerstrokewidth = 0, colorbar = false, label = "")
+end
+png_figure(plot(panels..., key(limits, :viridis, "log(1 + count)");
+                layout = @layout([grid(2, 2) a{0.06w}]), size = (760, 620)))
+```
+
+The counts range from none, in 280 of the 4886, to 69,519, with a
+median of 171. The effort ranges from 5 to 400 hours, with a median of
+54, and each site was counted in 20 to 30 of the years.
+
+## The model
+
+### The mesh
+
+The mesh follows @meehan2026spatiallyinlabru. Two non-convex hulls of
+the sites, at 200 km and 500 km, bound an inner region, where the
+triangles' edges are at most 100 km, and an outer one, where they are
+at most 600 km. `nonconvex_hulls`, fmesher's `fm_extensions`, gives the
+hulls as boundary segments. The inner region's vertices start from a
+hexagonal lattice with edges of 70 km in the inner hull
+(`hexagon_lattice`, fmesher's `fm_hexagon_lattice`), which makes its
+triangles regular. The sites are not vertices:
+
+```{julia}
+loc = Matrix(robins[:, [:easting, :northing]])
+function robins_mesh(; numerics = ExactNumerics())
+    hulls = nonconvex_hulls(loc; convex = [200, 500], concave = [350, 500], numerics)
+    lattice = hexagon_lattice(hulls[1]; edge_len = 70)
+    return mesh_2d(lattice; boundary = hulls, max_edge = [100, 600], cutoff = 25, offset = [100, 300], numerics)
+end
+mesh = robins_mesh()
+(nodes = nbasis(mesh),)
+```
+
+```{julia}
+#| label: fig-mesh
+#| fig-cap: "The mesh, with the sites (green) and the states."
+function mesh_lines(mesh)
+    xs, ys = Float64[], Float64[]
+    for t in eachrow(mesh.triangles)
+        for k in (1, 2, 3, 1)
+            push!(xs, mesh.vertices[t[k], 1]); push!(ys, mesh.vertices[t[k], 2])
+        end
+        push!(xs, NaN); push!(ys, NaN)
+    end
+    return xs, ys
+end
+sites = sort(unique(robins[:, [:site, :circle, :state, :easting, :northing]], :site), :site)
+p = plot(mesh_lines(mesh)...; color = :grey70, linewidth = 0.3, aspect_ratio = :equal, framestyle = :none,
+         label = "", size = (620, 560))
+states!(p)
+png_figure(scatter!(p, sites.easting, sites.northing; color = :darkgreen, markersize = 2, markerstrokewidth = 0,
+                    label = ""))
+```
+
+### The fields
+
+The three fields share one SPDE model, with penalised complexity (PC)
+priors on their ranges and standard deviations
+[@fuglstad2019constructing]: $P(\rho < 500 \text{ km}) = 0.5$ and
+$P(\sigma > 1) = 0.5$. Each field has its own range and standard
+deviation:
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (500, 0.5), prior_sigma = (1, 0.5))
+```
+
+### The components
+
+The package writes inlabru's models as named **components** in
+`@inlaformula(~ ...)`. Each maps its input, here the sites' coordinates,
+to the field's mesh, and its `weights` multiply the mapped field: the
+effort's logarithm for $\varepsilon$ and the year for $\tau$. This is all
+a spatially varying coefficient needs. The site effect $\kappa$ is
+independent between sites, sums to zero, and has a PC prior on its
+precision, $P(\sigma > 1) = 0.1$ [@simpson2017penalising]. The model has
+no other intercept than $\alpha$ (`0 +`):
+
+```{julia}
+svc_components(spde) = @inlaformula(~ 0 + kappa(site, IID(; precision = PCPrecision(1, 0.1)); constr = true) +
+                                    alpha((easting, northing), spde) +
+                                    eps((easting, northing), spde; weights = log_hrs) +
+                                    tau((easting, northing), spde; weights = std_yr))
+```
+
+## Fitting the model
+
+`observation`, inlabru's `bru_obs`, gives the counts the negative
+binomial likelihood, and `inla` fits the components to them, as inlabru's
+`bru` does. As in the tutorials, the hyperparameters are fixed at their
+posterior mode, the empirical Bayes approximation
+(`design = EmpiricalBayes()`, R-INLA's `int.strategy = "eb"`), which saves
+integrating over eight of them, and the widely applicable information
+criterion (WAIC) is computed [@watanabe2010asymptotic]:
+
+```{julia}
+counts = observation(@inlaformula(count ~ _), robins; family = NegativeBinomial())
+fit = inla(svc_components(spde), counts; design = EmpiricalBayes(), waic = true)
+```
+
+## Results
+
+### The parameters
+
+```{julia}
+summary_columns = ["name", "mean", "sd", "0.025quant", "0.5quant", "0.975quant"]
+fit.summary_hyperpar[:, summary_columns]
+```
+
+The negative binomial's size, 0.53, makes the counts very overdispersed:
+their variance is $\lambda + \lambda^2 / 0.53$. The site effects have a
+standard deviation of about $1/\sqrt{2.29} = 0.66$ on the log scale. The
+intercept's field has a range of about 970 km and a standard deviation
+of 2.0, so that the abundance varies by orders of magnitude over the
+region. The effort exponent's field has a standard deviation of 0.43 and
+a range of thousands of kilometres, poorly determined; the trend's has a
+range of 820 km and a standard deviation of 0.065, a few percent a
+year.
+
+### The coefficients
+
+The fields' values at a site are its projector's row times their values
+at the mesh's nodes. At the 174 sites, the posterior means give the
+relative abundance in 2016 for an hour's effort, $e^{\alpha(s)}$, the
+effort exponent $\varepsilon(s)$, and the yearly change in percent,
+$100(e^{\tau(s)} - 1)$:
+
+```{julia}
+A_sites = basis(mesh, Matrix(sites[:, [:easting, :northing]]))
+at_sites(effect) = A_sites * fit.summary_random[effect].mean
+coefficients = DataFrame(abundance = exp.(at_sites("alpha")), effort = at_sites("eps"),
+                         trend = 100 .* (exp.(at_sites("tau")) .- 1))
+describe(coefficients, :min, :q25, :median, :mean, :q75, :max)
+```
+
+At the sites, the relative abundance in 2016 for an hour's effort ranges
+from 0.07 to 45, with a median of 13. The effort exponent ranges from
+0.77 to 1.17, around 1: the counts grow about in proportion to the
+effort. The trend ranges from a decline of 13% a year to an increase of
+11%, with half the sites between $-4.5\%$ and $+4.9\%$.
+
+### Maps of the coefficients
+
+On the grid, the fields' posterior means map the three coefficients;
+the site effects are shown at the sites:
+
+```{julia}
+#| label: fig-maps
+#| fig-cap: "Posterior means: the site effects, the relative abundance in 2016 for an hour's effort (log scale), the effort exponent, and the yearly change in percent."
+A_grid = basis(mesh, Matrix(cells[:, [:x, :y]]))
+on_grid(effect) = A_grid * fit.summary_random[effect].mean
+xs, ys = sort(unique(cells.x)), sort(unique(cells.y))
+function raster(values)
+    R = fill(NaN, length(ys), length(xs))
+    for (k, (x, y)) in enumerate(zip(cells.x, cells.y))
+        R[searchsortedfirst(ys, y), searchsortedfirst(xs, x)] = values[k]
+    end
+    return R
+end
+spectral, spectral_up = cgrad(:Spectral; rev = true), cgrad(:Spectral)
+grid_map(values, title; colours = spectral, clims = extrema(values)) =
+    states!(heatmap(xs, ys, raster(values); color = colours, clims, aspect_ratio = :equal, framestyle = :none,
+                    colorbar_title = title, title = ""))
+trend = 100 .* (exp.(on_grid("tau")) .- 1)
+png_figure(plot(scatter!(base_map(), sites.easting, sites.northing; zcolor = exp.(fit.summary_random["kappa"].mean),
+                         color = spectral, markersize = 3, markerstrokewidth = 0, colorbar_title = "exp(κ)",
+                         label = ""),
+                grid_map(log10.(exp.(on_grid("alpha"))), "log₁₀ exp(α)"), grid_map(on_grid("eps"), "ε"),
+                grid_map(trend, "% a year"; colours = spectral_up, clims = (-1, 1) .* maximum(abs, trend));
+                layout = (2, 2), size = (900, 700)))
+```
+
+The abundance is highest in the middle of the region, in Oklahoma and
+northern Texas, and lowest in the south and west of Texas. The effort
+exponent is largest in the west and smallest on the southern coast of
+Texas. The counts decline in the south, in southern Texas and Louisiana,
+and increase in the north, in Kansas and Missouri, which
+@meehan2026spatiallyinlabru read as the robins' winter range moving
+north as the winters warm. The maps interpolate the posterior means at
+the nodes, which is exact for the means of the fields; the means of
+$e^{\alpha}$ and $e^{\tau}$ would be larger than the exponentials of
+the means.
+
+## Local trends
+
+How sure is each site's trend? Posterior samples of the trend field at
+the sites, through `predict` and the component's evaluator `tau_eval`,
+which evaluates the field without its weights, give the trend's
+posterior median and the probability that the counts decline:
+
+```{julia}
+local_trends = predict(fit, sites,
+                       @inlaformula(~(trend = 100 * (exp(tau_eval((easting, northing))) - 1),
+                                      decline = tau_eval((easting, northing)) < 0));
+                       n = 1000, rng = Xoshiro(20261204))
+sites.trend = local_trends.trend.median
+sites.decline = local_trends.decline.mean
+(declining = count(>(0.95), sites.decline), increasing = count(<(0.05), sites.decline))
+```
+
+```{julia}
+#| label: fig-trends
+#| fig-cap: "The posterior median of the yearly change at each site, in percent, and the probability that its counts decline."
+site_panel(values, title; colours = spectral, clims = extrema(values)) =
+    scatter!(base_map(), sites.easting, sites.northing; zcolor = values, color = colours, clims,
+             markersize = 3, markerstrokewidth = 0, colorbar_title = title, label = "")
+png_figure(plot(site_panel(sites.trend, "% a year"; colours = spectral_up,
+                           clims = (-1, 1) .* maximum(abs, sites.trend)),
+                site_panel(sites.decline, "P(decline)"; clims = (0, 1)); layout = (1, 2), size = (900, 380)))
+```
+
+The counts decline with probability above 0.95 at 61 of the 174 sites,
+in the south, and increase with probability above 0.95 at 63, in the
+north. Between them, in Oklahoma and northern Texas, the trends are
+uncertain.
+
+Is the trend's variation real? A model with one effort exponent and one
+trend for the whole region, as fixed effects, keeps the spatially
+varying intercept:
+
+```{julia}
+constant_components(spde) = @inlaformula(~ 0 + kappa(site, IID(; precision = PCPrecision(1, 0.1)); constr = true) +
+                                         alpha((easting, northing), spde) + effort(log_hrs) + trend(std_yr))
+fit_constant = inla(constant_components(spde), counts; design = EmpiricalBayes(), waic = true)
+fit_constant.summary_fixed[:, summary_columns]
+```
+
+```{julia}
+(svc = fit.waic.waic, constant = fit_constant.waic.waic)
+```
+
+With one trend for the whole region, the counts barely change: by
+$-0.04\%$ a year, with a 95% credible interval from $-0.58\%$ to
+$+0.50\%$, as the declines in the south and the increases in the north
+cancel. The effort exponent, 0.96, is close to the sites' median. The
+model with spatially varying coefficients has a WAIC 450 lower: the
+trend and the effort exponent do vary in space.
+
+## Two routes to the same model
+
+R-INLA itself has no components: a spatially varying coefficient is a
+field whose projector matrix has its rows scaled by the covariate. Both
+routes give the same model. The simulated data of `generate_data.jl`
+check it, and show how well a coefficient's surface is recovered: at
+400 sites on the square $(0, 10)^2$, a response
+$2 + w_0(s) + \{1 + w_1(s)\}\, x + e$, with $x$ standard normal, $w_0$
+and $w_1$ Matérn fields of standard deviations 1 and 0.5 and ranges 4
+and 6, and noise $e$ of standard deviation 0.3; the fields are also
+recorded on a lattice, in `svc_truth.csv`:
+
+```{julia}
+svc = CSV.read("svc.csv", DataFrame)
+truth = CSV.read("svc_truth.csv", DataFrame)
+square = [0.0 0.0; 10.0 0.0; 10.0 10.0; 0.0 10.0]
+svc_mesh(; numerics = ExactNumerics()) = mesh_2d(; domain = square, max_edge = [0.6, 2], offset = [1, 3], cutoff = 0.1,
+                                                 numerics)
+mesh_svc = svc_mesh()
+spde_svc = spde2_pcmatern(mesh_svc; prior_range = (2, 0.05), prior_sigma = (1, 0.05))
+(nodes = nbasis(mesh_svc),)
+```
+
+The R-INLA route builds the projector of the slope's field with
+`basis(...; weights = x)`, R-INLA's `inla.spde.make.A(..., weights = x)`,
+and stacks it with the intercept's field and the fixed effects:
+
+```{julia}
+loc_svc = Matrix(svc[:, [:sx, :sy]])
+function stack_fit(mesh, spde; numerics = ExactNumerics())
+    stack = INLAStack(; data = (y = svc.y,),
+                      A = [basis(mesh, loc_svc; numerics), basis(mesh, loc_svc; weights = svc.x, numerics), 1],
+                      effects = [(w0 = 1:nbasis(mesh),), (w1 = 1:nbasis(mesh),),
+                                 (intercept = ones(nrow(svc)), x = svc.x)])
+    return inla(@inlaformula(y ~ 0 + intercept + x + f(w0, spde) + f(w1, spde)), stack; numerics)
+end
+fit_stack = stack_fit(mesh_svc, spde_svc)
+```
+
+The inlabru route weights the component:
+
+```{julia}
+components_fit(spde; numerics = ExactNumerics()) =
+    inla(@inlaformula(~ Intercept(1) + x + w0((sx, sy), spde) + w1((sx, sy), spde; weights = x)),
+         observation(@inlaformula(y ~ _), svc); numerics)
+fit_components = components_fit(spde_svc)
+```
+
+```{julia}
+parameters(fit) = vcat(fit.summary_fixed.mean, fit.summary_hyperpar.mean)
+DataFrame(name = vcat(["intercept", "x"], fit_stack.summary_hyperpar.name), stack = parameters(fit_stack),
+          components = parameters(fit_components))
+```
+
+The two routes give the same fit, to all the digits shown. The noise's
+precision, 10.2, is near the simulation's $1/0.3^2 = 11.1$, and the
+slope's field has a range of 6.1, near 6, and a standard deviation of
+0.37, below 0.5. The slope's fixed effect, 1.19, is close to the
+simulated slope's average over the square, 1.19, rather than to 1: a
+field and a fixed effect share the surface's level, and only their sum
+is well determined.
+
+The slope's surface, $\beta_1 + w_1(s)$, against the simulated
+$1 + w_1(s)$ on the lattice:
+
+```{julia}
+A_truth = basis(mesh_svc, Matrix(truth[:, [:sx, :sy]]))
+slope = 1 .+ truth.w1
+estimate = fit_components.summary_fixed.mean[2] .+ A_truth * fit_components.summary_random["w1"].mean
+(rmse = sqrt(mean(abs2, estimate .- slope)), correlation = cor(estimate, slope))
+```
+
+```{julia}
+#| label: fig-slope
+#| fig-cap: "The simulated slope's surface, and its posterior mean, with the 400 sites."
+lattice_x, lattice_y = sort(unique(truth.sx)), sort(unique(truth.sy))
+on_lattice(values) = permutedims(reshape(values, length(lattice_x), length(lattice_y)))
+slope_limits = extrema(vcat(slope, estimate))
+panels = [scatter!(heatmap(lattice_x, lattice_y, on_lattice(values); color = :viridis, clims = slope_limits,
+                           colorbar = false, aspect_ratio = :equal, xlims = (0, 10), ylims = (0, 10), title,
+                           titlefontsize = 10),
+                   svc.sx, svc.sy; color = :grey30, markersize = 1, markerstrokewidth = 0, label = "")
+          for (values, title) in ((slope, "simulated"), (estimate, "posterior mean"))]
+png_figure(plot(panels..., key(slope_limits, :viridis, "slope"); layout = @layout([grid(1, 2) a{0.06w}]),
+                size = (760, 360)))
+```
+
+The posterior mean recovers the surface's main features, with a
+correlation of 0.81 and an error of 0.19, about two fifths of $w_1$'s
+standard deviation: it is smoother than the simulated surface, whose
+smaller features 400 sites cannot resolve.
+
+## Comparison with R-INLA
+
+The [R vignette](R/60_spatially_varying_coefficients.qmd) fits the
+models with the official builds of R-INLA, fmesher and inlabru and with
+forked builds that carry the fixes of the bugs that this package fixes.
+Here they are also fitted with `INLACompat()`, which reproduces R-INLA's
+approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]. Under `INLACompat()`, `nonconvex_hulls`,
+`mesh_2d` and `basis` reproduce fmesher's arithmetic as well:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+mesh_compat = robins_mesh(; numerics = compat)
+spde_compat = spde2_pcmatern(mesh_compat; prior_range = (500, 0.5), prior_sigma = (1, 0.5), numerics = compat)
+fit_compat = inla(svc_components(spde_compat), counts; design = EmpiricalBayes(), waic = true, numerics = compat)
+fit_constant_compat = inla(constant_components(spde_compat), counts; design = EmpiricalBayes(), waic = true,
+                           numerics = compat)
+mesh_svc_compat = svc_mesh(; numerics = compat)
+spde_svc_compat = spde2_pcmatern(mesh_svc_compat; prior_range = (2, 0.05), prior_sigma = (1, 0.05), numerics = compat)
+fit_stack_compat = stack_fit(mesh_svc_compat, spde_svc_compat; numerics = compat)
+fit_components_compat = components_fit(spde_svc_compat; numerics = compat)
+(nodes = nbasis(mesh_compat), nodes_default = nbasis(mesh), nodes_simulated = nbasis(mesh_svc_compat),
+ nodes_simulated_default = nbasis(mesh_svc))
+```
+
+```{julia}
+comparison_table(fit, fit_compat, "robins")
+```
+
+```{julia}
+comparison_table(fit_constant, fit_constant_compat, "constant")
+```
+
+```{julia}
+comparison_table(fit_components, fit_components_compat, "components")
+```
+
+`INLACompat()` reproduces the forked builds' fits bit for bit, on
+fmesher's meshes, which its `nonconvex_hulls` and `mesh_2d` reproduce.
+The official build differs from the forked one by up to 0.01 posterior
+standard deviations in the robins' model and by up to 1.0 in the
+constant model's, in the upper tail of the intercept field's range,
+through the fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics build slightly different meshes, of
+780 nodes rather than 787 and 1246 rather than 1232; on fmesher's
+meshes, their fits of the simulated data differ from R-INLA's by up to
+0.07 posterior standard deviations. Their fits of the counts differ
+more, by up to 1.8 posterior standard deviations in the upper tail of
+the effort field's standard deviation, and 1.0 in that of the constant
+model's intercept field's range, as R-INLA's search for the
+hyperparameters' mode stops short of it here: started from the default
+numerics' modes, `INLACompat()` stays there, at log posteriors 0.33 and
+0.16 higher. Their log marginal likelihoods are 8.4 and 4.2 above R-INLA's
+for the counts, whose empirical Bayes estimates include an offset (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)),
+and 2.8 for the simulated data.
+
+## Summary
+
+In this vignette we:
+
+1. Read the Christmas Bird Counts of American robins in six states, with
+   their effort, and the states' outlines.
+2. Built a mesh from two non-convex hulls of the sites and a hexagonal
+   lattice.
+3. Fitted a negative binomial model with a site effect and three
+   spatially varying coefficients, an intercept, an effort exponent and
+   a trend, through weighted components.
+4. Mapped the coefficients, and found where the counts decline and where
+   they increase, from posterior samples.
+5. Compared the model with one of constant effort exponent and trend by
+   WAIC.
+6. Checked on simulated data that weighted projector matrices in a stack
+   and weighted components give the same model, and how well it recovers
+   a slope's surface.
+7. Compared the fits with R-INLA's.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,451 @@
+---
+title: "Integrating presence-absence and presence-only data with inlabru"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Species' distributions are recorded in different ways. Structured
+surveys visit chosen sites and record whether the species is there, or
+how often it is detected: **presence-absence** data. Opportunistic
+records, such as those that naturalists send to a national atlas, say
+only where it was seen: **presence-only** data, plentiful but biased
+towards where people look. An **integrated species distribution model**
+fits both as observations of one intensity of occurrence,
+$\lambda(s) = \exp\{\beta x(s) + u(s)\}$, with covariates $x$ and a
+spatial field $u$ [@fletcher2019practical; @isaac2020data]:
+
+* the presence-only records are a point pattern, a log-Gaussian Cox
+  process whose intensity is $\lambda(s)$ times the unknown effort of
+  recording, with an intercept of their own,
+  $\log \lambda_{PO}(s) = \alpha_{PO} + \beta x(s) + u(s)$;
+* the chance that the survey of a site detects the species is
+  $1 - \exp\{-\lambda(s) A\}$ for an effective area $A$, so that the
+  detections are binomial with a complementary log-log link,
+  $\operatorname{cloglog} p(s) = \alpha_{PA} + \beta x(s) + u(s)$, the
+  intercept absorbing $\log A$.
+
+The two share the covariates' effects and the field, and keep separate
+intercepts. The presence-only records' bias can be modelled by a second
+field, $b(s)$, in their predictor only [@dambly2023integrated;
+@seaton2024spatio].
+
+| Term | Meaning |
+|:--|:--|
+| $\lambda_{PO}(s)$ | the intensity of presence-only records at $s$, per square kilometre |
+| $p(s)$ | the probability that the survey of a site $s$ detects the species |
+| $\alpha_{PO}$, $\alpha_{PA}$ | the two intercepts |
+| $\beta$ | the covariates' effects, shared (none here) |
+| $u(s)$ | the shared field, a Matérn field |
+| $b(s)$ | the bias field of the presence-only records, a Matérn field |
+
+The vignette follows @dambly2023integrated, who fitted these models to
+the serotine bat, *Eptesicus serotinus*, in Great Britain, and showed
+that their predictions depend on the mesh, with their data
+[@dambly2023data]. Their environmental covariates, temperature and land
+cover, could not be shared with the data, so the models here have the
+fields alone; a covariate would enter both predictors as the field does,
+with one effect, as raster covariates do in `65_lgcp_covariates`. The
+models are written as inlabru's observation models, as in inlabru's
+article "LGCPs – Multiple likelihoods" [@bachl2025lgcps], and fitted by
+inlabru [@bachl2019inlabru; @lindgren2026inlabru] with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @rue2026inla], with meshes and integration points
+from fmesher [@lindgren2026fmesher; @simpson2016going], in R
+[@rcoreteam2026r], with maps drawn by ggplot2 [@wickham2016ggplot2] and
+sf [@pebesma2018simple]. The [Julia
+vignette](../73_data_integration.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(inlabru)
+library(fmesher)
+library(ggplot2)
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+### The bats
+
+The data of @dambly2023data, which `export_data.R` takes from Dryad,
+hold two sets of records of the serotine bat in Great Britain in
+2005–2015, in kilometres in the British National Grid, and the outline
+of the island. The presence-absence data come from the Field Survey of
+the Bat Conservation Trust's National Bat Monitoring Programme, in which
+volunteers walk a transect of about 3 km in a randomly chosen 1 km
+square and count the bats' passes at twelve points along it: at each of
+666 sites, the number of point counts in which the serotine was detected
+(`npres`) out of the number made (`ntrials`), twelve on each walk. As
+@dambly2023integrated do, each site is reduced to whether the bat was
+detected there at all, as the counts reflect the bats' activity as much
+as their numbers. The presence-only data are 1374 verified records of
+the National Biodiversity Network Atlas.
+
+The coordinates are used as they are, in kilometres, without a
+coordinate reference system, as in the Julia vignette:
+
+```{r}
+pa <- read.csv("../presence_absence.csv")
+pa$detected <- as.integer(pa$npres > 0)
+po <- read.csv("../presence_only.csv")
+outline_xy <- read.csv("../outline.csv")
+outline <- st_sf(geometry = st_sfc(st_polygon(list(as.matrix(outline_xy)))))
+pa_sf <- st_as_sf(pa, coords = c("x", "y"))
+po_sf <- st_as_sf(po, coords = c("x", "y"))
+c(sites = nrow(pa), sites_with_detections = sum(pa$detected), records = nrow(po),
+  area_km2 = as.numeric(st_area(outline)))
+```
+
+The bat was detected at 216 of the 666 survey sites, all but 16 of them
+south of a northing of 300 km, in southern England and Wales. The survey
+sites spread over the whole island, while the records crowd into the
+south: 1308 of the 1374 lie south of a northing of 250 km (@fig-data).
+
+```{r}
+#| label: fig-data
+#| fig-cap: "The survey sites, with (orange) and without (grey) detections, and the presence-only records (black), in Great Britain."
+#| fig-width: 5.6
+#| fig-height: 6
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot() +
+    geom_sf(data = outline, fill = NA) +
+    geom_sf(aes(colour = ifelse(detected == 1, "detections", "none")), data = pa_sf, size = 0.8) +
+    geom_sf(data = po_sf, size = 0.3) +
+    scale_colour_manual(name = "survey sites",
+                        values = c(detections = "darkorange", none = "grey60")) +
+    theme_minimal()
+```
+
+## The model
+
+### Meshes
+
+The mesh of @dambly2023integrated follows the island's outline, with
+triangles of edges up to 25 km inside it, no two nodes closer than 5 km,
+and an outer layer of 300 km with edges up to 150 km. Two coarser meshes,
+with edges up to 45 and 85 km and nodes at least 9 and 17 km apart, are
+two of the four others that they compared. They are written to files for
+the Julia vignette:
+
+```{r}
+write_exact <- function(df, file) {
+    df[] <- lapply(df, function(v) if (is.double(v)) sprintf("%.17g", v) else v)
+    write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+mesh_for <- function(edge, cutoff) {
+    fm_mesh_2d(boundary = outline, max.edge = c(edge, 150), cutoff = cutoff, offset = c(10, 300))
+}
+meshes <- list(fine = mesh_for(25, 5), medium = mesh_for(45, 9), coarse = mesh_for(85, 17))
+for (name in names(meshes)) {
+    write_exact(data.frame(x = meshes[[name]]$loc[, 1], y = meshes[[name]]$loc[, 2]),
+                paste0("../mesh_", name, "_vertices.csv"))
+    write.csv(setNames(as.data.frame(meshes[[name]]$graph$tv), c("v1", "v2", "v3")),
+              paste0("../mesh_", name, "_triangles.csv"), row.names = FALSE)
+}
+sapply(meshes, function(m) m$n)
+```
+
+### Components and observation models
+
+The fields have the PC priors of @dambly2023integrated
+[@fuglstad2019constructing]: $P(\rho < 7) = 0.01$ for their range, in
+kilometres, and $P(\sigma > 1) = 0.5$ for their standard deviation. The
+survey sites' detections are binomial, with the complementary log-log
+link; the records are a point process over the island, the sampler, with
+its integration points on the mesh:
+
+```{r}
+model_for <- function(mesh, bias = FALSE) {
+    matern <- inla.spde2.pcmatern(mesh, prior.range = c(7, 0.01), prior.sigma = c(1, 0.5))
+    components <- ~ pa_intercept(1) + po_intercept(1) + field(geometry, model = matern) - 1
+    po_formula <- geometry ~ po_intercept + field
+    if (bias) {
+        components <- ~ pa_intercept(1) + po_intercept(1) +
+            field(geometry, model = matern) + bias(geometry, model = matern) - 1
+        po_formula <- geometry ~ po_intercept + field + bias
+    }
+    detections <- bru_obs(detected ~ pa_intercept + field, family = "binomial",
+                          data = pa_sf, Ntrials = 1,
+                          control.family = list(control.link = list(model = "cloglog")))
+    records <- bru_obs(po_formula, family = "cp", data = po_sf, samplers = outline,
+                       domain = list(geometry = mesh))
+    list(components = components, detections = detections, records = records,
+         survey_components = ~ pa_intercept(1) + field(geometry, model = matern) - 1)
+}
+```
+
+## Fitting the models
+
+R-INLA corrects the posterior means of the intercepts, and of some of
+the field's nodes, by variational Bayes when the data are not Gaussian
+[@vanniekerk2024low]. For these models the correction fails: at many of
+the points of the integration over the hyperparameters, R-INLA warns
+that its iterations diverge and gives it up, and at the others it moves
+the intercepts by up to several of their posterior standard deviations,
+so that their posteriors would mix corrected and uncorrected
+approximations. This is a known bug of R-INLA: the Newton iterations of
+its correction keep the Hessian of the Gaussian approximation at the
+mode, which for a log link, where the predictor's variance is large,
+makes their steps overshoot
+([R-INLA bug 137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+and the forked build does not carry its fix yet. The correction is
+switched off, which leaves the means of the Laplace approximations:
+
+```{r}
+no_vb <- list(control.inla = list(control.vb = list(enable = FALSE)))
+fit_for <- function(model) bru(model$components, model$detections, model$records, options = no_vb)
+```
+
+The integrated model is fitted on each mesh, and with the bias field on
+the finest. On the finest mesh, the survey sites alone are fitted as
+well, to see what the records add:
+
+```{r}
+fit_shared <- fit_for(model_for(meshes$fine))
+fit_bias <- fit_for(model_for(meshes$fine, bias = TRUE))
+fit_medium <- fit_for(model_for(meshes$medium))
+fit_coarse <- fit_for(model_for(meshes$coarse))
+survey_only <- model_for(meshes$fine)
+fit_survey <- bru(survey_only$survey_components, survey_only$detections, options = no_vb)
+```
+
+## Results
+
+### The parameters
+
+```{r}
+fit_shared$summary.fixed[, 1:5]
+fit_shared$summary.hyperpar[, 1:5]
+```
+
+The shared field has a standard deviation of 3.5 on the scale of the log
+intensity and a range of about 185 km (95% credible interval 125 to
+274 km): without covariates, it carries the whole of the bat's decline
+from the south of the island to the north. The two intercepts have
+standard deviations of about 1.2, as each trades off against the field's
+level. They differ by 3.8 because they are on different scales: the
+records' intercept sets their intensity per square kilometre, and the
+surveys' the chance of detecting the bat at a site.
+
+The intercepts and the field's range and standard deviation under each
+model:
+
+```{r}
+row <- function(fit) {
+    f <- fit$summary.fixed
+    s <- fit$summary.hyperpar
+    po <- if ("po_intercept" %in% rownames(f)) f["po_intercept", "mean"] else NA
+    c(pa_intercept = f["pa_intercept", "mean"], po_intercept = po,
+      range = s["Range for field", "mean"], sd = s["Stdev for field", "mean"])
+}
+round(rbind(surveys_only = row(fit_survey), fine = row(fit_shared), fine_bias = row(fit_bias),
+            medium = row(fit_medium), coarse = row(fit_coarse)), 3)
+fit_bias$summary.hyperpar[, 1:5]
+```
+
+The surveys alone give the field a longer range, 428 km, and a smaller
+standard deviation, 2.5: the records add detail to it. With the bias
+field, the shared field's range grows to 670 km, and the bias field,
+with a range of 59 km and a standard deviation of 1.6, takes over the
+records' local variation, which the surveys do not share, as a bias of
+the records should. The estimates depend on the mesh, as
+@dambly2023integrated found: on the medium and coarse meshes, the
+field's range is 330 and 397 km, as their triangles, with edges up to 45
+and 85 km, are too large to represent a field with a range of 185 km.
+
+### Maps
+
+The posterior mean of the shared field, the log intensity up to the
+intercepts, is projected from the mesh's nodes onto pixels of the
+island; the intercepts, which say how many records or detections that
+intensity gives, are left out:
+
+```{r}
+pixels <- fm_pixels(meshes$fine, dims = c(120, 200), mask = outline, format = "sf")
+posterior_mean <- function(fit, mesh, component = "field") {
+    as.vector(fm_basis(mesh, pixels) %*% fit$summary.random[[component]]$mean)
+}
+xy <- st_coordinates(pixels)
+maps <- rbind(
+    data.frame(xy, map = "fine", value = posterior_mean(fit_shared, meshes$fine)),
+    data.frame(xy, map = "medium", value = posterior_mean(fit_medium, meshes$medium)),
+    data.frame(xy, map = "coarse", value = posterior_mean(fit_coarse, meshes$coarse)),
+    data.frame(xy, map = "fine, with bias", value = posterior_mean(fit_bias, meshes$fine)),
+    data.frame(xy, map = "bias field", value = posterior_mean(fit_bias, meshes$fine, "bias")))
+maps$map <- factor(maps$map,
+                   levels = c("fine", "medium", "coarse", "fine, with bias", "bias field"))
+nrow(pixels)
+```
+
+```{r}
+#| label: fig-maps
+#| fig-cap: "Posterior means of the shared field on the three meshes and with the bias field, and of the bias field of the presence-only records."
+#| fig-width: 9
+#| fig-height: 4.2
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot(maps, aes(X, Y, fill = value)) +
+    geom_tile() +
+    facet_wrap(~ map, nrow = 1) +
+    scale_fill_viridis_c(name = "field") +
+    coord_equal() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal() +
+    theme(axis.text = element_blank())
+```
+
+On every mesh, the field is highest in southern England and lowest in
+Scotland (@fig-maps). On the finest mesh it has local peaks, where the
+records cluster, which the coarser meshes smooth out. With the bias
+field, the shared field is smooth, and the bias field holds the local
+peaks.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA, fmesher and inlabru as installed, their
+official builds. The Julia package fixes a number of their bugs, listed
+with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds that carry those
+fixes. This section refits the models with the forked builds, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked builds through the environment
+variable `INLA_FORK_LIB` (see the vignettes' README), and writes the
+summaries of both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(shared = fit_shared, bias = fit_bias, medium = fit_medium,
+                      coarse = fit_coarse, survey = fit_survey)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(pa_sf, po_sf, outline, meshes) {
+    library(inlabru)
+    model_for <- function(mesh, bias = FALSE) {
+        matern <- inla.spde2.pcmatern(mesh, prior.range = c(7, 0.01), prior.sigma = c(1, 0.5))
+        components <- ~ pa_intercept(1) + po_intercept(1) + field(geometry, model = matern) - 1
+        po_formula <- geometry ~ po_intercept + field
+        if (bias) {
+            components <- ~ pa_intercept(1) + po_intercept(1) +
+                field(geometry, model = matern) + bias(geometry, model = matern) - 1
+            po_formula <- geometry ~ po_intercept + field + bias
+        }
+        detections <- bru_obs(detected ~ pa_intercept + field, family = "binomial",
+                              data = pa_sf, Ntrials = 1,
+                              control.family = list(control.link = list(model = "cloglog")))
+        records <- bru_obs(po_formula, family = "cp", data = po_sf, samplers = outline,
+                           domain = list(geometry = mesh))
+        list(components = components, detections = detections, records = records,
+             survey_components = ~ pa_intercept(1) + field(geometry, model = matern) - 1)
+    }
+    no_vb <- list(control.inla = list(control.vb = list(enable = FALSE)))
+    fit_for <- function(model) {
+        bru(model$components, model$detections, model$records, options = no_vb)
+    }
+    survey_only <- model_for(meshes$fine)
+    fits <- list(shared = fit_for(model_for(meshes$fine)),
+                 bias = fit_for(model_for(meshes$fine, bias = TRUE)),
+                 medium = fit_for(model_for(meshes$medium)),
+                 coarse = fit_for(model_for(meshes$coarse)),
+                 survey = bru(survey_only$survey_components, survey_only$detections,
+                              options = no_vb))
+    list(fits = fits, build = rinla_build())
+}, pa_sf = pa_sf, po_sf = po_sf, outline = outline, meshes = meshes)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked builds' posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), align = "r")
+```
+
+The forked builds of inlabru and fmesher change nothing here: the
+official R packages with the forked program give the forked builds' fits
+exactly. The fix of a portability bug of R-INLA's official macOS build,
+which with the default `cmin = -Inf` takes the adaptive step of the
+likelihood's finite differences that other builds take only for
+`cmin = Inf`
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)),
+accounts for all but $1.3 \times 10^{-5}$ posterior standard deviations
+of the integrated models' differences, the largest of which, 0.011
+posterior standard deviations, are those of the model with the bias
+field. The fix of the skewness correction of the hyperparameters'
+standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+accounts for the rest, and for all of the differences of the fit to the
+surveys alone.
+
+## Summary
+
+In this vignette we:
+
+1. Read presence-absence surveys and presence-only records of the
+   serotine bat in Great Britain.
+2. Wrote an integrated species distribution model as two inlabru
+   observation models, binomial with the complementary log-log link and
+   a point process, sharing a field, with their own intercepts.
+3. Added a bias field to the presence-only records' predictor.
+4. Fitted the model on three meshes and compared its estimates and
+   maps, and fitted the surveys alone.
+5. Refitted the models with the forked builds of R-INLA, fmesher and
+   inlabru, and named the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,404 @@
+---
+title: "Log-Gaussian Cox processes in two dimensions with inlabru"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A **point pattern** records where events happened: here, where gorillas
+built their nests. A **log-Gaussian Cox process** (LGCP) models such a
+pattern as a Poisson process whose intensity $\lambda(s)$, the expected
+number of points per unit area at $s$, varies over space as the
+exponential of a Gaussian field [@moller1998log]:
+
+$$
+\log \lambda(s) = \beta_0 + u(s), \qquad
+\pi(s_1, \ldots, s_n \mid \lambda) =
+\exp\left\{-\int_\Omega \lambda(s)\, ds\right\} \prod_{i=1}^n \lambda(s_i),
+$$
+
+where $\Omega$ is the region surveyed and $u$ a Matérn field. The
+integral makes the likelihood hard to compute. @illian2012toolbox fitted
+LGCPs with INLA by counting the points in the cells of a grid;
+@simpson2016going showed that the integral can be computed instead over
+the mesh of the field's SPDE representation [@lindgren2011explicit],
+without any grid, from the field's values at the mesh nodes. inlabru
+[@bachl2019inlabru; @lindgren2026inlabru] does this.
+
+| Term | Meaning |
+|:--|:--|
+| $\lambda(s)$ | the intensity: the expected number of nests per square kilometre at $s$ |
+| $\beta_0$ | the intercept, the log intensity's mean level |
+| $u(s)$ | a Matérn field, with range $\rho$ and standard deviation $\sigma$ |
+| $\Lambda = \int_\Omega \lambda(s)\, ds$ | the expected number of nests in the survey region |
+
+The vignette follows inlabru's article "LGCPs – an example in two
+dimensions" [@borchers2026lgcpstwo]: the model, the intensity surface and
+its uncertainty, the posteriors of the field's parameters, and the
+abundance of nests in the region. The data are the locations of the
+gorilla nests in the Kagwene Gorilla Sanctuary, Cameroon
+[@funwigabga2012understanding], from spatstat.data
+[@baddeley2025spatstat] through inlabru. The model is fitted by inlabru
+with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @rue2026inla], with
+meshes and integration points from fmesher [@lindgren2026fmesher], in R
+[@rcoreteam2026r], with maps drawn by ggplot2 [@wickham2016ggplot2] and
+sf [@pebesma2018simple]. The [Julia vignette](../64_lgcp_2d.qmd) fits
+the same models with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(inlabru)
+library(fmesher)
+library(ggplot2)
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. inlabru passes
+these settings on to R-INLA.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+inlabru's `gorillas_sf` holds the 647 nests, the boundary of the survey
+region and a mesh, in kilometres. The data were collected by the
+Wildlife Conservation Society Takamanda-Mone Landscape Project
+(WCS-TMLP). They are distributed under the GNU General Public License,
+so they are not part of this repository: this vignette writes them to
+the CSV files that the Julia vignette reads (render this vignette
+first), with 17 significant digits, so that both read the same numbers.
+
+```{r}
+data(gorillas_sf, package = "inlabru")
+nests <- gorillas_sf$nests
+boundary <- gorillas_sf$boundary
+mesh <- gorillas_sf$mesh
+write_exact <- function(df, file) {
+    df[] <- lapply(df, function(v) if (is.double(v)) sprintf("%.17g", v) else v)
+    write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+xy <- st_coordinates(nests)
+write_exact(data.frame(x = xy[, "X"], y = xy[, "Y"]), "../nests.csv")
+xy <- st_coordinates(boundary)
+write_exact(data.frame(x = xy[, "X"], y = xy[, "Y"]), "../boundary.csv")
+write_exact(data.frame(x = mesh$loc[, 1], y = mesh$loc[, 2]), "../mesh_vertices.csv")
+write.csv(setNames(as.data.frame(mesh$graph$tv), c("v1", "v2", "v3")), "../mesh_triangles.csv", row.names = FALSE)
+c(nests = nrow(nests), mesh_nodes = mesh$n, area = as.numeric(st_area(boundary)))
+```
+
+The survey region covers about 20 square kilometres, and the mesh
+extends beyond it, to keep the boundary effects of the SPDE away from
+the data.
+
+```{r}
+#| label: fig-data
+#| fig-cap: "The gorilla nests, the boundary of the survey region and the mesh."
+#| fig-width: 5.6
+#| fig-height: 5.6
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot() +
+    geom_fm(data = mesh, alpha = 0) +
+    geom_sf(data = boundary, fill = NA, colour = "red", linewidth = 0.8) +
+    geom_sf(data = nests, size = 0.4) +
+    coord_sf(datum = st_crs(nests)) +
+    labs(x = "easting (km)", y = "northing (km)") +
+    theme_minimal()
+```
+
+## The model
+
+The field $u$ is a Matérn field on the mesh, with the PC priors of the
+article [@fuglstad2019constructing]: $P(\sigma > 0.1) = 0.01$ and
+$P(\rho < 0.05) = 0.01$, in kilometres. In inlabru's components, the
+field takes the points' `geometry` as its input, and its mapper finds
+each point's triangle in the mesh:
+
+```{r}
+matern <- inla.spde2.pcmatern(mesh, prior.sigma = c(0.1, 0.01), prior.range = c(0.05, 0.01))
+components <- geometry ~ field(geometry, model = matern) + Intercept(1)
+```
+
+The likelihood's integral runs over the survey region, the **sampler**,
+and inlabru computes it by **integration points**: `fm_int` puts them at
+the mesh nodes, with weights that sum the areas of the parts of the
+triangles inside the region around each node [@simpson2016going]:
+
+```{r}
+ips <- fm_int(mesh, samplers = boundary)
+c(points = nrow(ips), total_weight = sum(ips$weight))
+```
+
+The weights add up to the area of the region.
+
+## Fitting the model
+
+`lgcp` takes the components, the points, the sampler and the domain of
+the field, the mesh:
+
+```{r}
+fit <- lgcp(components, data = nests, samplers = boundary, domain = list(geometry = mesh))
+summary(fit)
+```
+
+## Results
+
+### Intercept and hyperparameters
+
+```{r}
+fit$summary.fixed
+fit$summary.hyperpar
+```
+
+The field's range is about 1.8 km, with a 95% credible interval from
+1.4 to 2.3 km, in a region about 5 km across, and its standard deviation
+about 1.1, so that the intensity varies over the region by orders of
+magnitude. The data overrule the prior on the standard deviation, which
+put 99% of its probability below 0.1. The intercept is the log intensity
+where the field is zero, and it is uncertain, with a posterior standard
+deviation of about 0.5: the field's average over a region only a few
+ranges across is poorly determined, and the intercept trades off against
+it. The intensity itself, and the number of nests (below), are much
+better determined.
+
+`spde.posterior` gives the posteriors of the field's range and of the
+logarithm of its variance, with their densities over their 95% credible
+intervals:
+
+```{r}
+#| label: fig-spde
+#| fig-cap: "Posterior densities of the range of the field (km) and of the logarithm of its variance, over their 95% credible intervals."
+#| fig-height: 3.5
+inner_density <- function(what) {
+    post <- attr(spde.posterior(fit, "field", what = what), "summary")$inner.marg
+    data.frame(x = post[[what]], density = post$pdf)
+}
+densities <- rbind(cbind(parameter = "range (km)", inner_density("range")),
+                   cbind(parameter = "log variance", inner_density("log.variance")))
+densities$parameter <- factor(densities$parameter, levels = c("range (km)", "log variance"))
+ggplot(densities, aes(x, density)) +
+    geom_line(linewidth = 1) +
+    facet_wrap(~ parameter, scales = "free") +
+    labs(x = NULL) +
+    theme_minimal()
+```
+
+### The intensity
+
+`predict` samples the posterior jointly and summarises an expression of
+the components at new locations: here the intensity at the centres of a
+grid of pixels covering the survey region, from `fm_pixels`. R-INLA's
+sampler takes its own seed, `seed`, besides R's, which picks the
+hyperparameters' values; with both, the samples are reproducible:
+
+```{r}
+pixels <- fm_pixels(mesh, dims = c(150, 150), mask = boundary)
+set.seed(20261204)
+intensity <- predict(fit, pixels, ~ exp(field + Intercept), n.samples = 1000, seed = 20261204L)
+intensity_map <- data.frame(st_coordinates(intensity), mean = intensity$mean, sd = intensity$sd)
+summary(intensity_map[, c("mean", "sd")])
+```
+
+```{r}
+pixel_map <- function(value, title) {
+    ggplot(intensity_map, aes(X, Y, fill = .data[[value]])) +
+        geom_tile() +
+        geom_sf(data = boundary, fill = NA, inherit.aes = FALSE) +
+        scale_fill_viridis_c(name = title) +
+        coord_sf(datum = st_crs(nests)) +
+        labs(x = "easting (km)", y = "northing (km)") +
+        theme_minimal()
+}
+```
+
+```{r}
+#| label: fig-intensity
+#| fig-cap: "Posterior mean of the intensity of nests (per square kilometre)."
+#| fig-width: 5.6
+#| fig-height: 5
+#| dev: ragg_png
+#| fig-dpi: 150
+pixel_map("mean", "mean")
+```
+
+```{r}
+#| label: fig-intensity-sd
+#| fig-cap: "Posterior standard deviation of the intensity of nests (per square kilometre)."
+#| fig-width: 5.6
+#| fig-height: 5
+#| dev: ragg_png
+#| fig-dpi: 150
+pixel_map("sd", "sd")
+```
+
+The nests lie in two clusters, in the north-west of the region and in
+its centre, where the posterior mean of the intensity exceeds 300 nests
+per square kilometre, while over half the region it is below 4. The
+standard deviation is largest where the intensity is, although relative
+to the mean it is smallest there, where the nests say most about the
+intensity. The honeycomb pattern of its map comes from the mesh: between
+the nodes the field is a weighted average of its values at the corners
+of a triangle, whose variance is less than theirs.
+
+## Abundance
+
+The expected number of nests in the region is
+$\Lambda = \int_\Omega \lambda(s)\, ds$, a weighted sum of the intensity
+at the integration points. `generate` draws joint posterior samples of
+it:
+
+```{r}
+set.seed(20261205)
+Lambda <- as.vector(generate(fit, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
+                             seed = 20261205L))
+c(mean = mean(Lambda), sd = sd(Lambda), quantile(Lambda, c(0.025, 0.975)))
+```
+
+The number of nests $N$ in a new survey of the region would be Poisson
+with mean $\Lambda$, so its predictive distribution averages Poisson
+probabilities over the posterior samples of $\Lambda$, and is wider than
+the posterior of $\Lambda$:
+
+```{r}
+N <- 500:800
+predictive <- data.frame(N = N, probability = sapply(N, function(k) mean(dpois(k, Lambda))))
+predictive_mean <- sum(N * predictive$probability)
+c(observed = nrow(nests), mean = predictive_mean,
+  sd = sqrt(sum((N - predictive_mean)^2 * predictive$probability)))
+```
+
+```{r}
+#| label: fig-abundance
+#| fig-cap: "Posterior of the expected number of nests (histogram of the samples), predictive distribution of the number of nests in a new survey (line), and the number observed (dashed)."
+ggplot() +
+    geom_histogram(aes(Lambda, after_stat(density)), data = data.frame(Lambda = Lambda), bins = 40, alpha = 0.5) +
+    geom_line(aes(N, probability), data = predictive, linewidth = 1) +
+    geom_vline(xintercept = nrow(nests), linetype = "dashed") +
+    labs(x = "number of nests", y = "density") +
+    theme_minimal()
+```
+
+The expected number of nests is about 675, with a 95% credible interval
+from about 625 to 730, which holds the 647 observed. The number of nests
+in a new survey is more uncertain, with a predictive standard deviation
+of about 37, against less than 30 for $\Lambda$: it adds the Poisson
+variation of the count about $\Lambda$ to the uncertainty about
+$\Lambda$, so that its variance is
+$E(\Lambda) + \operatorname{Var}(\Lambda)$.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA, fmesher and inlabru as installed, their
+official builds. The Julia package fixes a number of their bugs, listed
+with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds that carry those
+fixes. This section refits the model with the forked builds, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked builds through the environment
+variable `INLA_FORK_LIB` (see the vignettes' README), and writes the
+summaries of both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(list(lgcp = fit), "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(nests, boundary, mesh) {
+    library(inlabru)
+    matern <- inla.spde2.pcmatern(mesh, prior.sigma = c(0.1, 0.01), prior.range = c(0.05, 0.01))
+    fit <- lgcp(geometry ~ field(geometry, model = matern) + Intercept(1), data = nests, samplers = boundary,
+                domain = list(geometry = mesh))
+    list(fits = list(lgcp = fit), build = rinla_build())
+}, nests = nests, boundary = boundary, mesh = mesh)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the intercept and of the hyperparameters, in units of the
+forked builds' posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+b <- forked$fits$lgcp
+differences <- c("log marginal likelihood" = unname(fit$mlik[1, 1] - b$mlik[1, 1]),
+                 "intercept (sd)" = largest(fit$summary.fixed, b$summary.fixed),
+                 "hyperparameters (sd)" = largest(fit$summary.hyperpar, b$summary.hyperpar))
+knitr::kable(data.frame(difference = ifelse(differences == 0, "0", sprintf("%.1e", differences)),
+                        row.names = names(differences)), align = "r")
+```
+
+The differences are tiny. Most of them come from a portability bug of
+R-INLA's official macOS build
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+with the default `cmin = -Inf` it takes the adaptive step of the
+likelihood's finite differences that other builds take only for
+`cmin = Inf`. This matters where a log-likelihood's curvature is not
+positive, as in the points' terms of the Cox process's likelihood, which
+are linear in the predictor. As refits with the official program plus
+one fix show, the fixes of the skewness correction of the
+hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+and of the units of the variational Bayes correction of the means
+[@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+change the last digits. The fixes of inlabru and fmesher change nothing
+here.
+
+## Summary
+
+In this vignette we:
+
+1. Wrote the gorilla nests, the survey region and the mesh to files, and
+   looked at the pattern.
+2. Specified a log-Gaussian Cox process with a Matérn field, as inlabru
+   components, and computed its integration points over the region.
+3. Fitted it with `lgcp`, and looked at the posteriors of the field's
+   range and variance.
+4. Mapped the posterior mean and standard deviation of the intensity on
+   a grid of pixels.
+5. Estimated the expected number of nests in the region, and the
+   predictive distribution of the number of nests.
+6. Refitted the model with the forked builds of R-INLA, fmesher and
+   inlabru, and named the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

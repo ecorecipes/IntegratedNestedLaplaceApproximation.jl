@@ -1,0 +1,381 @@
+---
+title: "Gaussian fields through the SPDE"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+**Geostatistical** data are measurements at points in space, such as the
+concentration of a pollutant at monitoring sites. A Gaussian field $u(s)$
+models how such measurements vary smoothly over space, with a covariance
+that falls with distance. The **Matérn** covariance is the usual choice:
+
+$$
+\operatorname{Cov}\{u(s), u(s')\} = \frac{\sigma^2}{2^{\nu - 1} \Gamma(\nu)}
+(\kappa \lVert s - s' \rVert)^{\nu} K_{\nu}(\kappa \lVert s - s' \rVert),
+$$
+
+with marginal standard deviation $\sigma$, smoothness $\nu$ and scale
+$\kappa$; the **range** $\rho = \sqrt{8\nu}/\kappa$ is the distance at
+which the correlation falls to about 0.1. A field with dense covariance
+matrices is slow to fit at many points. @lindgren2011explicit showed that
+a Matérn field is the solution of a stochastic partial differential
+equation (SPDE),
+
+$$
+(\kappa^2 - \Delta)^{\alpha/2}\, \{\tau\, u(s)\} = \mathcal{W}(s),
+\qquad \alpha = \nu + d/2 ,
+$$
+
+where $\Delta$ is the Laplacian, $\mathcal{W}$ white noise and $d = 2$
+the dimension, and that a finite element approximation of its solution
+on a triangulation of the domain, a **mesh**,
+
+$$
+u(s) = \sum_{k} \psi_k(s)\, w_k ,
+$$
+
+with piecewise linear basis functions $\psi_k$, has weights $w$ that
+form a Gaussian Markov random field with a sparse precision matrix
+[@lindgren2015bayesian; @lindgren2022spde]. For $\alpha = 2$, $\nu = 1$.
+
+The model of this vignette is the simplest one with such a field:
+
+$$
+y_i = \beta_0 + u(s_i) + e_i, \qquad e_i \sim N(0, \sigma_e^2).
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $\beta_0$ | the mean of the response |
+| $u(s)$ | a Matérn field with range $\rho$ and standard deviation $\sigma$ |
+| $e_i$ | measurement error, with standard deviation $\sigma_e$ |
+| $A$ | the projector matrix, $A_{ik} = \psi_k(s_i)$, so that $u(s_i) = (A w)_i$ |
+
+The vignette follows the toy example of @krainski2019advanced [secs
+2.1–2.5]: the mesh, the projector matrix, the PC priors, the data stack,
+the posteriors of the field's parameters, maps of the field, and
+prediction at new points; @moraga2019geospatial [ch. 8] and
+@bakka2018spatial introduce the same steps. The data are R-INLA's
+`SPDEtoy`, simulated for that example. The model is fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla] and
+fmesher [@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/52_spde_intro.qmd) fits the same
+models with R-INLA.
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps and the mesh use it, as their many cells and edges
+would make large SVG files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, SparseArrays, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+The data are 200 observations `y` at random locations `(s1, s2)` in the
+unit square, simulated from the model above with $\beta_0 = 10$,
+$\sigma_e^2 = 0.3$, $\sigma^2 = 5$ and $\kappa = 7$, a range of
+$\sqrt{8}/7 \approx 0.40$ [@krainski2019advanced, sec. 2.3]:
+
+```{julia}
+spdetoy = CSV.read("spdetoy.csv", DataFrame)
+coords = Matrix(spdetoy[:, [:s1, :s2]])
+n = nrow(spdetoy)
+describe(spdetoy, :min, :median, :mean, :max)
+```
+
+```{julia}
+#| label: fig-data
+#| fig-cap: "The observations of the SPDEtoy data at their locations."
+png_figure(scatter(spdetoy.s1, spdetoy.s2; zcolor = spdetoy.y, color = :viridis, markersize = 4,
+                   markerstrokewidth = 0, aspect_ratio = :equal, xlabel = "s1", ylabel = "s2", label = "",
+                   colorbar_title = "y", size = (560, 500)))
+```
+
+## The model
+
+### The mesh
+
+The mesh triangulates a pentagon that covers the data, with triangle
+edges of at most 0.092 inside it, and an extension outside it with edges
+of up to 0.2. The extension keeps the boundary effects of the SPDE, which
+inflate the variance near the edges of the mesh, away from the data
+[@krainski2019advanced, sec. 2.2]. `mesh_2d` is fmesher's
+`fm_mesh_2d_inla`:
+
+```{julia}
+domain = [0 0; 1 0; 1 0.7; 0.7 1; 0 1]
+mesh = mesh_2d(; domain, max_edge = (0.092, 0.2))
+(nodes = nbasis(mesh), triangles = size(mesh.triangles, 1))
+```
+
+```{julia}
+#| label: fig-mesh
+#| fig-cap: "The mesh, the pentagon it extends (red) and the data locations."
+function mesh_lines(mesh)
+    x, y = Float64[], Float64[]
+    for t in eachrow(mesh.triangles)
+        append!(x, mesh.vertices[[t; t[1]], 1], NaN)
+        append!(y, mesh.vertices[[t; t[1]], 2], NaN)
+    end
+    return x, y
+end
+p = plot(mesh_lines(mesh)...; color = :grey, linewidth = 0.5, aspect_ratio = :equal, label = "", size = (560, 560))
+plot!(p, domain[[1:end; 1], 1], domain[[1:end; 1], 2]; color = :red, linewidth = 2, label = "")
+scatter!(p, spdetoy.s1, spdetoy.s2; color = :black, markersize = 2, markerstrokewidth = 0, label = "")
+png_figure(p)
+```
+
+### The projector matrix
+
+The data locations are not mesh nodes. The projector matrix $A$ has a
+row for each location, with the values of the basis functions there:
+the barycentric coordinates of the location in its triangle, three
+non-zero weights that sum to 1:
+
+```{julia}
+A = basis(mesh, coords)
+size(A)
+```
+
+```{julia}
+(nonzeros = unique(vec(count(!iszero, A; dims = 2))), row_sums = extrema(sum(A; dims = 2)))
+```
+
+### Priors
+
+The model's hyperparameters are the range $\rho$, the standard deviation
+$\sigma$ of the field, and the precision $1/\sigma_e^2$ of the noise.
+The **PC priors** of @fuglstad2019constructing shrink the field towards
+a flat one, of infinite range and no variance: here
+$P(\rho < 0.3) = 0.5$ and $P(\sigma > 10) = 0.01$. The noise precision
+has R-INLA's default log-gamma prior.
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (0.3, 0.5), prior_sigma = (10.0, 0.01))
+```
+
+### The data stack
+
+The linear predictor is $\eta = \beta_0 \mathbf{1} + A w$: two effects,
+each with its own matrix. A **stack** [@krainski2019advanced, sec. 2.3.3]
+puts the response, the matrices and the effects' indices together,
+`i` for the mesh nodes and `beta0` for the intercept, with a tag to find
+the rows again. `INLAStack` is R-INLA's `inla.stack`:
+
+```{julia}
+stk_est = INLAStack(; data = (y = spdetoy.y,), A = [A, 1],
+                    effects = [(i = 1:nbasis(mesh),), (beta0 = ones(n),)], tag = "est")
+size(stk_est.A)
+```
+
+`INLAStack` merges the 200 identical columns of the intercept into one,
+and drops the columns of the mesh nodes that no observation uses.
+
+## Fitting the model
+
+The formula names the effects of the stack, and `inla` takes the stack
+as its data:
+
+```{julia}
+formula = @inlaformula(y ~ 0 + beta0 + f(i, spde))
+fit = inla(formula, stk_est)
+```
+
+## Results
+
+### Fixed effect and noise
+
+```{julia}
+fit.summary_fixed
+```
+
+The posterior of the noise standard deviation $\sigma_e$ is that of
+$1/\sqrt{\tau}$, the transformed marginal of the precision:
+
+```{julia}
+sigma_e = transform_marginal(x -> 1 / sqrt(x), fit.marginals_hyperpar["Precision for the Gaussian observations"])
+summarise(sigma_e)
+```
+
+Both are close to the values the data were simulated with, 10 and
+$\sqrt{0.3} \approx 0.55$.
+
+### The range and standard deviation of the field
+
+```{julia}
+fit.summary_hyperpar
+```
+
+`spde_result`, R-INLA's `inla.spde2.result`, gives the posteriors of the
+field's parameters on other scales, among them its variance and range:
+
+```{julia}
+field = spde_result(fit, "i")
+(range = mean(field.marginals_range_nominal[1]), variance = mean(field.marginals_variance_nominal[1]))
+```
+
+```{julia}
+#| label: fig-range
+#| fig-cap: "Posterior densities of the range and the variance of the field, with the values the data were simulated with (dashed)."
+function density_plot(m, truth, title)
+    grid = range(quantile(m, 0.001), quantile(m, 0.999); length = 200)
+    p = plot(grid, pdf.(m, grid); title, titlefontsize = 10, ylabel = "density", legend = false, linewidth = 2)
+    return vline!(p, [truth]; linestyle = :dash, color = :black)
+end
+plot(density_plot(field.marginals_range_nominal[1], sqrt(8) / 7, "range"),
+     density_plot(field.marginals_variance_nominal[1], 5, "variance"); layout = (1, 2), size = (700, 300))
+```
+
+The posterior means of the range and of the variance, about 0.38 and 4,
+are close to the values of the simulation, 0.40 and 5, which lie well
+within their posteriors.
+
+### The field on a grid
+
+The posterior summaries of the field are at the mesh nodes. To map
+them, `MeshEvaluator`, fmesher's `fm_evaluator`, builds the projector
+from the mesh to a regular grid, here of 101 by 101 points over the unit
+square, and `evaluate_field` projects the summaries onto it:
+
+```{julia}
+grid = MeshEvaluator(mesh; xlim = (0, 1), ylim = (0, 1), dims = (101, 101))
+field_mean = evaluate_field(grid, fit.summary_random["i"].mean)
+field_sd = evaluate_field(grid, fit.summary_random["i"].sd)
+size(field_mean)
+```
+
+```{julia}
+function field_plot(values, title)
+    p = heatmap(grid.lattice.x, grid.lattice.y, permutedims(values); color = :viridis, aspect_ratio = :equal,
+                xlabel = "s1", ylabel = "s2", colorbar_title = title, xlims = (0, 1), ylims = (0, 1), size = (560, 480))
+    scatter!(p, spdetoy.s1, spdetoy.s2; color = :white, markersize = 1.5, markerstrokewidth = 0, label = "")
+    return png_figure(p)
+end
+```
+
+```{julia}
+#| label: fig-field-mean
+#| fig-cap: "Posterior mean of the field on the grid, with the data locations."
+field_plot(field_mean, "mean")
+```
+
+```{julia}
+#| label: fig-field-sd
+#| fig-cap: "Posterior standard deviation of the field on the grid, with the data locations."
+field_plot(field_sd, "sd")
+```
+
+The posterior mean of the field shows where the response lies above or
+below its mean. Its posterior standard deviation is smallest at the data
+locations and grows away from them, most towards the edges of the
+domain.
+
+## Prediction
+
+To predict the response at new locations, a second stack gives them
+missing responses, and joined to the estimation stack the model is
+fitted again: the rows without data do not change the posterior, and
+their fitted values are the predictions [@krainski2019advanced, sec.
+2.5]. Here are three points:
+
+```{julia}
+points = [0.1 0.1; 0.5 0.55; 0.7 0.9]
+stk_pred = INLAStack(; data = (y = missing,), A = [basis(mesh, points), 1],
+                     effects = [(i = 1:nbasis(mesh),), (beta0 = ones(size(points, 1)),)], tag = "pred")
+stk = vcat(stk_est, stk_pred)
+fit_pred = inla(formula, stk)
+index = stack_index(stk, "pred").data
+fit_pred.summary_fitted_values[index, ["mean", "sd", "0.025quant", "0.975quant"]]
+```
+
+The fitted values are the posteriors of $\beta_0 + u(s)$ at the points.
+Their means are also the intercept plus the projected mean of the field,
+as the posterior mean is linear in the latent field:
+
+```{julia}
+fit_pred.summary_fixed.mean[1] .+ basis(mesh, points) * fit_pred.summary_random["i"].mean
+```
+
+The two agree to rounding. The standard deviations of the predictions
+allow for the uncertainty about the field and the intercept, but not for
+the measurement error: they are those of $\beta_0 + u(s)$, not of a new
+observation $y$.
+
+## Comparison with R-INLA
+
+The [R vignette](R/52_spde_intro.qmd) fits the models with the official
+builds of R-INLA and fmesher and with forked builds that carry the fixes
+of the bugs that this package fixes. Here the estimation model is also
+fitted with `INLACompat()`, which reproduces R-INLA's approximations and
+needs the companion package INLACompatGPL [@frost2026inlacompatgpl].
+Under `INLACompat()`, `mesh_2d` and `basis` reproduce fmesher's
+arithmetic as well. Here the mesh is the same triangulation as that of
+the default numerics, with its triangles in fmesher's order:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+mesh_compat = mesh_2d(; domain, max_edge = (0.092, 0.2), numerics = compat)
+spde_compat = spde2_pcmatern(mesh_compat; prior_range = (0.3, 0.5), prior_sigma = (10.0, 0.01))
+stk_compat = INLAStack(; data = (y = spdetoy.y,), A = [basis(mesh_compat, coords; numerics = compat), 1],
+                       effects = [(i = 1:nbasis(mesh_compat),), (beta0 = ones(n),)], tag = "est")
+fit_compat = inla(@inlaformula(y ~ 0 + beta0 + f(i, spde_compat)), stk_compat; numerics = compat)
+(same_vertices = mesh_compat.vertices == mesh.vertices,
+ same_triangles = Set(sort.(eachrow(mesh_compat.triangles))) == Set(sort.(eachrow(mesh.triangles))))
+```
+
+```{julia}
+comparison_table(fit, fit_compat, "spde")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit. The official
+build differs from it by less than 6e-4 posterior standard deviations,
+through the two fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics differ by up to 0.03 posterior
+standard deviations, in the upper tail of the range, whose quantiles
+R-INLA computes from a tabulated marginal and the package exactly, and
+their log marginal likelihood is 1.3 above R-INLA's, whose estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Built a mesh over the domain of the data, with an extension that keeps
+   the boundary effects away.
+2. Built the projector matrix from the mesh nodes to the data locations.
+3. Set PC priors on the range and the standard deviation of a Matérn
+   field, the SPDE model.
+4. Assembled the data stack and fitted the model, and recovered the
+   parameters the data were simulated with.
+5. Mapped the posterior mean and standard deviation of the field on a
+   grid.
+6. Predicted the response at new points by joint estimation and
+   prediction.
+7. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

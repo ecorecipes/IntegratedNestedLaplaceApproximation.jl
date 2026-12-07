@@ -39,7 +39,7 @@ jeffreys <- extract(golden_inla(y ~ 1 + x, family = "t", data = t_data,
                                 control.family = list(hyper = list(dof = list(prior = "jeffreystdf",
                                                                               param = numeric(0))))))
 
-spdetoy <- read.csv(file.path("vignettes", "05_spde", "spdetoy.csv"))
+spdetoy <- read.csv(file.path("vignettes", "52_spde_intro", "spdetoy.csv"))
 coords <- as.matrix(spdetoy[, c("s1", "s2")])
 domain <- cbind(c(0, 1, 1, 0.7, 0), c(0, 0, 0.7, 1, 1))
 mesh <- fm_mesh_2d_inla(loc.domain = domain, max.edge = c(0.092, 0.2))

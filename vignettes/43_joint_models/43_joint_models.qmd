@@ -1,0 +1,455 @@
+---
+title: "Joint models of longitudinal and time-to-event data"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Studies often measure a **marker** repeatedly, a blood test at each
+visit, and record the time to an **event**, such as death. The two are
+linked: a patient whose marker worsens is more likely to die, and death
+ends the measurements, so that the patients still measured late in the
+study are the healthier ones. A **joint model** fits both together
+[@henderson2000joint; @rizopoulos2012joint]: a mixed model for the
+marker,
+
+$$
+Y_i(t) = \eta_i(t) + \varepsilon_i(t), \qquad
+\eta_i(t) = \mathbf{x}_i(t)^\top \boldsymbol\beta + \mathbf{z}_i(t)^\top \mathbf{b}_i,
+$$
+
+with Gaussian errors $\varepsilon_i(t)$ and random effects
+$\mathbf{b}_i \sim N(\mathbf{0}, \boldsymbol\Sigma)$, and a proportional
+hazards model for the event, whose hazard depends on the marker through
+an **association**:
+
+$$
+h_i(t) = h_0(t) \exp\bigl(\mathbf{w}_i^\top \boldsymbol\gamma + \alpha\, a_i(t)\bigr).
+$$
+
+| Association | $a_i(t)$ | `association` |
+|:--|:--|:--|
+| shared random effects | each random effect, $b_{i0}$, $b_{i1}$, with its own $\alpha$ | `:SRE_ind` |
+| current value | the marker's true value now, $\eta_i(t)$ | `:CV` |
+| current slope | its rate of change now, $d\eta_i(t)/dt$ | `:CS` |
+
+Fitting the two together corrects the marker's model for the dropout
+that the event causes, and lets the hazard depend on the marker's true
+value rather than on noisy measurements of it. It also gives **dynamic
+predictions**: as a patient's measurements accumulate, their posterior
+updates the patient's random effects, and with them the prediction of
+the marker and of the risk of the event.
+
+All these are latent Gaussian models [@rustand2024fast]: the Cox model
+becomes a Poisson model on a piecewise-constant baseline
+[@martino2011approximate], and the current value enters the hazard
+through copies of the marker's linear predictor at the middle of each
+interval. `JointModel` builds them as the R package INLAjoint does
+[@rustand2024joint; @rustand2026inlajoint]. The vignette follows
+@rustand2026bayesian [secs 4.3–4.5] on data simulated as in the book,
+and on the Mayo Clinic trial of D-penicillamine in primary biliary
+cirrhosis [@murtaugh1994primary], as distributed with JMbayes2
+[@rizopoulos2026jmbayes2]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/43_joint_models.qmd) fits the same models with INLAjoint
+and R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+`generate_data.jl` simulates a marker and an event of 300 subjects, as
+@rustand2026bayesian [sec. 4.3] do, and writes them to two CSV files
+that both vignettes read:
+
+```{julia}
+long = CSV.read("long.csv", DataFrame)
+surv = CSV.read("surv.csv", DataFrame)
+first(long, 6)
+```
+
+```{julia}
+first(surv, 6)
+```
+
+```{julia}
+(subjects = nrow(surv), measurements = nrow(long), events = sum(surv.event))
+```
+
+Half of the subjects are treated (`trt` = 1). The marker is measured
+every year from 0 to 5; its true value is
+$\eta_i(t) = 1 + b_{i0} + (0.5 + b_{i1})\, t - 0.5\, \text{trt}_i\, t$,
+with random intercepts and slopes of standard deviations 1 and 0.7 and
+correlation 0.6, measured with Gaussian errors of standard deviation 0.5:
+the untreated's marker rises, the treated's less. The hazard of the
+event is $0.05\, e^{0.5\, \eta_i(t)}$, its current value's, and the
+subjects are followed for 5 years; their measurements stop at the event.
+
+```{julia}
+#| label: fig-trajectories
+#| fig-cap: "The marker of 40 subjects, by whether they had the event."
+panels = map((0, 1)) do e
+    p = plot(; title = e == 1 ? "event" : "censored", xlabel = "time (years)", ylabel = "marker", legend = false)
+    for g in groupby(long[long.id .<= 40, :], :id)
+        surv.event[g.id[1]] == e && plot!(p, g.time, g.y; color = :black, alpha = 0.5)
+    end
+    p
+end
+plot(reverse(panels)...; layout = (1, 2), size = (700, 300), link = :y)
+```
+
+The subjects with the event have higher, rising markers, and fewer
+measurements.
+
+## The model
+
+The marker has the linear predictor of the simulation, a random intercept
+and slope correlated by an unstructured covariance (with INLAjoint's
+inverse Wishart prior), and the hazard is linked to its current value,
+
+$$
+h_i(t) = h_0(t) \exp\bigl(\alpha\, \eta_i(t)\bigr),
+$$
+
+whose log baseline is a first-order random walk over 15 intervals, with
+INLAjoint's PC prior on its precision, $P(\sigma > 0.5) = 0.01$
+[@simpson2017penalising]. The fixed effects have $N(0, 100)$ priors and
+$\alpha$ an $N(0, 100)$ prior. A `JointModel` of a `Longitudinal`
+submodel, the marker's formula in lme4's notation, and a `TimeToEvent`
+submodel, the event's, with a `SurvivalTime` response and no covariates
+here (`0`), builds the model, with the subjects' and the times' columns
+and the association:
+
+```{julia}
+surv.event_time = SurvivalTime.(surv.time, surv.event)
+joint_model(association, long, surv) =
+    JointModel(Longitudinal(@formula(y ~ time * trt + (1 + time | id)), long),
+               TimeToEvent(@formula(event_time ~ 0), surv); id = :id, time = :time, association)
+cv = joint_model(:CV, long, surv)
+```
+
+## Fitting the model
+
+```{julia}
+fit_cv = inla(cv)
+```
+
+## Results
+
+### The marker
+
+```{julia}
+fit_cv.summary_fixed
+```
+
+The fixed effects are close to their true values, 1, 0.5, 0 and −0.5.
+
+```{julia}
+draws = iidkd_sample(Xoshiro(1), fit_cv, "IDIntercept_L1", 10_000)
+values = [[d[i, j] for d in draws] for (i, j) in [(1, 1), (2, 2), (2, 1)]]
+DataFrame(quantity = ["sd, intercept", "sd, slope", "correlation"], true_value = [1, 0.7, 0.6], mean = mean.(values),
+          sd = std.(values), q025 = quantile.(values, 0.025), q975 = quantile.(values, 0.975))
+```
+
+The random intercepts' and slopes' standard deviations and correlation are
+close to the simulated 1, 0.7 and 0.6.
+
+### The association
+
+```{julia}
+fit_cv.summary_hyperpar
+```
+
+The association, `Beta for CV_L1_S1`, is 0.43, and its 95% credible
+interval holds its true value, 0.5: each unit of the marker's current
+value multiplies the hazard by about $e^{0.43} = 1.5$.
+
+### The baseline hazard
+
+```{julia}
+#| label: fig-baseline
+#| fig-cap: "Posterior median and 95% credible interval of the baseline hazard, with its true value (dashed)."
+s = fit_cv.summary_random["baseline1.hazard"]
+mid = exp.(s[!, "0.5quant"])
+plot(s.ID, mid; ribbon = (mid .- exp.(s[!, "0.025quant"]), exp.(s[!, "0.975quant"]) .- mid), fillalpha = 0.2,
+     color = :black, label = "", xlabel = "time (years)", ylabel = "baseline hazard", size = (650, 300))
+hline!([0.05]; color = :black, linestyle = :dash, label = "")
+```
+
+## Association structures
+
+The same data can be fitted with the other associations: the random
+effects shared and scaled each by its own $\alpha$ (`:SRE_ind`), or the
+current slope (`:CS`) [@rustand2026bayesian, secs 4.3.1, 4.3.4]:
+
+```{julia}
+sre = joint_model(:SRE_ind, long, surv)
+cs = joint_model(:CS, long, surv)
+fit_sre, fit_cs = inla(sre), inla(cs)
+association(fit) = filter(r -> startswith(r.name, "Beta for"), fit.summary_hyperpar)[:, [:name, :mean, :sd]]
+vcat(association(fit_sre), association(fit_cs))
+```
+
+The current value and the current slope enter the hazard through
+pseudo-observations, Gaussian observations of zero with a large fixed
+precision, that tie copies of the marker's linear predictor to it.
+R-INLA's DIC and WAIC include their likelihood, whose terms dominate
+them. The fits report the criteria as INLAjoint does, as the R vignette
+shows them: over the marker's and the event's observations only
+(`inla(model; criteria = :all)` gives R-INLA's):
+
+```{julia}
+criteria(name, fit) = (association = name, mlik = fit.mlik.integration, DIC = fit.dic.dic, WAIC = fit.waic.waic)
+DataFrame([criteria("SRE_ind", fit_sre), criteria("CV", fit_cv), criteria("CS", fit_cs)])
+```
+
+Shared random effects describe the same link less directly: the hazard
+rises with the subject's intercept and slope, which raise the current
+value. DIC and WAIC prefer the current value, the association of the
+simulation. The marginal likelihoods include the pseudo-observations'
+likelihood, which the shared random effects' model lacks, so they
+compare only the current value and the current slope; they prefer the
+current slope.
+
+## Dynamic predictions
+
+Two new untreated subjects have been measured at 0, 1, 2 and 3 years,
+one with a low, stable marker, the other with a high, rising one:
+
+```{julia}
+new = DataFrame(id = repeat([1, 2]; inner = 4), time = repeat(0.0:3.0, 2), trt = 0,
+                y = [0.2, 0.0, 0.4, 0.1, 1.8, 3.0, 3.9, 5.2])
+```
+
+`predict` draws their random effects from their posterior given their
+measurements and their survival from the last measurement, the landmark,
+to the horizon, for each draw of the population's parameters (as
+INLAjoint's `predict()` does [@rustand2026bayesian, sec. 4.3.1], but
+given the draw of the fixed effects too):
+
+```{julia}
+pred = predict(Xoshiro(3), cv, fit_cv, new; times = 0:0.25:5)
+pred.longitudinal[in.(pred.longitudinal.time, Ref((3.25, 4.25))), :]
+```
+
+The predictions are the model's posterior for the new subjects, as a
+check shows: fitting the model again with the subjects in its data, with
+missing measurements at the times of interest, gives the posterior of
+their marker at those times, the alternative to `predict` that
+@rustand2026bayesian [sec. 1.5.5] mention:
+
+```{julia}
+times = [3.25, 3.75, 4.25, 4.75]
+ids = maximum(surv.id) .+ (1:2)
+long_new = vcat(long, DataFrame(id = repeat(ids; inner = 4), time = new.time, trt = 0, y = new.y),
+                DataFrame(id = repeat(ids; inner = 4), time = repeat(times, 2), trt = 0, y = missing))
+sort!(long_new, [:id, :time])
+surv_new = vcat(surv[:, [:id, :time, :event, :trt]], DataFrame(id = ids, time = 3.0, event = 0, trt = 0))
+surv_new.event_time = SurvivalTime.(surv_new.time, surv_new.event)
+augmented = joint_model(:CV, long_new, surv_new)
+fit_new = inla(augmented)
+d = augmented.data
+rows = findall(k -> coalesce(d.IDIntercept_L1[k] in ids, false) && coalesce(d.time_L1[k] in times, false),
+               eachindex(d.time_L1))
+predicted = pred.longitudinal[in.(pred.longitudinal.time, Ref(times)), [:id, :time, :mean, :sd]]
+hcat(predicted, rename(fit_new.summary_linear_predictor[rows, [:mean, :sd]], [:posterior_mean, :posterior_sd]))
+```
+
+The means and standard deviations agree, to within the Monte Carlo error
+of the predictions' draws.
+
+```{julia}
+#| label: fig-dynamic
+#| fig-cap: "Dynamic predictions of two new subjects measured to year 3: the marker's true value (left) and the survival from year 3 (right), posterior medians and 95% intervals."
+band(t) = (t[!, "q0.5"] .- t[!, "q0.025"], t[!, "q0.975"] .- t[!, "q0.5"])
+marker = plot(; xlabel = "time (years)", ylabel = "marker", title = "marker")
+survival = plot(; xlabel = "time (years)", ylabel = "survival", title = "survival", ylims = (0, 1))
+for k in 1:2
+    m = pred.longitudinal[pred.longitudinal.id .== k, :]
+    plot!(marker, m.time, m[!, "q0.5"]; ribbon = band(m), fillalpha = 0.15, color = k, label = "subject $k")
+    scatter!(marker, new.time[new.id .== k], new.y[new.id .== k]; color = k, label = "")
+    s = pred.survival[(pred.survival.id .== k) .& (pred.survival.time .>= 3), :]
+    plot!(survival, s.time, s[!, "q0.5"]; ribbon = band(s), fillalpha = 0.15, color = k, label = "subject $k")
+end
+plot(marker, survival; layout = (1, 2), size = (700, 320))
+```
+
+The first subject's marker stays low and its survival to year 5 is high;
+the second's keeps rising, and so does its risk.
+
+## The PBC trial
+
+The Mayo Clinic trial randomised 312 patients with primary biliary
+cirrhosis to D-penicillamine or placebo, and measured their serum
+bilirubin, among other markers, at repeated visits until death,
+transplantation or the end of follow-up [@murtaugh1994primary]. The data
+are distributed with JMbayes2 under the GNU General Public License, so
+they are not part of this repository: the
+[R vignette](R/43_joint_models.qmd) reads them from JMbayes2's
+repository on CRAN's GitHub mirror, at a fixed commit, and writes the CSV
+files read here (render it first).
+
+```{julia}
+pbc_long = CSV.read("pbc_long.csv", DataFrame)
+pbc_surv = CSV.read("pbc_surv.csv", DataFrame)
+(patients = nrow(pbc_surv), measurements = nrow(pbc_long), deaths = sum(pbc_surv.death),
+ transplants = sum(pbc_surv.transplant))
+```
+
+The model follows @rustand2026bayesian [sec. 4.5.1], reduced to one
+marker: serum bilirubin, log-normal, with a linear trend in time that
+depends on the treatment, and a random intercept and slope; and two
+competing events, death and transplantation, each with its own baseline,
+a second-order random walk, and each linked to the current value of log
+bilirubin:
+
+$$
+\log \text{bilirubin}_i(t) = \eta_i(t) + \varepsilon_i(t), \qquad
+h_{ki}(t) = h_{k0}(t) \exp\bigl(\alpha_k\, \eta_i(t)\bigr), \quad k = \text{death}, \text{transplantation}.
+$$
+
+`association` has a row per marker and a column per event:
+
+```{julia}
+pbc_surv.death_time = SurvivalTime.(pbc_surv.years, pbc_surv.death)
+pbc_surv.transplant_time = SurvivalTime.(pbc_surv.years, pbc_surv.transplant)
+pbc = JointModel(Longitudinal(@formula(serBilir ~ year * drug + (1 + year | id)), pbc_long; family = LogNormal),
+                 TimeToEvent(@formula(death_time ~ 0), pbc_surv; baseline = :rw2),
+                 TimeToEvent(@formula(transplant_time ~ 0), pbc_surv; baseline = :rw2);
+                 id = :id, time = :year, association = [:CV :CV])
+fit_pbc = inla(pbc)
+fit_pbc.summary_fixed
+```
+
+```{julia}
+fit_pbc.summary_hyperpar
+```
+
+Bilirubin rises by about 0.2 on the log scale per year, and
+D-penicillamine changes neither its level nor its rise. Its current value
+is strongly associated with both events: each unit of log bilirubin, a
+factor of $e$ in bilirubin, multiplies the hazards of death and of
+transplantation by about $e^{1.2} = 3.3$.
+
+The predictions of a patient's cumulative incidences of death and
+transplantation update with the patient's measurements. Patient 32, on
+placebo and alive after 14 years, had bilirubin measured 16 times,
+falling from 1.8 to under 1 mg/dl. The predictions start from the
+measurements to year 3, and from those to year 8:
+
+```{julia}
+patient = pbc_long[pbc_long.id .== 32, :]
+early, late = patient[patient.year .<= 3, :], patient[patient.year .<= 8, :]
+early.id .= 1
+late.id .= 2
+pred_pbc = predict(Xoshiro(4), pbc, fit_pbc, vcat(early, late); horizon = 14, cif = true)
+pred_pbc.cif[pred_pbc.cif.time .== 14, [:id, :outcome, Symbol("q0.5"), Symbol("q0.025"), Symbol("q0.975")]]
+```
+
+```{julia}
+#| label: fig-pbc
+#| fig-cap: "Predicted cumulative incidences of death and transplantation of patient 32, from the measurements to year 3 (left) and to year 8 (right), posterior medians and 95% intervals."
+panels = map(1:2) do k
+    p = plot(; title = k == 1 ? "measurements to year 3" : "measurements to year 8", xlabel = "time (years)",
+             ylabel = "cumulative incidence", ylims = (0, 1))
+    for (j, (event, label)) in enumerate((("S_1", "death"), ("S_2", "transplantation")))
+        c = pred_pbc.cif[(pred_pbc.cif.id .== k) .& (pred_pbc.cif.outcome .== event), :]
+        plot!(p, c.time, c[!, "q0.5"]; ribbon = band(c), fillalpha = 0.15, color = j,
+              linestyle = j == 1 ? :solid : :dash, label = label)
+    end
+    p
+end
+plot(panels...; layout = (1, 2), size = (700, 300))
+```
+
+From year 3, the predicted risk of death by year 14 is about a third,
+with a wide interval; from year 8, after five more years of low
+bilirubin, it is under a tenth. INLAjoint's intervals in the R vignette,
+which count the fixed effects' uncertainty twice and sum the hazards at
+the intervals' right ends (`rule = :right`), are close to these here,
+which integrate them by the trapezoid rule.
+
+## Comparison with R-INLA
+
+The [R vignette](R/43_joint_models.qmd) fits the models with INLAjoint
+and R-INLA's official build, and with the forked build that carries the
+fixes of the R-INLA bugs that this package fixes. Here the models are
+also fitted with `INLACompat()`, which reproduces R-INLA's approximations
+and needs the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+comparison_table(fit_cv, inla(cv; numerics = compat), "cv")
+```
+
+```{julia}
+comparison_table(fit_sre, inla(sre; numerics = compat), "sre")
+```
+
+```{julia}
+comparison_table(fit_cs, inla(cs; numerics = compat), "cs")
+```
+
+```{julia}
+comparison_table(fit_new, inla(augmented; numerics = compat), "augmented")
+```
+
+```{julia}
+comparison_table(fit_pbc, inla(pbc; numerics = compat), "pbc")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit. The
+official build differs from the forked one by up to 2e-4 posterior
+standard deviations, through the skewness correction of the
+hyperparameters' standard deviations (see the R vignette's section
+"Official and forked R-INLA"). The default numerics give the same fixed
+effects and hyperparameters, to within 0.04 posterior standard
+deviations, but for the baselines' precisions, whose posteriors have very
+long right tails and whose summaries differ widely. Their log marginal
+likelihoods differ from the forked build's by 4 to 6, as R-INLA's
+estimate includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Simulated a marker and an event linked by the marker's current value,
+   as in @rustand2026bayesian.
+2. Fitted a joint model with the current value association, and recovered
+   the marker's trajectory, its random effects and the association.
+3. Compared the shared random effects, current value and current slope
+   associations by their marginal likelihoods, DIC and WAIC.
+4. Predicted the marker and the survival of two new subjects from their
+   measurements, and checked the predictions against the model's
+   posterior.
+5. Fitted a joint model of bilirubin and two competing events, death and
+   transplantation, to the PBC trial, and predicted a patient's risks at
+   two landmarks.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

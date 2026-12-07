@@ -1,0 +1,331 @@
+---
+title: "Multivariate geostatistics with the linear model of coregionalisation"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Monitoring stations often record several variables, such as the
+concentrations of several pollutants, that vary together in space. A
+**linear model of coregionalisation** [@schmidt2003bayesian;
+@gelfand2004nonstationary] builds a multivariate spatial field as linear
+combinations of independent fields, so that the variables share
+spatial structure. With three variables and three independent Matérn
+fields $z_1$, $z_2$ and $z_3$ [@krainski2019advanced, sec. 3.1],
+
+$$
+\begin{aligned}
+y_1(s) &= \alpha_1 + z_1(s) + e_1(s), \\
+y_2(s) &= \alpha_2 + \lambda_1 z_1(s) + z_2(s) + e_2(s), \\
+y_3(s) &= \alpha_3 + \lambda_2 z_1(s) + \lambda_3 z_2(s) + z_3(s) + e_3(s),
+\end{aligned}
+$$
+
+where the $\alpha_k$ are intercepts, the $\lambda_k$ weights and the
+$e_k$ independent Gaussian noise. The multivariate field
+$w(s) = (w_1, w_2, w_3)^\top$, the systematic part of $y(s)$ apart from
+the intercepts, is $w(s) = T\, \tilde z(s)$, with the fields
+standardised, $\tilde z_k = z_k/\sigma_k$, and the lower triangular
+**coregionalisation matrix**
+
+$$
+T = \begin{pmatrix}
+\sigma_1 & 0 & 0 \\
+\lambda_1 \sigma_1 & \sigma_2 & 0 \\
+\lambda_2 \sigma_1 & \lambda_3 \sigma_2 & \sigma_3
+\end{pmatrix},
+$$
+
+so that $\operatorname{Var}\{w(s)\} = T T^\top$. Each field is an SPDE
+model on a mesh [@lindgren2011explicit], and a field that enters
+several linear predictors is a scaled copy of itself (`Copy`, R-INLA's
+`copy`) whose scale, $\lambda_k$, is a hyperparameter. The variables
+need not be observed at the same locations.
+
+The vignette follows @krainski2019advanced [sec. 3.1], from the
+simulation to the fit and the estimated fields, and outlines their
+space–time version [@krainski2019advanced, sec. 8.1]. The model is
+fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla]
+and fmesher [@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/50_coregionalisation.qmd) fits
+the same model with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+The data are simulated as in @krainski2019advanced [sec. 3.1]: 99, 100
+and 101 locations for the three variables, uniform on the rectangle
+$[0, 10] \times [0, 5]$; three independent Matérn fields of smoothness 1,
+with ranges 4, 3 and 2 and variances 0.5, 0.4 and 0.3; intercepts $-5$,
+3 and 10; weights $\lambda = (0.7, 0.5, -0.5)$; and noise of standard
+deviations 0.3, 0.2 and 0.15. Each row holds one observation (`value`),
+its variable (`outcome`), its location (`sx`, `sy`), and the simulated
+values of the three fields there (`z1`, `z2`, `z3`), to compare with
+their estimates.
+
+```{julia}
+coregional = CSV.read("coregional.csv", DataFrame)
+first(coregional, 6)
+```
+
+```{julia}
+combine(groupby(coregional, :outcome), nrow => :observations)
+```
+
+```{julia}
+#| label: fig-locations
+#| fig-cap: "The locations of the observations of the three variables."
+loc = Matrix(coregional[:, [:sx, :sy]])
+p = plot(; aspect_ratio = :equal, size = (600, 330), legend = :outerright, legendtitle = "variable")
+for (k, shape) in zip(1:3, (:circle, :utriangle, :rect))
+    rows = coregional.outcome .== k
+    scatter!(p, loc[rows, 1], loc[rows, 2]; markershape = shape, markersize = 3, color = :black, label = string(k))
+end
+p
+```
+
+## The model
+
+The fields have penalised complexity priors [@fuglstad2019constructing]
+with $P(\rho < 0.5) = 0.01$ for the range $\rho$ and $P(\sigma > 1) = 0.01$
+for the standard deviation $\sigma$. The noise precisions have PC priors
+with $P(\sigma_e > 1) = 0.01$, the weights $\lambda_k$ normal priors with
+mean 0 and precision 10, and the intercepts flat priors. With two
+hyperparameters for each field, one for each noise and three weights,
+the model has 12 hyperparameters. As @krainski2019advanced do, the fit
+uses the empirical Bayes approximation (`design = EmpiricalBayes()`,
+R-INLA's `int.strategy = "eb"`): the posterior of the latent field at the
+mode of the hyperparameters, without integrating over them.
+
+## Fitting the model
+
+One mesh serves the three fields, built from all the locations;
+`mesh_2d` is fmesher's `fm_mesh_2d_inla`:
+
+```{julia}
+mesh = mesh_2d(loc; max_edge = (0.5, 1.25), offset = (0.1, 1.5), cutoff = 0.1)
+nbasis(mesh)
+```
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (0.5, 0.01), prior_sigma = (1.0, 0.01));
+```
+
+The data stack has one block for each variable, with its response in
+its own column of a three-column response, its intercept, and the
+indices of the fields that enter it: `s1` in the first; `s2` and `s12`,
+a copy of `s1`, in the second; `s3`, `s13`, a copy of `s1`, and `s23`, a
+copy of `s2`, in the third. The projector matrix of each block maps the
+mesh nodes to its locations.
+
+```{julia}
+function block(mesh, k, fields; numerics = ExactNumerics())
+    rows = coregional.outcome .== k
+    y = Matrix{Union{Missing, Float64}}(missing, count(rows), 3)
+    y[:, k] = coregional.value[rows]
+    intercept = NamedTuple{(Symbol("intercept$k"),)}((ones(count(rows)),))
+    return INLAStack(; data = (y = y,), A = [basis(mesh, loc[rows, :]; numerics), 1], effects = [fields, intercept],
+                     tag = "y$k")
+end
+function coregional_stack(mesh; numerics = ExactNumerics())
+    nodes = 1:nbasis(mesh)
+    return vcat(block(mesh, 1, (s1 = nodes,); numerics), block(mesh, 2, (s2 = nodes, s12 = nodes); numerics),
+                block(mesh, 3, (s3 = nodes, s13 = nodes, s23 = nodes); numerics))
+end
+stack = coregional_stack(mesh);
+```
+
+A copy with `fixed = false` estimates its scale, here with the normal
+prior of mean 0 and precision 10:
+
+```{julia}
+copy_prior = GaussianPrior(0, 10)
+coregional_formula(spde) = @inlaformula(y ~ 0 + intercept1 + intercept2 + intercept3 +
+                                        f(s1, spde) + f(s2, spde) + f(s3, spde) +
+                                        f(s12, Copy(:s1; fixed = false, beta = copy_prior)) +
+                                        f(s13, Copy(:s1; fixed = false, beta = copy_prior)) +
+                                        f(s23, Copy(:s2; fixed = false, beta = copy_prior)))
+noise = Likelihood(Normal; precision = PCPrecision(1, 0.01))
+fit = inla(coregional_formula(spde), stack; family = [noise, noise, noise], design = EmpiricalBayes())
+```
+
+## Results
+
+### Intercepts and noise
+
+The intercepts, and the standard deviations of the noise, transformed
+from the marginals of the log precisions, beside the values simulated:
+
+```{julia}
+columns = ["name", "mean", "sd", "0.025quant", "0.975quant"]
+insertcols(fit.summary_fixed[:, columns], 2, :simulated => [-5, 3, 10])
+```
+
+```{julia}
+noise_sd = map(1:3) do k
+    m = transform_marginal(θ -> 1 / sqrt(exp(θ)), fit.internal_marginals_hyperpar[fit.internal_summary_hyperpar.name[k]])
+    (name = "sd of e$k", simulated = (0.3, 0.2, 0.15)[k], mean = mean(m), sd = std(m), lower = quantile(m, 0.025),
+     upper = quantile(m, 0.975))
+end
+DataFrame(noise_sd)
+```
+
+### The fields and the weights
+
+```{julia}
+insertcols(fit.summary_hyperpar[4:12, columns], 2, :simulated => [4, sqrt(0.5), 3, sqrt(0.4), 2, sqrt(0.3), 0.7, 0.5, -0.5])
+```
+
+The intervals cover most of the values simulated, but those of one
+realisation of each field are not those of the fields' parameters: the
+second field, for one, varies less over these locations than its
+variance of 0.4 would suggest, and its standard deviation is estimated
+at about 0.40 rather than 0.63. The weight of the first field in the
+third variable, 0.5, lies just beyond its interval.
+
+## The coregionalisation matrix
+
+The covariance of the multivariate field at a location, $T T^\top$, and
+the correlations between the variables' fields that follow from it, are
+functions of the hyperparameters. Their posteriors come from samples of
+the hyperparameters (`hyperparameter_sample`, R-INLA's
+`inla.hyperpar.sample`):
+
+```{julia}
+function correlation(s, l)
+    T = [s[1] 0 0; l[1] * s[1] s[2] 0; l[2] * s[1] l[3] * s[2] s[3]]
+    S = T * T'
+    C = [S[i, j] / sqrt(S[i, i] * S[j, j]) for i in 1:3, j in 1:3]
+    return [C[1, 2], C[1, 3], C[2, 3]]
+end
+hyper = hyperparameter_sample(Xoshiro(20261204), fit, 1000)
+draws = reduce(hcat, [correlation([h["Stdev for s1"], h["Stdev for s2"], h["Stdev for s3"]],
+                                  [h["Beta for s12"], h["Beta for s13"], h["Beta for s23"]]) for h in eachrow(hyper)])
+DataFrame(pair = ["w1, w2", "w1, w3", "w2, w3"], simulated = correlation(sqrt.([0.5, 0.4, 0.3]), [0.7, 0.5, -0.5]),
+          mean = vec(mean(draws; dims = 2)), lower = [quantile(r, 0.025) for r in eachrow(draws)],
+          upper = [quantile(r, 0.975) for r in eachrow(draws)])
+```
+
+The first two variables are clearly positively correlated, through the
+first field, and the posterior of their correlation covers the value
+simulated, 0.62. The correlations with the third variable are less
+certain: that with the first, 0.49 in the simulation, is estimated
+lower, as its weight is.
+
+## The estimated fields
+
+The posterior means of the fields at the 300 locations, from the
+projector matrix of all the locations, against their simulated values.
+The simulated fields do not average zero over these locations, and the
+intercepts absorb their means, so both are centred at their means:
+
+```{julia}
+A = basis(mesh, loc)
+centre(x) = x .- mean(x)
+estimated = Dict(k => centre(A * fit.summary_random["s$k"].mean) for k in 1:3)
+simulated = Dict(k => centre(coregional[!, "z$k"]) for k in 1:3)
+(z1 = cor(simulated[1], estimated[1]), z2 = cor(simulated[2], estimated[2]), z3 = cor(simulated[3], estimated[3]))
+```
+
+The first field, which enters all three variables, is estimated best,
+with a correlation of 0.97 between its estimates and its simulated
+values (@fig-fields). The second and third, seen through fewer
+variables and mixed with the others in them, are estimated less well,
+and shrunk towards zero.
+
+```{julia}
+#| label: fig-fields
+#| fig-cap: "Posterior means of the three fields at the 300 locations against their simulated values, both centred, with the line of equality."
+panels = map(1:3) do k
+    q = scatter(simulated[k], estimated[k]; color = :black, markersize = 2, label = "", title = "z$k",
+                xlabel = "simulated", ylabel = k == 1 ? "estimated" : "", aspect_ratio = :equal,
+                xlims = (-2, 1.6), ylims = (-2, 1.6))
+    plot!(q, [-2, 1.6], [-2, 1.6]; color = :grey50, label = "")
+end
+plot(panels...; layout = (1, 3), size = (700, 280), titlefontsize = 10)
+```
+
+## Space and time
+
+@krainski2019advanced [sec. 8.1] extend the model to observations at
+times $t = 1, \ldots, T$: each field becomes a space–time field,
+$z_k(s, t) = a_k z_k(s, t - 1) + \xi_k(s, t)$, an AR(1) process in time
+of independent Matérn fields in space. Each `f()` term of a field then
+takes the time as its `group`, with `control_group = GroupAR1()`
+(R-INLA's `control.group = list(model = "ar1")`), and its copies take
+the same groups; the stack's effects hold the field's group index and
+the projector matrices the times of the observations. The model adds one
+AR(1) correlation for each field, and its latent field has $T$ times as
+many nodes.
+
+## Comparison with R-INLA
+
+The [R vignette](R/50_coregionalisation.qmd) fits the model with the
+official builds of R-INLA and fmesher and with forked builds that carry
+the fixes of the bugs that this package fixes. Here it is also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]. Under
+`INLACompat()`, `mesh_2d` and `basis` reproduce fmesher's arithmetic as
+well:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+mesh_compat = mesh_2d(loc; max_edge = (0.5, 1.25), offset = (0.1, 1.5), cutoff = 0.1, numerics = compat)
+spde_compat = spde2_pcmatern(mesh_compat; prior_range = (0.5, 0.01), prior_sigma = (1.0, 0.01), numerics = compat)
+fit_compat = inla(coregional_formula(spde_compat), coregional_stack(mesh_compat; numerics = compat);
+                  family = [noise, noise, noise], design = EmpiricalBayes(), numerics = compat)
+comparison_table(fit, fit_compat, "coregional")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit. The
+official build differs from it by up to 6e-3 posterior standard
+deviations, through the fixes that the R vignette's section "Official
+and forked R-INLA" names. The default numerics differ by up to 0.02
+posterior standard deviations. Their log marginal likelihood is 11.3
+above R-INLA's, whose estimate includes an offset that depends on its
+integration design, here the single point of empirical Bayes (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read three variables simulated at different locations from a linear
+   model of coregionalisation.
+2. Built one mesh and SPDE model for three Matérn fields, and a data
+   stack with one block for each variable.
+3. Fitted the model with copies of the fields whose scales are
+   estimated, by empirical Bayes.
+4. Compared the posteriors of the intercepts, noise, fields' parameters
+   and weights with the values simulated.
+5. Derived the posterior of the correlations between the variables from
+   samples of the hyperparameters.
+6. Compared the estimated fields with the simulated ones, and outlined
+   the space–time version of the model.
+7. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

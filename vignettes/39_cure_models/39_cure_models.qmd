@@ -1,0 +1,456 @@
+---
+title: "Mixture cure models and defective distributions"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Survival models usually assume that every subject would have the event if
+followed long enough. When some are **cured**, the survival function
+levels off at a plateau instead of falling to 0. A **mixture cure model**
+[@farewell1982use] describes the population as a mixture of the cured,
+with probability $p_i$, who never have the event, and the uncured, whose
+time to the event has a survival function $S_u(t)$:
+
+$$
+S_i(t) = p_i + (1 - p_i)\, S_u(t \mid \eta_i),
+\qquad \operatorname{logit} p_i = \mathbf{z}_i^\top \boldsymbol\beta .
+$$
+
+The **incidence** part, a logistic regression, gives the probability of
+cure; the **latency** part, here a Weibull proportional hazards model with
+$S_u(t \mid \eta) = \exp(-e^{\eta} t^\alpha)$ and linear predictor
+$\eta_i = \mathbf{x}_i^\top \boldsymbol\gamma$, describes the timing of the
+event among the uncured. A covariate can act on both, differently. A
+**defective distribution** puts the cure into the survival function
+itself: the defective Gompertz distribution [@gieser1998modelling], with
+hazard $\lambda e^{\alpha t}$ and
+
+$$
+S(t) = \exp\left\{-\frac{\lambda}{\alpha}\left(e^{\alpha t} - 1\right)\right\},
+\qquad \lambda = e^{\eta},
+$$
+
+has a hazard that falls to 0 when $\alpha < 0$, and then $S(t)$ levels
+off at the cure fraction $p = e^{\lambda / \alpha}$.
+
+| Term | Meaning |
+|:--|:--|
+| $p_i$, $\boldsymbol\beta$ | the probability that subject $i$ is cured, and the incidence coefficients |
+| $S_u$, $\eta_i$, $\boldsymbol\gamma$ | the survival function of the uncured, its linear predictor and the latency coefficients |
+| $\alpha$ | the Weibull shape, or the defective Gompertz's rate of change of the hazard |
+| $\lambda$ | the Gompertz hazard at time 0 |
+
+The vignette follows the cure models of @rustand2026bayesian [sec. 2.7]
+and @alvares2024bayesian, and the cure rate model that
+@gomezrubio2020bayesianinference [sec. 13.5] fits to the ECOG E1684 trial
+of interferon alfa-2b against melanoma [@kirkwood1996interferon]. The
+data, and a classical semiparametric fit by the EM algorithm, come from
+the R package smcure [@cai2012smcure]; a second data set compares
+allogeneic and autologous bone marrow transplants in leukaemia
+[@kersey1987comparison]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/39_cure_models.qmd) fits the same models with R-INLA, and
+with smcure.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, JSON, Plots, Random, Statistics
+```
+
+## Data
+
+The data are distributed with smcure under the GNU General Public
+License, so they are not part of this repository: the
+[R vignette](R/39_cure_models.qmd) writes them from smcure to the CSV
+files read here (render it first).
+
+```{julia}
+e1684 = dropmissing(CSV.read("e1684.csv", DataFrame; missingstring = "NA"))
+first(e1684, 6)
+```
+
+The Eastern Cooperative Oncology Group's trial E1684 randomised patients
+whose high-risk melanoma had been removed to high-dose interferon alfa-2b
+(`TRT` = 1) or to observation (`TRT` = 0) [@kirkwood1996interferon].
+`FAILTIME` is the relapse-free time, in years, `FAILCENS` 1 for a relapse
+and 0 for a censored time, `AGE` the age in years minus its mean, and
+`SEX` 1 for women. One of the 285 patients, whose age and sex are
+missing, is left out.
+
+```{julia}
+(patients = nrow(e1684), relapses = sum(e1684.FAILCENS), longest = maximum(e1684.FAILTIME))
+```
+
+The Kaplan–Meier estimates of the two arms level off after about four
+years, with a quarter of the observed patients and a third of the treated
+ones still free of relapse:
+
+```{julia}
+#| label: fig-km
+#| fig-cap: "Kaplan–Meier estimates of relapse-free survival in each arm of the E1684 trial."
+function kaplan_meier(time, event)
+    t = sort(unique(time[event .== 1]))
+    s = cumprod([1 - count((time .== u) .& (event .== 1)) / count(time .>= u) for u in t])
+    return [0; t; maximum(time)], [1; s; s[end]]
+end
+arms = [0 => "observation", 1 => "interferon"]
+km = Dict(arm => kaplan_meier(e1684.FAILTIME[e1684.TRT .== arm], e1684.FAILCENS[e1684.TRT .== arm]) for (arm, _) in arms)
+p = plot(; xlabel = "years", ylabel = "relapse-free", legend_title = "arm")
+for (k, (arm, label)) in enumerate(arms)
+    plot!(p, km[arm]...; seriestype = :steppost, label, color = k)
+end
+p
+```
+
+## The model
+
+The cure probability depends on the arm, and the latency on the arm, age
+and sex:
+
+$$
+\operatorname{logit} p_i = \beta_1 + \beta_2\, \text{TRT}_i, \qquad
+\eta_i = \gamma_0 + \gamma_1\, \text{TRT}_i + \gamma_2\, \text{AGE}_i + \gamma_3\, \text{SEX}_i .
+$$
+
+With age and sex in the incidence too, the 284 patients do not pin down
+the posterior of its five hyperparameters, and R-INLA's fits change with
+its build; the incidence is kept to the arm here.
+
+As in R-INLA, the incidence's covariates are the `cure` vector of each
+`SurvivalTime`, with a 1 for $\beta_1$; their coefficients are
+hyperparameters of the likelihood, `beta1`, `beta2`, …, which
+`Likelihood(Weibull; survival = true, cure = 2)` sets up. R-INLA's
+default priors for them are informative, normal with precision 100 and
+mean $-4$ for `beta1`, a cure probability near 2%; we give them the
+normal prior with variance 100 that INLAjoint gives fixed effects
+[@rustand2026bayesian, sec. 2.12]. The Weibull shape $\alpha$ has R-INLA's
+default PC prior, and the fixed effects $\boldsymbol\gamma$ R-INLA's
+default priors: flat for the intercept, and $N(0, 1000)$ for the others.
+
+The log-likelihood of a censored time, $\log\{p + (1 - p) S_u(t)\}$, is
+not concave in $\eta$: it levels off at $\log p$ as the hazard grows, and
+its curvature changes sign. `cmin = 0` bounds below, at 0, the curvature
+used in the Gaussian approximations, as in R-INLA; without the bound,
+R-INLA's fits differ between its builds (see the R vignette).
+
+```{julia}
+e1684.y = [SurvivalTime(t, c; cure = [1, trt]) for (t, c, trt) in zip(e1684.FAILTIME, e1684.FAILCENS, e1684.TRT)]
+vague = GaussianPrior(0, 0.01)
+cure_likelihood = Likelihood(Weibull; survival = true, cure = 2, beta1 = vague, beta2 = vague)
+```
+
+## Fitting the model
+
+`dic` and `waic` ask for the deviance and widely applicable information
+criteria:
+
+```{julia}
+fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true, waic = true)
+```
+
+## Results
+
+### Incidence and latency
+
+```{julia}
+fit_cure.summary_hyperpar
+```
+
+The odds of cure are about 1.7 times as high with interferon, $e^{0.55}$,
+with a 95% credible interval from 1.02 to 2.9. Among the uncured, the
+treatment, age and sex barely change the hazard of relapse, and $\alpha$
+is close to 1, a hazard that changes little with time.
+
+```{julia}
+fit_cure.summary_fixed
+```
+
+### The cure fraction
+
+The cure probability of a patient under observation is
+$\operatorname{logit}^{-1}(\beta_1)$, whose posterior follows from that of
+$\beta_1$:
+
+```{julia}
+inverse_logit(z) = 1 / (1 + exp(-z))
+cured_observation = transform_marginal(inverse_logit, fit_cure.marginals_hyperpar["beta1 for Weibull-Cure"])
+summarise(cured_observation)
+```
+
+That of a treated patient, $\operatorname{logit}^{-1}(\beta_1 + \beta_2)$,
+needs their joint posterior, from samples of the hyperparameters:
+
+```{julia}
+theta = hyperparameter_sample(Xoshiro(20261204), fit_cure, 4000)
+cure_probability = DataFrame(observation = inverse_logit.(theta[!, "beta1 for Weibull-Cure"]),
+                             interferon = inverse_logit.(theta[!, "beta1 for Weibull-Cure"] .+
+                                                         theta[!, "beta2 for Weibull-Cure"]))
+describe_draws(draws) = DataFrame(group = names(draws), mean = mean.(eachcol(draws)),
+                                  q025 = quantile.(eachcol(draws), 0.025), q975 = quantile.(eachcol(draws), 0.975))
+describe_draws(cure_probability)
+```
+
+About a quarter of the patients under observation are cured, and a third
+of the treated ones, the heights of the plateaus of the Kaplan–Meier
+estimates.
+
+### Survival curves
+
+The survival function of each arm, $p + (1 - p) \exp(-e^{\eta} t^\alpha)$,
+here for a man of average age, is a function of the hyperparameters and
+the fixed effects together. `predict` gives its posterior from joint
+posterior samples of both. In its formula `TRT` stands for the treatment's
+effect on the latency, $\gamma_1 \text{TRT}$, so the incidence's covariate
+is a second column, `arm`, and a hyperparameter is named by its name:
+
+```{julia}
+population(p, η, α, t) = p + (1 - p) * exp(-exp(η) * t^α)
+years = 0:0.1:9.5
+newdata = DataFrame(TRT = repeat([0, 1]; inner = length(years)), arm = repeat([0, 1]; inner = length(years)),
+                    t = repeat(years, 2))
+survival = @inlaformula(~ population(inverse_logit(beta1_for_Weibull_Cure + beta2_for_Weibull_Cure * arm),
+                                     Intercept + TRT, alpha_parameter_for_weibullsurv, t))
+curves = predict(fit_cure, newdata, survival; n = 1000, rng = Xoshiro(20261204))
+first(curves[:, ["TRT", "t", "mean", "q0.025", "q0.975"]], 3)
+```
+
+```{julia}
+#| label: fig-curves
+#| fig-cap: "Relapse-free survival of a man of average age in each arm: posterior means and 95% credible intervals of the mixture cure model, which level off at the cure probabilities, and the Kaplan–Meier estimates of all patients (steps)."
+function plot_curves(curves, km, groups; xlabel, ylabel, legend_title)
+    p = plot(; xlabel, ylabel, legend_title)
+    for (k, (group, label)) in enumerate(groups)
+        c = curves[curves.TRT .== group, :]
+        plot!(p, c.t, c.mean; ribbon = (c.mean .- c[!, "q0.025"], c[!, "q0.975"] .- c.mean), fillalpha = 0.2,
+              color = k, label)
+        plot!(p, km[group]...; seriestype = :steppost, linestyle = :dash, color = k, label = "")
+    end
+    return p
+end
+plot_curves(curves, km, arms; xlabel = "years", ylabel = "relapse-free", legend_title = "arm")
+```
+
+## Comparison with smcure
+
+smcure fits the same mixture cure model by the EM algorithm, with a Cox
+model, whose baseline is left free, for the latency, and a logistic model
+of the probability of being *uncured* for the incidence, so that its
+incidence coefficients are those of $-\boldsymbol\beta$. The
+[R vignette](R/39_cure_models.qmd) writes its estimates to
+`R/results_smcure.json`:
+
+```{julia}
+smcure = JSON.parsefile("R/results_smcure.json")
+DataFrame(name = smcure["name"],
+          INLA = [fit_cure.summary_hyperpar.mean[2:3]; fit_cure.summary_fixed.mean[2:end]],
+          smcure = Float64.(smcure["estimate"]))
+```
+
+The two fits agree on the treatment's effect on the incidence; the
+incidence's intercept and the latency's coefficients differ by up to half
+a posterior standard deviation, as do the latency's baselines.
+
+## Ignoring the cure
+
+A Weibull model without a cure fraction must explain the plateaus by its
+shape and by the treatment's effect on the hazard:
+
+```{julia}
+formula = @inlaformula(SurvivalTime(FAILTIME, FAILCENS) ~ TRT + AGE + SEX)
+fit_weibull = inla(formula, e1684; family = Likelihood(Weibull; survival = true), dic = true, waic = true)
+fit_weibull.summary_fixed
+```
+
+```{julia}
+fit_weibull.summary_hyperpar
+```
+
+Its shape is much smaller, a hazard that falls steeply, and the treatment
+now lowers the hazard of all patients, by about a third, as
+@gomezrubio2020bayesianinference found: the effect that the cure model
+gives the incidence moves to the latency. DIC and WAIC prefer the cure
+model by about 62, smaller being better
+[@spiegelhalter2002bayesian; @watanabe2010asymptotic]:
+
+```{julia}
+criteria(fits) = DataFrame(model = first.(fits), DIC = [last(f).dic.dic for f in fits],
+                           WAIC = [last(f).waic.waic for f in fits])
+criteria(["mixture cure" => fit_cure, "Weibull" => fit_weibull])
+```
+
+## The defective Gompertz model
+
+The defective Gompertz model needs no incidence model: one linear
+predictor, $\log \lambda_i = \eta_i$, gives both the timing of the events
+and, through $p_i = e^{\lambda_i / \alpha}$, the cure fraction
+[@rustand2026bayesian, sec. 2.7.2]. Its family is R-INLA's
+`dgompertzsurv`, `Likelihood(Gompertz; defective = true, survival = true)`,
+whose $\alpha$ has R-INLA's default prior, normal with precision 10; with
+time in years it is vague:
+
+```{julia}
+gompertz = Likelihood(Gompertz; defective = true, survival = true)
+fit_gompertz = inla(formula, e1684; family = gompertz, dic = true, waic = true)
+fit_gompertz.summary_fixed
+```
+
+```{julia}
+fit_gompertz.summary_hyperpar
+```
+
+$\alpha$ is negative, with a 95% credible interval from $-0.73$ to
+$-0.50$: the hazard falls by about half every year, and the data support
+a cure fraction. The cure fractions of the two arms, again for a man of
+average age:
+
+```{julia}
+gompertz_cure = @inlaformula(~ exp(exp(Intercept + TRT) / alpha_parameter_for_dGompertz_surv))
+gompertz_cured = predict(fit_gompertz, DataFrame(TRT = [0, 1]), gompertz_cure; n = 4000, rng = Xoshiro(20261204))
+insertcols!(gompertz_cured[:, ["mean", "q0.025", "q0.975"]], 1, :group => last.(arms))
+```
+
+They are close to the mixture model's, and DIC and WAIC prefer the
+defective Gompertz model, with fewer parameters:
+
+```{julia}
+criteria(["mixture cure" => fit_cure, "defective Gompertz" => fit_gompertz])
+```
+
+## Allogeneic and autologous transplants
+
+In the bone marrow transplant study, 91 patients with refractory acute
+lymphoblastic leukaemia received marrow from a matched sibling
+(allogeneic, `TRT` = 0, 46 patients) or their own marrow, purged of
+leukaemic cells (autologous, `TRT` = 1, 45 patients; smcure's
+documentation says 44) [@kersey1987comparison]. `Time` is the time to
+death or censoring, in days, and `Status` 1 for a death.
+
+```{julia}
+bmt = CSV.read("bmt.csv", DataFrame)
+combine(groupby(bmt, :TRT), :Status => (s -> count(==(0), s)) => :censored, :Status => sum => :deaths)
+```
+
+The autologous transplants caused fewer deaths soon after the transplant,
+but relapses came sooner [@kersey1987comparison], so that the
+Kaplan–Meier estimates cross in the first months. A mixture cure model
+with the transplant in both parts separates its effect on the cure from
+its effect on the time to death of the uncured:
+
+```{julia}
+bmt.y = [SurvivalTime(t, s; cure = [1, trt]) for (t, s, trt) in zip(bmt.Time, bmt.Status, bmt.TRT)]
+fit_bmt = inla(@inlaformula(y ~ TRT), bmt; family = cure_likelihood, cmin = 0, waic = true)
+fit_bmt.summary_hyperpar
+```
+
+```{julia}
+fit_bmt.summary_fixed
+```
+
+The cure probabilities, about 27% after an allogeneic transplant and 20%
+after an autologous one, are those that @kersey1987comparison estimated,
+and among the uncured the hazard of death after an autologous transplant
+is about twice as high, $e^{0.72}$:
+
+```{julia}
+theta_bmt = hyperparameter_sample(Xoshiro(20261204), fit_bmt, 4000)
+describe_draws(DataFrame(allogeneic = inverse_logit.(theta_bmt[!, "beta1 for Weibull-Cure"]),
+                         autologous = inverse_logit.(theta_bmt[!, "beta1 for Weibull-Cure"] .+
+                                                     theta_bmt[!, "beta2 for Weibull-Cure"])))
+```
+
+```{julia}
+#| label: fig-bmt
+#| fig-cap: "Survival after allogeneic and autologous transplants: posterior means and 95% credible intervals of the mixture cure model, and Kaplan–Meier estimates (steps)."
+transplants = [0 => "allogeneic", 1 => "autologous"]
+days = 0:10:2000
+newdata_bmt = DataFrame(TRT = repeat([0, 1]; inner = length(days)), arm = repeat([0, 1]; inner = length(days)),
+                        t = repeat(days, 2))
+curves_bmt = predict(fit_bmt, newdata_bmt, survival; n = 1000, rng = Xoshiro(20261204))
+km_bmt = Dict(trt => kaplan_meier(bmt.Time[bmt.TRT .== trt], bmt.Status[bmt.TRT .== trt]) for (trt, _) in transplants)
+plot_curves(curves_bmt, km_bmt, transplants; xlabel = "days", ylabel = "survival", legend_title = "transplant")
+```
+
+## Comparison with R-INLA
+
+The [R vignette](R/39_cure_models.qmd) fits the models with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+fit_cure_compat = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true,
+                       waic = true, numerics = compat)
+comparison_table(fit_cure, fit_cure_compat, "cure")
+```
+
+```{julia}
+fit_gompertz_compat = inla(formula, e1684; family = gompertz, dic = true, waic = true, numerics = compat)
+comparison_table(fit_gompertz, fit_gompertz_compat, "gompertz")
+```
+
+```{julia}
+fit_bmt_compat = inla(@inlaformula(y ~ TRT), bmt; family = cure_likelihood, cmin = 0, waic = true, numerics = compat)
+comparison_table(fit_bmt, fit_bmt_compat, "bmt")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, with
+their DIC and WAIC, and that of the Weibull model without a cure
+fraction too. The official build differs from the forked one by up to
+7e-3 posterior standard deviations, in the transplant model, and its log
+marginal likelihoods of the Weibull models are 3.39 higher, through
+fixes that the R vignette's section "Official and forked R-INLA" names.
+The default numerics differ from R-INLA by up to 0.035 posterior
+standard deviations, in the upper tails of the marginals of the mixture
+cure models' hyperparameters, and by less than 1e-3 for the other
+models, and their DIC and WAIC by less than 0.03. Their log marginal
+likelihoods are 1.3 above R-INLA's for the mixture cure models, with
+three hyperparameters, and 0.38 to 0.39 below for the others, as
+R-INLA's estimate includes an offset that depends on its integration
+design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the E1684 melanoma trial and the bone marrow transplant data,
+   whose Kaplan–Meier estimates level off.
+2. Fitted a mixture cure model, with a logistic incidence and a Weibull
+   latency, through the `cure` vector of `SurvivalTime`, with vague
+   priors on the incidence's coefficients.
+3. Computed the posteriors of the cure probabilities and of the
+   population's survival functions from posterior samples.
+4. Compared the fit with smcure's semiparametric EM fit.
+5. Showed how a Weibull model without a cure fraction moves the
+   treatment's effect to the hazard.
+6. Fitted a defective Gompertz model, whose negative shape gives a cure
+   fraction, and compared the models with DIC and WAIC.
+7. Separated the effects of two kinds of bone marrow transplant on the
+   cure and on the time to death of the uncured.
+8. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

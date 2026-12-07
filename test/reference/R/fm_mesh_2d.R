@@ -94,13 +94,14 @@ domain <- cbind(c(0, 1, 1, 0.7, 0), c(0, 0, 0.7, 1, 1))
 mesh_case("vignette05_spdetoy", loc.domain = domain, max.edge = c(0.092, 0.2))
 
 ## Vignette 17: the spde book's meshes (rainfall, leukaemia, space-time).
-v17 <- file.path("vignettes", "17_spde_book")
-parana <- read.csv(file.path(v17, "parana.csv"))
+v57 <- file.path("vignettes", "57_spacetime_spde")   # old 17's parana.csv coordinates, as text, row for row
+parana <- read.csv(file.path(v57, "parana_stations.csv"))
 coords <- cbind(parana$longitude, parana$latitude)
 mesh_case("vignette17_rain", loc = coords, max.edge = c(0.3, 1), offset = c(1e-5, 1.5), cutoff = 0.1,
           boundary = fm_nonconvex_hull(coords, convex = 0.3, concave = 0.3, format = "fm"))
-leuk <- read.csv(file.path(v17, "leuk.csv"))
-outline <- read.csv(file.path(v17, "nwengland.csv"))
+v41 <- file.path("vignettes", "41_spatial_survival")   # old 17's leuk.csv and nwengland.csv, byte for byte
+leuk <- read.csv(file.path(v41, "leuk.csv"))
+outline <- read.csv(file.path(v41, "nwengland.csv"))
 inner <- fm_nonconvex_hull(as.matrix(outline[, c("x", "y")]), convex = 0.03, concave = 0.1, resolution = 50, format = "fm")
 outer <- fm_nonconvex_hull(as.matrix(outline[, c("x", "y")]), convex = 0.25, format = "fm")
 mesh_case("vignette17_leuk", loc = cbind(leuk$xcoord, leuk$ycoord), max.edge = c(0.05, 0.2), cutoff = 0.02,
@@ -108,8 +109,8 @@ mesh_case("vignette17_leuk", loc = cbind(leuk$xcoord, leuk$ycoord), max.edge = c
 mesh_case("vignette17_spacetime", max.edge = c(0.7, 0.7), cutoff = 0.35, offset = c(-0.05, -0.05),
           boundary = fm_nonconvex_hull(coords, convex = -0.03, concave = -0.05, resolution = c(100, 100), format = "fm"))
 
-## Vignette 18: the Piemonte mesh (data from the vignette's download).
-v18 <- file.path("vignettes", "18_piemonte_pm10")
+## Vignette 18 (now 57): the Piemonte mesh (data from the vignette's download).
+v18 <- file.path("vignettes", "57_spacetime_spde")
 url <- "https://inla.r-inla-download.org/r-inla.org/case-studies/Cameletti2012/"
 for (f in c("coordinates.csv", "Piemonte_borders.csv")) {
     if (!file.exists(file.path(v18, f))) download.file(paste0(url, f), file.path(v18, f), quiet = TRUE)

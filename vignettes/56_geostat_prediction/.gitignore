@@ -1,0 +1,7 @@
+# Written by R/56_geostat_prediction.qmd when it is rendered: the monitors'
+# PM2.5 with WorldClim covariates, the prediction grid, the outline of the
+# country, and the WorldClim grids downloaded by geodata.
+stations.csv
+grid.csv
+outline.csv
+climate/

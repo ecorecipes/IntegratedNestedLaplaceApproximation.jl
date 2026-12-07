@@ -625,7 +625,7 @@ that is not covered or not applicable belongs to an item still open here.
     `qreordering`, with R's interfaces, R-INLA's results bit for bit under
     `INLACompat`.
 13. **Knorr-Held interactions** (`inla.knmodels`, `inla.knmodels.sample`);
-    S–M. Build the four types, as vignette 12 does by hand. Done:
+    S–M. Build the four types, as vignette 46 does by hand for type IV. Done:
     `knmodels` and `knmodels_sample`, all ten types R-INLA's bit for bit.
 14. **`quantiles` and `cdf` per term and per block** (`f()`,
     `control.fixed`, `control.predictor`); S. Done: `f()`'s `quantiles`,

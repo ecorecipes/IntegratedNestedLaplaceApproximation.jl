@@ -1,0 +1,573 @@
+---
+title: "Compact mode and the variational Bayes correction in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+INLA approximates the posterior of a latent Gaussian model in two
+stages [@rue2009approximate]: the posterior of the hyperparameters
+$\boldsymbol\theta$, and, given them, that of the latent field
+$\mathbf{x}$. R-INLA's default **compact mode** [@vanniekerk2023new]
+keeps the linear predictor out of the latent field, which makes it fast
+for large data, and approximates $\pi(\mathbf{x} \mid \boldsymbol\theta,
+\mathbf{y})$ by a Gaussian at its mode: the Laplace method. For
+non-Gaussian data with little information on each latent variable, the
+mode can be far from the mean. The **variational Bayes correction**
+[@vanniekerk2024low] moves the Gaussian's mean, $\boldsymbol\mu$, to the
+mean that brings it closest to the posterior in Kullback–Leibler
+divergence, at little cost, by a correction of low rank: with
+$\mathbf{Q}$ the Gaussian's precision, $\mathbf{Q}_\pi$ the prior's and
+$I$ a few of the latent variables, such as the fixed effects,
+
+$$
+\boldsymbol\mu^\ast = \boldsymbol\mu + \mathbf{Q}^{-1}_{\cdot I}\,\boldsymbol\lambda, \qquad
+\tilde{\boldsymbol\lambda} = \arg\min_{\boldsymbol\lambda}\;
+\mathrm{E}_{\mathbf{x} \sim N(\boldsymbol\mu^\ast, \mathbf{Q}^{-1})}
+\left[-\log \pi(\mathbf{y} \mid \mathbf{x}, \boldsymbol\theta)\right]
++ \tfrac12\, \boldsymbol\mu^{\ast\top} \mathbf{Q}_\pi \boldsymbol\mu^\ast,
+$$
+
+where $\mathbf{Q}^{-1}_{\cdot I}$ are the columns of the Gaussian's
+covariance for $I$, so that the correction of $|I|$ variables moves the
+means of all. The vignette's main example is a logistic regression with
+random effects: $y_{ij}$ successes of $n_{ij}$ trials in group $j$, with
+
+$$
+\operatorname{logit} p_{ij} = \beta_0 + \boldsymbol\beta^\top \mathbf{z}_{ij} + u_j, \qquad
+u_j \sim N(0, \sigma^2).
+$$
+
+| Term | Meaning |
+|:--|:--|
+| $\beta_0$, $\boldsymbol\beta$ | the intercept and the effects of the covariates $\mathbf{z}_{ij}$ |
+| $u_j$, $\sigma$ | the effect of group $j$, and its standard deviation |
+| $\boldsymbol\mu$, $\boldsymbol\mu^\ast$ | the posterior mode of the latent field given $\boldsymbol\theta$, and its corrected mean |
+
+The vignette follows @vanniekerk2023new, @vanniekerk2024low and
+@rustand2026bayesian [sec. 1.3]: it fits the BUGS example "Seeds"
+[@crowder1978beta], whose binomial counts are informative, and sparse
+binary data simulated by the vignettes' `generate_data.jl`, where they
+are not [@fong2010bayesian], with and without the correction; it sets
+both against long runs of Markov chain Monte Carlo (MCMC) with JAGS
+[@plummer2003jags] through rjags [@plummer2025rjags], and against
+R-INLA's former **classic mode**; and it restarts and reruns a fit of
+the BUGS example "Epil" [@thall1990some]. The models are fitted with
+R-INLA [@rue2017bayesian; @rue2026inla], in R [@rcoreteam2026r], with
+figures drawn by ggplot2 [@wickham2016ggplot2]. The [Julia
+vignette](../81_compact_mode_vb.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl, which implements the compact
+mode only.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+rjags's start-up messages, about JAGS's version and modules, are
+hidden:
+
+```{r}
+#| message: false
+library(rjags)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+`seeds.csv` is R-INLA's `Seeds`: the seeds that germinated, `r`, of `n`
+on each of 21 plates, by the seeds' variety, `x1`, and the root extract
+they grew in, `x2` [@crowder1978beta]. `sparse.csv` holds 60 groups of 3
+binary outcomes, simulated with $\beta_0 = -1$, an effect 1 of a standard
+normal covariate `x`, and $\sigma = 1.5$. `epil.csv` is R-INLA's `Epil`:
+the seizures of 59 patients with epilepsy in four periods of two weeks,
+with treatment, baseline count, age and visit as centred covariates
+[@thall1990some].
+
+```{r}
+seeds <- read.csv("../seeds.csv")
+sparse <- read.csv("../sparse.csv")
+epil <- read.csv("../epil.csv")
+c(plates = nrow(seeds), seeds = sum(seeds$n), groups = max(sparse$group), outcomes = nrow(sparse),
+  successes = sum(sparse$y), patients = max(epil$Ind))
+```
+
+The plates hold 831 seeds, about 40 each. The sparse data have 57
+successes in 180 outcomes, and the three outcomes of a group say little
+about its effect.
+
+## The model
+
+Both binomial models have a random effect for each plate or group, with
+a penalised complexity (PC) prior on its standard deviation,
+$P(\sigma > 1) = 0.01$ [@simpson2017penalising]. The fixed effects have
+R-INLA's default priors: flat for the intercept, $N(0, 1000)$ for the
+others. In Seeds, $\mathbf{z}$ holds the variety, the extract and their
+interaction; in the sparse data, the covariate `x`:
+
+```{r}
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+seeds_formula <- r ~ x1 * x2 + f(plate, model = "iid", hyper = pc)
+sparse_formula <- y ~ x + f(group, model = "iid", hyper = pc)
+```
+
+## Fitting the model
+
+`inla` fits in compact mode, and makes the correction of the means
+unless all data are Gaussian. `control.vb = list(enable = FALSE)` turns
+it off, which leaves the Laplace method's Gaussian at the mode:
+
+```{r}
+no_vb <- list(control.vb = list(enable = FALSE))
+fit_seeds <- inla(seeds_formula, family = "binomial", Ntrials = n, data = seeds)
+fit_seeds_novb <- inla(seeds_formula, family = "binomial", Ntrials = n, data = seeds, control.inla = no_vb)
+fit_sparse <- inla(sparse_formula, family = "binomial", data = sparse)
+fit_sparse_novb <- inla(sparse_formula, family = "binomial", data = sparse, control.inla = no_vb)
+```
+
+## Results
+
+The posterior means and standard deviations of the fixed effects, with
+the correction and without:
+
+```{r}
+with_without <- function(fit, fit_novb) {
+    table <- cbind(fit$summary.fixed[, c("mean", "sd")], fit_novb$summary.fixed[, c("mean", "sd")])
+    colnames(table) <- c("mean, VB", "sd, VB", "mean, Laplace", "sd, Laplace")
+    table
+}
+```
+
+### Seeds
+
+```{r}
+with_without(fit_seeds, fit_seeds_novb)
+```
+
+With about 40 seeds on each plate, the correction moves the means by at
+most 0.06 posterior standard deviations, that of the extract's effect,
+from 1.337 to 1.352.
+
+### Sparse binary data
+
+```{r}
+with_without(fit_sparse, fit_sparse_novb)
+```
+
+With three binary outcomes in each group, the correction moves the
+intercept from $-0.94$ to $-1.05$ and the effect of `x` from 1.00 to
+1.11, about half a posterior standard deviation each: the Laplace
+method's mode is shrunk towards zero. Their standard deviations grow by
+8 to 9%.
+
+## The variational Bayes correction
+
+`control.vb` sets the correction. It takes the fixed effects, and the
+random effects of terms with at most 30 of them
+(`f.enable.limit = c(30, 25, 1024, 768)`); of a larger term, 30 spread
+evenly. The 60 group effects of the sparse data are such a term, and
+`vb.correct = FALSE` in a term's `f()` leaves it out. Through the
+covariance, the correction of these few variables moves the means of
+all. `strategy = "variance"` corrects the variances too, by a similar
+step:
+
+```{r}
+fit_sparse_variance <- inla(sparse_formula, family = "binomial", data = sparse,
+                            control.inla = list(control.vb = list(strategy = "variance")))
+sparse_fixed_only <- y ~ x + f(group, model = "iid", hyper = pc, vb.correct = FALSE)
+fit_sparse_fixed <- inla(sparse_fixed_only, family = "binomial", data = sparse)
+shift <- function(fit) {
+    c(fit$summary.fixed$mean - fit_sparse_novb$summary.fixed$mean,
+      max(abs(fit$summary.random$group$mean - fit_sparse_novb$summary.random$group$mean)))
+}
+rbind(`mean correction` = shift(fit_sparse), `and variances` = shift(fit_sparse_variance),
+      `fixed effects only` = shift(fit_sparse_fixed),
+      `sd, variances` = c(fit_sparse_variance$summary.fixed$sd, NA)) |>
+    `colnames<-`(c("intercept", "x", "largest group effect"))
+```
+
+Correcting the means moves the intercept by $-0.110$ and the effect of
+`x` by $+0.116$, and the group effects by up to 0.086. Correcting the
+variances too leaves the means as they were, and raises the fixed
+effects' standard deviations a little more, to 0.261 and 0.262.
+Correcting the fixed effects alone moves them almost as far, and the
+group effects with them, through their covariance.
+
+## Classic mode
+
+R-INLA's classic mode [@rue2009approximate] puts the linear predictor
+in the latent field, and approximates each latent variable's marginal
+by a Laplace approximation of its own (`strategy = "laplace"`), or by a
+cheaper simplified one, its former default. It is slower, and the
+corrections of the compact mode have replaced it
+[@vanniekerk2023new]:
+
+```{r}
+classic <- list(strategy = "laplace")
+fit_seeds_classic <- inla(seeds_formula, family = "binomial", Ntrials = n, data = seeds,
+                          inla.mode = "classic", control.inla = classic)
+fit_sparse_classic <- inla(sparse_formula, family = "binomial", data = sparse,
+                           inla.mode = "classic", control.inla = classic)
+```
+
+The posterior of the random effects' standard deviation comes from the
+internal log precision, $\sigma = e^{-\theta/2}$. The summaries of the
+classic fits are written to `results_classic.json`, for the Julia
+vignette:
+
+```{r}
+sd_summary <- function(fit) {
+    s <- inla.zmarginal(inla.tmarginal(function(t) exp(-t / 2), fit$internal.marginals.hyperpar[[1]]),
+                        silent = TRUE)
+    c(mean = s$mean, sd = s$sd, q025 = s$quant0.025, q975 = s$quant0.975)
+}
+summaries <- function(fit, sd_name) {
+    fixed <- as.matrix(fit$summary.fixed[, c("mean", "sd", "0.025quant", "0.975quant")])
+    table <- rbind(fixed, sd_summary(fit))
+    dimnames(table) <- list(c(rownames(fixed), sd_name), c("mean", "sd", "q025", "q975"))
+    table
+}
+as_json <- function(table) list(name = I(rownames(table)), mean = I(table[, "mean"]), sd = I(table[, "sd"]),
+                                q025 = I(table[, "q025"]), q975 = I(table[, "q975"]))
+classic_summaries <- list(seeds = summaries(fit_seeds_classic, "SD for plate"),
+                          sparse = summaries(fit_sparse_classic, "SD for group"))
+jsonlite::write_json(lapply(classic_summaries, as_json), "results_classic.json", auto_unbox = TRUE,
+                     digits = I(17), pretty = TRUE)
+```
+
+The next section sets the classic fits beside the compact ones and
+MCMC.
+
+## Comparison with MCMC
+
+MCMC samples the same posteriors without approximating them. JAGS
+[@plummer2003jags] samples both models with the same priors, but for the
+intercept's, a normal prior with variance $10^6$ in place of the flat
+one, and with the PC prior as an exponential prior on $\sigma$, which it
+is. The group effects are written $u_j = \sigma v_j$, with
+$v_j \sim N(0, 1)$, which mixes better when the data say little about
+them. Four chains of 105,000 iterations, the first 5,000 discarded and
+every twentieth kept, give 20,000 draws, with seeds that make them
+reproducible:
+
+```{r}
+binomial_jags <- "
+model {
+    for (i in 1:N) {
+        y[i] ~ dbin(p[i], n[i])
+        logit(p[i]) <- inprod(X[i, ], beta) + sigma * v[g[i]]
+    }
+    for (j in 1:G) {
+        v[j] ~ dnorm(0, 1)
+    }
+    beta[1] ~ dnorm(0, 1.0E-6)
+    for (k in 2:K) {
+        beta[k] ~ dnorm(0, 0.001)
+    }
+    sigma ~ dexp(4.60517)
+}"
+load.module("glm", quiet = TRUE)
+sample_jags <- function(y, n, X, g) {
+    data <- list(y = y, n = n, X = X, g = g, N = length(y), G = max(g), K = ncol(X))
+    inits <- lapply(1:4, function(k) list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = k))
+    sampler <- jags.model(textConnection(binomial_jags), data, inits = inits, n.chains = 4, quiet = TRUE)
+    update(sampler, 5000, progress.bar = "none")
+    coda.samples(sampler, c("beta", "sigma"), n.iter = 100000, thin = 20, progress.bar = "none")
+}
+samples <- list(seeds = sample_jags(seeds$r, seeds$n, model.matrix(~ x1 * x2, seeds), seeds$plate),
+                sparse = sample_jags(sparse$y, rep(1, nrow(sparse)), model.matrix(~ x, sparse), sparse$group))
+sapply(samples, function(s) c(psrf = max(gelman.diag(s, multivariate = FALSE)$psrf[, 1]),
+                              ess = min(effectiveSize(s))))
+```
+
+The chains agree (potential scale reduction factors close to 1
+[@gelman1992inference]) and the effective sample sizes are in the
+thousands. Their summaries, and the densities of the sparse data's
+fixed effects, are written to `results_mcmc.json` for the Julia
+vignette:
+
+```{r}
+mcmc_summary <- function(s, names) {
+    draws <- as.matrix(s)
+    table <- t(apply(draws, 2, function(d) c(mean(d), sd(d), quantile(d, c(0.025, 0.975)))))
+    dimnames(table) <- list(names, c("mean", "sd", "q025", "q975"))
+    table
+}
+mcmc <- list(seeds = mcmc_summary(samples$seeds, c(rownames(fit_seeds$summary.fixed), "SD for plate")),
+             sparse = mcmc_summary(samples$sparse, c(rownames(fit_sparse$summary.fixed), "SD for group")))
+sparse_draws <- as.matrix(samples$sparse)
+densities <- lapply(c(intercept = "beta[1]", x = "beta[2]"), function(k) {
+    d <- density(sparse_draws[, k], n = 256)
+    list(x = I(d$x), y = I(d$y))
+})
+jsonlite::write_json(list(summary = lapply(mcmc, as_json), densities = densities), "results_mcmc.json",
+                     auto_unbox = TRUE, digits = I(17), pretty = TRUE)
+```
+
+The posterior means and standard deviations of the four approximations
+beside MCMC's:
+
+```{r}
+side_by_side <- function(case, fits, sd_name) {
+    columns <- lapply(fits, function(fit) {
+        s <- summaries(fit, sd_name)
+        sprintf("%.3f (%.3f)", s[, "mean"], s[, "sd"])
+    })
+    reference <- mcmc[[case]]
+    table <- cbind(MCMC = sprintf("%.3f (%.3f)", reference[, "mean"], reference[, "sd"]), do.call(cbind, columns))
+    rownames(table) <- rownames(reference)
+    knitr::kable(table, align = "r")
+}
+side_by_side("seeds", list(`VB` = fit_seeds, `Laplace` = fit_seeds_novb, `classic` = fit_seeds_classic),
+             "SD for plate")
+```
+
+```{r}
+side_by_side("sparse", list(`VB` = fit_sparse, `VB, variances` = fit_sparse_variance,
+                            `Laplace` = fit_sparse_novb, `classic` = fit_sparse_classic), "SD for group")
+```
+
+```{r}
+#| label: fig-mcmc
+#| fig-cap: "The posterior densities of the sparse data's fixed effects: MCMC (black), and the compact mode's Gaussians with the correction of the means (blue), also of the variances (green), and without (dashed)."
+#| fig-width: 7
+#| fig-height: 3
+#| dev: ragg_png
+#| fig-dpi: 150
+curves <- function(fit, label) {
+    do.call(rbind, lapply(c(intercept = "(Intercept)", x = "x"), function(k) {
+        m <- fit$marginals.fixed[[k]]
+        data.frame(effect = ifelse(k == "x", "x", "intercept"), x = m[, 1], y = m[, 2], fit = label)
+    }))
+}
+inla_curves <- rbind(curves(fit_sparse, "VB"), curves(fit_sparse_variance, "VB, variances"),
+                     curves(fit_sparse_novb, "Laplace"))
+mcmc_curves <- do.call(rbind, lapply(names(densities), function(k)
+    data.frame(effect = k, x = as.numeric(densities[[k]]$x), y = as.numeric(densities[[k]]$y))))
+ggplot() +
+    geom_line(aes(x, y), data = mcmc_curves, colour = "black", linewidth = 0.8) +
+    geom_line(aes(x, y, colour = fit, linetype = fit), data = inla_curves) +
+    scale_colour_manual(values = c(VB = "steelblue", `VB, variances` = "forestgreen", Laplace = "grey40")) +
+    scale_linetype_manual(values = c(VB = "solid", `VB, variances` = "solid", Laplace = "dashed")) +
+    facet_wrap(~effect, scales = "free") +
+    labs(x = NULL, y = "density", colour = NULL, linetype = NULL) +
+    theme_minimal()
+```
+
+In Seeds, the approximations agree with MCMC: their means are within
+0.06 posterior standard deviations of MCMC's, the Laplace method's the
+farthest, and the compact mode's standard deviations are 2 to 4%
+larger, the classic mode's within 1%. In the sparse data, the Laplace
+method's means of the fixed effects are half a posterior standard
+deviation from MCMC's, and the correction brings them to about 0.12,
+closer than the classic mode's 0.20. All the approximations' standard
+deviations are smaller than MCMC's: by 9 to 11% with the corrected
+means, 7 to 9% with the variances corrected too, and 16 to 18% without
+the correction. The standard deviation of the group effects is lower
+too, 0.86 against MCMC's 1.00 (@fig-mcmc): with three binary outcomes
+in a group, the Gaussian approximations, and the Laplace approximation
+of the hyperparameters' posterior, are at their least accurate
+[@fong2010bayesian].
+
+## Restarting and rerunning
+
+A fit can start from another's mode. `control.mode = list(result = fit,
+restart = TRUE)` starts the search for the hyperparameters' mode there,
+which helps when a model is fitted again with a small change.
+`inla.rerun` starts it from the fit's own mode with tighter settings,
+which checks that the search had converged. With `fixed = TRUE`, the
+hyperparameters are known, fixed at the mode, rather than integrated
+over. The model of Epil is a Poisson regression with a random effect for
+each patient and one for each count:
+
+```{r}
+epil_formula <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc) +
+    f(rand, model = "iid", hyper = pc)
+fit_epil <- inla(epil_formula, family = "poisson", data = epil)
+fit_rerun <- inla.rerun(fit_epil)
+fit_fixed <- inla(epil_formula, family = "poisson", data = epil,
+                  control.mode = list(result = fit_epil, fixed = TRUE, restart = FALSE))
+```
+
+A stricter prior on the standard deviations, $P(\sigma > 0.5) = 0.01$,
+fitted from scratch and from the first fit's mode:
+
+```{r}
+tight <- list(prec = list(prior = "pc.prec", param = c(0.5, 0.01)))
+tight_formula <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = tight) +
+    f(rand, model = "iid", hyper = tight)
+fit_cold <- inla(tight_formula, family = "poisson", data = epil)
+fit_warm <- inla(tight_formula, family = "poisson", data = epil,
+                 control.mode = list(result = fit_epil, restart = TRUE))
+```
+
+```{r}
+restarts <- list(first = fit_epil, rerun = fit_rerun, `tight, cold` = fit_cold, `tight, warm` = fit_warm)
+t(sapply(restarts, function(fit) c(`Precision for Ind` = fit$summary.hyperpar$mean[1],
+                                    `Precision for rand` = fit$summary.hyperpar$mean[2],
+                                    mlik = unname(fit$mlik[1, 1]), evaluations = fit$misc$nfunc)))
+```
+
+The rerun changes the hyperparameters' means by less than 0.01% and the
+log marginal likelihood by less than $10^{-4}$: the first search had
+converged, which the rerun's 78 evaluations of the hyperparameters'
+posterior confirm. With the stricter prior, the search from the first
+fit's mode ends where the search from scratch does, to 0.02% in the
+means, after 97 evaluations rather than 115.
+
+```{r}
+cbind(integrated = fit_epil$summary.fixed$sd, fixed = fit_fixed$summary.fixed$sd,
+      ratio = fit_fixed$summary.fixed$sd / fit_epil$summary.fixed$sd) |>
+    `rownames<-`(rownames(fit_epil$summary.fixed))
+```
+
+With the hyperparameters fixed at their mode, the fixed effects'
+standard deviations are 0.5 to 2.3% smaller: that much of their
+uncertainty comes from the hyperparameters'.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the compact-mode models with the forked
+build, in a separate R process. The helper `rinla_builds.R` finds the
+forked build through the environment variable `INLA_FORK_LIB` (see the
+vignettes' README), and writes the summaries of both builds' fits for the
+Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(seeds = fit_seeds, seeds_novb = fit_seeds_novb, sparse = fit_sparse,
+                      sparse_novb = fit_sparse_novb, sparse_variance = fit_sparse_variance,
+                      sparse_fixed = fit_sparse_fixed, epil = fit_epil, epil_rerun = fit_rerun,
+                      epil_fixed = fit_fixed, epil_cold = fit_cold, epil_warm = fit_warm)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(seeds, sparse, epil) {
+    pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    tight <- list(prec = list(prior = "pc.prec", param = c(0.5, 0.01)))
+    no_vb <- list(control.vb = list(enable = FALSE))
+    seeds_formula <- r ~ x1 * x2 + f(plate, model = "iid", hyper = pc)
+    sparse_formula <- y ~ x + f(group, model = "iid", hyper = pc)
+    sparse_fixed_only <- y ~ x + f(group, model = "iid", hyper = pc, vb.correct = FALSE)
+    epil_formula <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc) +
+        f(rand, model = "iid", hyper = pc)
+    tight_formula <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = tight) +
+        f(rand, model = "iid", hyper = tight)
+    fit_epil <- inla(epil_formula, family = "poisson", data = epil)
+    fits <- list(
+        seeds = inla(seeds_formula, family = "binomial", Ntrials = n, data = seeds),
+        seeds_novb = inla(seeds_formula, family = "binomial", Ntrials = n, data = seeds, control.inla = no_vb),
+        sparse = inla(sparse_formula, family = "binomial", data = sparse),
+        sparse_novb = inla(sparse_formula, family = "binomial", data = sparse, control.inla = no_vb),
+        sparse_variance = inla(sparse_formula, family = "binomial", data = sparse,
+                               control.inla = list(control.vb = list(strategy = "variance"))),
+        sparse_fixed = inla(sparse_fixed_only, family = "binomial", data = sparse),
+        epil = fit_epil, epil_rerun = inla.rerun(fit_epil),
+        epil_fixed = inla(epil_formula, family = "poisson", data = epil,
+                          control.mode = list(result = fit_epil, fixed = TRUE, restart = FALSE)),
+        epil_cold = inla(tight_formula, family = "poisson", data = epil),
+        epil_warm = inla(tight_formula, family = "poisson", data = epil,
+                         control.mode = list(result = fit_epil, restart = TRUE)))
+    list(fits = fits, build = rinla_build())
+}, seeds = seeds, sparse = sparse, epil = epil)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(b) || nrow(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences)))),
+             align = "r")
+```
+
+The forked build reproduces the official build's fits to within 2e-5
+posterior standard deviations, and their log marginal likelihoods to
+within 4e-7. The skewness correction of the hyperparameters' standard
+deviations starts one of its evaluations of their posterior from a stale
+latent field
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
+the official program plus that fix reproduces the forked build's log
+marginal likelihoods exactly, and its posteriors to 5e-8 posterior
+standard deviations. The fit with the hyperparameters fixed has no
+such correction; its difference, 2e-8, comes from the variational Bayes
+correction of the means, whose regularisation depends on the units of
+the corrected variables
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)):
+the official program plus that fix reproduces it.
+
+## Summary
+
+In this vignette we:
+
+1. Fitted logistic regressions with random effects to informative and
+   to sparse binomial data in R-INLA's compact mode, with the variational
+   Bayes correction of the means and without.
+2. Corrected the variances too, and chose the corrected variables with
+   `control.vb` and `vb.correct`.
+3. Fitted the same models in R-INLA's classic mode.
+4. Set the approximations against long runs of MCMC with JAGS.
+5. Restarted fits from another's mode, reran a fit, and fixed the
+   hyperparameters at their mode, with `control.mode` and `inla.rerun`.
+6. Refitted the compact-mode models with the forked build of R-INLA.
+
+## References
+
+::: {#refs}
+:::

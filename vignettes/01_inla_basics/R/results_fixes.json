@@ -1,0 +1,34 @@
+{
+  "build": {
+    "INLA": "26.11.21",
+    "program": "26.11.21+fixes-0a32e95",
+    "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
+    "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
+  },
+  "fits": {
+    "surgical": {
+      "fixed": {
+        "name": ["(Intercept)"],
+        "mean": [-2.5352141500629157],
+        "sd": [0.12283868324320921],
+        "q025": [-2.7956403859381491],
+        "q50": [-2.5308517400836927],
+        "q975": [-2.3019136485854874]
+      },
+      "hyperpar": {
+        "name": ["Precision for hospital"],
+        "mean": [53.326838401410392],
+        "sd": [123.81291474763464],
+        "q025": [3.0006769366397754],
+        "q50": [13.799749872595379],
+        "q975": [193.44967163038646]
+      },
+      "mlik": {
+        "integration": -46.32671593186906,
+        "gaussian": -46.888993484204896
+      },
+      "dic": null,
+      "waic": null
+    }
+  }
+}

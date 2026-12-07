@@ -1,0 +1,453 @@
+---
+title: "Dynamic linear models and forecasting in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A **dynamic linear model** (DLM) describes a time series by an
+unobserved state that evolves over time and is observed with noise
+[@west1997bayesian]. In its simplest univariate form,
+
+$$
+\begin{aligned}
+y_t &= \alpha + x_t + v_t, & v_t &\sim N(0, \sigma_v^2) &&\text{(observation equation)},\\
+x_t &= g(x_{t-1}, x_{t-2}, \dots) + w_t, & w_t &\sim N(0, \sigma_w^2) &&\text{(state equation)}.
+\end{aligned}
+$$
+
+The states $x_1, \dots, x_n$ form a Gaussian Markov random field, so R-INLA
+fits a DLM directly as a latent Gaussian model: the states are a latent
+effect with a random walk or autoregressive prior, and the observations a
+Gaussian likelihood [@ruizcardenas2012direct]. The posterior of $x_t$ is
+then given all the data, a **smoothed** estimate; the Kalman filter's
+**filtered** estimate uses the data up to time $t$ only.
+
+| Model | State equation | R-INLA |
+|:--|:--|:--|
+| random walk plus noise | $x_t = x_{t-1} + w_t$ | `-1 + f(t, model = "rw1", constr = FALSE)` |
+| AR($p$) plus level | $x_t = \sum_{j=1}^p \phi_j x_{t-j} + w_t$ | `1 + f(t, model = "ar", order = p)` |
+| random walk with drift | $x_t = \delta + x_{t-1} + w_t$ | `-1 + trend + f(t, model = "rw1", constr = FALSE)` |
+| second-order polynomial | $x_t = 2 x_{t-1} - x_{t-2} + w_t$ | `-1 + f(t, model = "rw2", constr = FALSE)` |
+| Ornstein–Uhlenbeck | $dx = -\phi x\, dt + \sigma\, dW$ | `1 + f(time, model = "ou")` |
+
+The random walks have no level of their own, so they carry it without an
+intercept and without the default sum-to-zero constraint; the drift
+$\delta$ is the coefficient of a linear trend.
+
+The vignette follows @ravishanker2022dynamic [chs 3 and 4]: series
+simulated with their designs, and the times between failures of a
+software system in testing [@singpurwalla1992nonhomogeneous], with the
+autoregressive models and forecasts of @gomezrubio2020bayesianinference
+[secs 8.2 and 8.4]. The models are fitted with integrated nested Laplace
+approximations [INLA, @rue2009approximate] in R-INLA [@rue2017bayesian;
+@vanniekerk2023new; @rue2026inla] and R [@rcoreteam2026r], with the
+Excel file read by readxl and figures drawn by ggplot2
+[@wickham2016ggplot2]. The
+[Julia vignette](../31_dynamic_linear_models.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The vignettes' `generate_data.jl` simulates three series with the designs
+of @ravishanker2022dynamic [ch. 3], keeping their true states `x`: a
+random walk plus noise, with state and observation variances 0.25 and
+0.5, at 200 times; an AR(2) state with
+$\boldsymbol\phi = (1.5, -0.75)$ and innovation variance 0.05 around a
+level of 10, observed with noise of variance 1.25, at 300 times; and an
+Ornstein–Uhlenbeck process at 100 irregular times.
+
+```{r}
+local_level <- read.csv("../local_level.csv")
+ar2 <- read.csv("../ar2.csv")
+irregular <- read.csv("../irregular.csv")
+head(local_level, 3)
+```
+
+The times between the 101 failures of Musa's software system 40 in its
+test, as given by @ravishanker2022dynamic [ch. 4], are in an Excel file
+of their book's repository, which states no licence, so they are not
+part of this repository: this vignette downloads the file, at a fixed
+commit, and writes the CSV file that the Julia vignette reads (render
+this vignette first).
+
+```{r}
+rrs <- "https://raw.githubusercontent.com/ramanbala/dynamic-time-series-models-R-INLA/c66f7458e62951426e75ed19b77b7f84813d3f43"
+if (!file.exists("../musa.xlsx")) {
+    download.file(paste0(rrs, "/R-Codes_and_data_from_book/Chapter-4/MusaSystem40Data.xlsx"), "../musa.xlsx",
+                  mode = "wb", quiet = TRUE)
+}
+musa <- data.frame(tbf = readxl::read_xlsx("../musa.xlsx")[[1]])
+write.csv(musa, "../musa.csv", row.names = FALSE)
+musa$stage <- seq_len(nrow(musa))
+musa$log_tbf <- log(musa$tbf)
+summary(musa$tbf)
+```
+
+The times vary over four orders of magnitude, so we model their logs.
+Changes to the software after each failure should make it more reliable,
+so that the times between failures grow, but a change can also make it
+worse [@singpurwalla1992nonhomogeneous].
+
+## The model
+
+The first model is the random walk plus noise, or **local level** model,
+for the first simulated series:
+
+$$
+y_t = x_t + v_t, \qquad x_t = x_{t-1} + w_t ,
+$$
+
+with the states as an RW1 effect without an intercept or a constraint,
+and R-INLA's default $\text{Gamma}(1, 5 \times 10^{-5})$ priors on the
+precisions $1/\sigma_v^2$ and $1/\sigma_w^2$.
+
+## Fitting the model
+
+```{r}
+fit_level <- inla(y ~ -1 + f(t, model = "rw1", constr = FALSE), data = local_level)
+summary(fit_level)
+```
+
+## Results
+
+### Variances
+
+The posterior medians of the two variances are near the values of the
+simulation, 0.5 and 0.25:
+
+```{r}
+variances <- function(fit) 1 / fit$summary.hyperpar[, "0.5quant"]
+setNames(variances(fit_level), c("observation", "state"))
+```
+
+### Filtering and smoothing
+
+The smoothed states are the summaries of the random effect. A filtered
+estimate of $x_s$ comes from a fit to $y_1, \dots, y_s$ alone, with the
+later responses missing [@ravishanker2022dynamic, ch. 3]; we refit at
+every 20th time:
+
+```{r}
+filtered <- sapply(seq(20, 200, by = 20), function(s) {
+    up_to_s <- local_level
+    up_to_s$y[up_to_s$t > s] <- NA
+    fit <- inla(y ~ -1 + f(t, model = "rw1", constr = FALSE), data = up_to_s)
+    fit$summary.random$t$mean[s]
+})
+```
+
+```{r}
+#| label: fig-filtering
+#| fig-cap: "The local level series (grey), the true states (dashed), the smoothed states' posterior means and 95% credible intervals (line and band), and filtered estimates at every 20th time (points)."
+smoothed <- fit_level$summary.random$t
+ggplot(local_level, aes(t)) +
+    geom_point(aes(y = y), colour = "grey60", size = 0.8) +
+    geom_ribbon(aes(ymin = smoothed$`0.025quant`, ymax = smoothed$`0.975quant`), fill = "steelblue", alpha = 0.3) +
+    geom_line(aes(y = smoothed$mean), colour = "steelblue4") +
+    geom_line(aes(y = x), linetype = "dashed") +
+    geom_point(aes(t, filtered), data = data.frame(t = seq(20, 200, by = 20), filtered = filtered),
+               colour = "darkorange", size = 2) +
+    labs(x = "t", y = "y") +
+    theme_minimal()
+```
+
+The filtered estimates use only the past, so they lag behind the turns of
+the state and differ from the smoothed estimates there; at the last time
+the two coincide, as both use all the data.
+
+## Autoregressive states
+
+R-INLA's `ar` model parameterises an AR($p$) process by its partial
+autocorrelations $r_1, \dots, r_p$, each in $(-1, 1)$, which keep the
+process stationary [@sorbye2017penalised]. Their joint penalised
+complexity prior, `pc.ar`, shrinks towards white noise: the distance from
+it, $\sqrt{-\sum_k \log(1 - r_k^2)}$, is exponential with rate $\lambda$
+[@sorbye2017penalised]. For the AR(2) series, with $\lambda = 1$:
+
+```{r}
+fit_ar2 <- inla(y ~ 1 + f(t, model = "ar", order = 2, hyper = list(theta2 = list(prior = "pc.ar", param = 1))),
+                data = ar2)
+fit_ar2$summary.fixed[, 1:5]
+fit_ar2$summary.hyperpar[, 1:5]
+```
+
+The level is near 10, the observation precision near
+$1/1.25 = 0.8$, and the partial autocorrelations near the simulation's,
+$r_1 = \phi_1/(1 - \phi_2) \approx 0.86$ and $r_2 = \phi_2 = -0.75$.
+`inla.ar.pacf2phi` turns partial autocorrelations into AR coefficients;
+applied to samples of the hyperparameters, it gives the posteriors of
+$\phi_1$ and $\phi_2$:
+
+```{r}
+set.seed(31)
+pacf <- inla.hyperpar.sample(1000, fit_ar2)[, 3:4]
+phi <- t(apply(pacf, 1, inla.ar.pacf2phi))
+colnames(phi) <- c("phi1", "phi2")
+apply(phi, 2, quantile, c(0.025, 0.5, 0.975))
+```
+
+The posterior medians of $\phi_1$ and $\phi_2$ are near the simulation's
+1.5 and $-0.75$, and their 95% intervals include them.
+
+## Forecasting and model comparison
+
+For the Musa data, as @ravishanker2022dynamic [ch. 4], we keep the last
+six failures as a test set: their responses are missing, so that the
+fitted values there are forecasts. We compare five state models: the
+random walk plus noise, the random walk with drift, the second-order
+polynomial, and AR(1) and AR(2) processes around a level.
+
+```{r}
+n <- nrow(musa)
+test <- (n - 5):n
+musa_fit <- data.frame(t = musa$stage, trend = musa$stage, y = ifelse(musa$stage %in% test, NA, musa$log_tbf))
+criteria <- list(dic = TRUE, waic = TRUE, cpo = TRUE)
+fit_musa <- function(formula) {
+    inla(formula, data = musa_fit, control.compute = criteria, control.predictor = list(compute = TRUE))
+}
+musa_fits <- list(
+    "random walk" = fit_musa(y ~ -1 + f(t, model = "rw1", constr = FALSE)),
+    "random walk with drift" = fit_musa(y ~ -1 + trend + f(t, model = "rw1", constr = FALSE)),
+    "second-order polynomial" = fit_musa(y ~ -1 + f(t, model = "rw2", constr = FALSE)),
+    "AR(1)" = fit_musa(y ~ 1 + f(t, model = "ar1")),
+    "AR(2)" = fit_musa(y ~ 1 + f(t, model = "ar", order = 2)))
+```
+
+In-sample, DIC, WAIC and the log pseudo marginal likelihood (the sum of
+the log CPO values) judge the fit to the 95 training failures; out of
+sample, the mean absolute error of the forecasts' posterior means judges
+the six test failures:
+
+```{r}
+comparison <- t(sapply(musa_fits, function(fit) {
+    c(DIC = fit$dic$dic, WAIC = fit$waic$waic, LPML = sum(log(fit$cpo$cpo[-test])),
+      MAE = mean(abs(fit$summary.fitted.values$mean[test] - musa$log_tbf[test])))
+}))
+round(comparison, 2)
+```
+
+In sample, the criteria hardly separate the models, apart from the random
+walk with drift, which fits the training failures worst; the AR(2) state
+is best by a small margin. Out of sample, the order changes: the random
+walk with drift forecasts the last six failures best, as the times
+between failures keep growing, while the AR(1) and AR(2) states revert
+towards their level and forecast worst. The criteria answer different
+questions, and six test failures make a noisy comparison
+[@ravishanker2022dynamic, ch. 4]. The random walk with drift needs a
+caution: the posterior of its state precision has two modes, a varying
+state with a precision of a few tens and a nearly constant one with a
+precision of the order of $10^4$, around which the drift alone describes
+the growth. R-INLA's optimiser, from its starting value, finds the first
+and integrates around it; the default numerics of the Julia package find
+the second (see the Julia vignette's comparison with R-INLA).
+
+@fig-forecasts shows the forecasts of the random walk and of the random
+walk with drift:
+
+```{r}
+#| label: fig-forecasts
+#| fig-cap: "Log times between failures (points), with the posterior means and 95% credible intervals of the states of two models over the last 30 failures; the last six are forecasts, beyond the dashed line."
+forecast_of <- function(name) {
+    s <- musa_fits[[name]]$summary.fitted.values
+    data.frame(model = name, stage = musa$stage, mean = s$mean, lower = s$"0.025quant", upper = s$"0.975quant")
+}
+forecasts <- rbind(forecast_of("random walk"), forecast_of("random walk with drift"))
+forecasts <- forecasts[forecasts$stage > n - 30, ]
+ggplot(forecasts, aes(stage)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = model), alpha = 0.25) +
+    geom_line(aes(y = mean, colour = model)) +
+    geom_point(aes(stage, log_tbf), data = musa[musa$stage > n - 30, ], size = 0.9) +
+    geom_vline(xintercept = n - 5.5, linetype = "dashed") +
+    scale_colour_viridis_d(end = 0.6) +
+    scale_fill_viridis_d(end = 0.6) +
+    labs(x = "failure", y = "log time between failures", colour = NULL, fill = NULL) +
+    theme_minimal()
+```
+
+The forecasts are of the states; a forecast of an observation adds the
+observation noise, whose variance is the reciprocal of the first
+hyperparameter, so its intervals are wider.
+
+## Irregular times
+
+The AR(1) process links consecutive observations with the same
+correlation, whatever the time between them. When the times are
+irregular, the **Ornstein–Uhlenbeck** process, the continuous-time AR(1)
+[@uhlenbeck1930theory], has correlation $e^{-\phi\, \Delta}$ between
+times $\Delta$ apart, so that the gaps between the observations count.
+R-INLA's `ou` model defines it at the distinct values of the time:
+
+```{r}
+fit_ou <- inla(y ~ 1 + f(time, model = "ou"), data = irregular)
+fit_ou$summary.fixed[, 1:5]
+fit_ou$summary.hyperpar[, 1:5]
+```
+
+The posterior medians of the mean reversion $\phi$, of the marginal
+precision of the process and of the noise's precision are near the
+simulation's 0.1, 1 and $1/0.3^2 \approx 11.1$.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- c(list(level = fit_level, ar2 = fit_ar2, ou = fit_ou),
+                   setNames(musa_fits, c("musa_rw1", "musa_drift", "musa_rw2", "musa_ar1", "musa_ar2")))
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(local_level, ar2, irregular, musa_fit) {
+    criteria <- list(dic = TRUE, waic = TRUE, cpo = TRUE)
+    fit_musa <- function(formula) {
+        inla(formula, data = musa_fit, control.compute = criteria, control.predictor = list(compute = TRUE))
+    }
+    fits <- list(
+        level = inla(y ~ -1 + f(t, model = "rw1", constr = FALSE), data = local_level),
+        ar2 = inla(y ~ 1 + f(t, model = "ar", order = 2, hyper = list(theta2 = list(prior = "pc.ar", param = 1))),
+                   data = ar2),
+        ou = inla(y ~ 1 + f(time, model = "ou"), data = irregular),
+        musa_rw1 = fit_musa(y ~ -1 + f(t, model = "rw1", constr = FALSE)),
+        musa_drift = fit_musa(y ~ -1 + trend + f(t, model = "rw1", constr = FALSE)),
+        musa_rw2 = fit_musa(y ~ -1 + f(t, model = "rw2", constr = FALSE)),
+        musa_ar1 = fit_musa(y ~ 1 + f(t, model = "ar1")),
+        musa_ar2 = fit_musa(y ~ 1 + f(t, model = "ar", order = 2)))
+    list(fits = fits, build = rinla_build())
+}, local_level = local_level, ar2 = ar2, irregular = irregular, musa_fit = musa_fit)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(b) || nrow(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences)))),
+             align = "r")
+```
+
+Refits with the official program plus one fix, or of variants of the
+models, name the fixes behind the differences:
+
+* The AR(2) model of the simulated series, with the joint PC prior
+  `pc.ar`: the official program evaluates this prior with its order
+  unset, which puts a constant of about $9.1 \times 10^{10}$ in place of
+  the log prior of the first partial autocorrelation and leaves the
+  second with its default prior
+  ([R-INLA bug 100](https://github.com/ecorecipes/r-inla/tree/fix/100-pc-ar-order-unset)).
+  Its log marginal likelihood is off by that constant, and the partial
+  autocorrelations' posteriors by up to 7e-2 posterior standard
+  deviations.
+* The AR(2) model of the Musa data, with R-INLA's default PC priors on
+  the partial autocorrelations: its log marginal likelihood differs by
+  1.2. With normal priors on the partial autocorrelations instead, the
+  builds differ by less than $4 \times 10^{-3}$ posterior standard
+  deviations, which places most of the difference in the default prior,
+  whose density the official build evaluates without a factor of
+  $\frac{1}{2}$
+  ([R-INLA bug 028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)).
+* The random walk with drift: the official build's posterior of the
+  state precision depends on whether DIC or WAIC are computed
+  ([R-INLA bug 042](https://github.com/ecorecipes/r-inla/tree/fix/042-hyperpar-marginals-depend-on-dic)).
+  Its posterior median is about 5,700 with them and 35 without; the
+  forked build's is 36 in both cases.
+* The fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose terms
+  cancel
+  ([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  moves every fit: by up to 0.47 posterior standard deviations, and 0.42
+  in the log marginal likelihood, in the Musa AR(2) model, whose
+  optimiser's path is sensitive to it; by up to 0.05 in the other models
+  of the Musa data; and by up to about $10^{-3}$ in the simulated
+  series. It accounts for nearly all the differences of the local level,
+  the OU model and the Musa data's random walks and AR(1) model, and for
+  those that remain in the variants above, such as the 1% between the
+  builds' medians of the drift model's state precision.
+* The other differences, below $2 \times 10^{-5}$, come from the
+  skewness correction of the hyperparameters' standard deviations
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a random walk plus noise to a simulated series as a latent
+   Gaussian model, recovered its variances, and compared the smoothed
+   states with filtered estimates from fits to the data up to each time.
+2. Fitted an AR(2) state with the joint PC prior of its partial
+   autocorrelations, and turned them into AR coefficients.
+3. Compared five state models for the times between software failures
+   in-sample, by DIC, WAIC and the log pseudo marginal likelihood, and
+   out of sample, by forecasts of the last six failures.
+4. Fitted an Ornstein–Uhlenbeck process to a series observed at irregular
+   times.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

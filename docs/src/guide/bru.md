@@ -239,8 +239,9 @@ following:
   (`domain`, `samplers`);
 * warm restarts ([`refit`](@ref), `initial = fit`).
 
-The test suite's inlabru and LGCP goldens and vignettes 06, 07 and 19 are
-inlabru's bit for bit. Each INLA run takes the following:
+The test suite's inlabru and LGCP goldens and vignettes 64, 66, 67 and 68
+([Vignettes](@ref vignettes)) are inlabru's bit for bit. Each INLA run
+takes the following:
 
 * **inlabru's stack:** R-INLA's `APredictor` rows (the observations) are
   `pA · Predictor + offset`, and its `Predictor` rows hold one latent value

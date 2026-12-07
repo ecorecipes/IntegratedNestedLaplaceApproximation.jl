@@ -1,0 +1,338 @@
+---
+title: "Quantile regression for counts with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A regression for counts usually models their mean. **Quantile
+regression** models a quantile instead, to ask how the covariates act at
+the low or the high end of the distribution. For counts that are Poisson,
+@padellini2018model keep the Poisson likelihood but link the linear
+predictor to its $\alpha$-quantile: for district $i$ with expected count
+$E_i$,
+
+$$
+y_i \sim \text{Poisson}(\lambda_i), \qquad
+Q_\alpha(y_i) = E_i \exp(\eta_i), \qquad
+\eta_i = \beta_0 + \beta_1 \text{AFF}_i + b_i,
+$$
+
+where $Q_\alpha$ is the $\alpha$-quantile of the continuous extension of
+the Poisson distribution, $P(Y \le y) = \Gamma(y + 1, \lambda)/\Gamma(y + 1)$,
+which ties each quantile to one mean $\lambda_i$. The effect $b$ is a
+BYM2 spatial effect [@riebler2016intuitive], and the exceedance
+probabilities $P(\exp(\eta_i) > 1 \mid y)$ flag the districts whose risk
+at level $\alpha$ probably exceeds the expected.
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$, $E_i$ | the observed and expected cases of lip cancer in district $i$ |
+| $\lambda_i$ | the Poisson mean of district $i$ |
+| $Q_\alpha(y_i)$ | its $\alpha$-quantile, which the predictor models |
+| $\exp(\eta_i)$ | the relative risk of district $i$ at level $\alpha$ |
+| $\beta_1$ | the effect of the proportion of the workforce in agriculture, fishing and forestry, AFF |
+| $b_i$ | a BYM2 effect: a scaled intrinsic CAR effect mixed with independent noise |
+
+The vignette follows the INLA-quantreg tutorial of
+@padellini2018model, on the lip cancer data of Scotland
+[@clayton1987empirical; @breslow1993approximate]. The models are fitted
+with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @vanniekerk2023new;
+@rue2026inla] and R [@rcoreteam2026r], with figures drawn by ggplot2
+[@wickham2016ggplot2]. The [Julia vignette](../23_quantile_regression.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(Matrix)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+R-INLA's `Scotland` holds the numbers of lip cancer cases among males
+(`Counts`) in the 56 districts of Scotland in 1975–1980, the expected
+counts (`E`), and the percentage of the workforce in agriculture, fishing
+and forestry (`X`) [@clayton1987empirical]. As in the tutorial, the
+covariate is the proportion `AFF`. The vignettes' `export_data.R` writes
+the data and the graph of neighbouring districts, as its edges $i < j$:
+
+```{r}
+scotland <- read.csv("../scotland.csv")
+scotland$AFF <- scotland$X / 100
+edges <- read.csv("../scotland_graph.csv")
+n <- nrow(scotland)
+W <- sparseMatrix(i = c(edges$i, edges$j), j = c(edges$j, edges$i), x = 1, dims = c(n, n))
+c(districts = n, pairs = nrow(edges), cases = sum(scotland$Counts))
+```
+
+```{r}
+#| label: fig-smr
+#| fig-cap: "Standardised incidence ratios of the districts against the proportion of the workforce in agriculture, fishing and forestry."
+#| fig-height: 3.5
+ggplot(scotland, aes(AFF, Counts / E)) +
+    geom_point() +
+    labs(x = "AFF", y = "observed / expected") +
+    theme_minimal()
+```
+
+## The model
+
+The BYM2 effect has R-INLA's default priors, penalised complexity (PC)
+priors on its precision and on the proportion $\phi$ of its variance that
+is spatial. The same formula serves the mean and the quantiles: the
+quantile link (`control.link = list(model = "quantile", quantile = alpha)`)
+changes only what the predictor models. The expected counts enter as the
+offset $\log E_i$, as in the tutorial, so that $\exp(\eta_i)$ is a
+relative risk.
+
+```{r}
+formula <- Counts ~ AFF + f(Region, model = "bym2", graph = W, scale.model = TRUE)
+fit_model <- function(alpha = NULL) {
+    family <- if (is.null(alpha)) list() else list(control.link = list(model = "quantile", quantile = alpha))
+    inla(formula, family = "poisson", offset = log(E), data = scotland, control.family = family,
+         control.predictor = list(compute = TRUE),
+         control.compute = list(dic = TRUE, waic = TRUE, return.marginals.predictor = TRUE))
+}
+```
+
+## Fitting the model
+
+The mean regression, and quantile regressions for the three quartiles:
+
+```{r}
+fits <- list(mean = fit_model(), q25 = fit_model(0.25), q50 = fit_model(0.5), q75 = fit_model(0.75))
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fits$q50$summary.fixed
+```
+
+The effect of AFF in each model:
+
+```{r}
+aff <- do.call(rbind, lapply(fits, function(f) f$summary.fixed["AFF", c("mean", "sd", "0.025quant", "0.975quant")]))
+aff
+```
+
+```{r}
+#| label: fig-aff
+#| fig-cap: "Effect of the proportion of the workforce in agriculture, fishing and forestry on the mean and on the quartiles of the counts: posterior mean and 95% credible interval."
+#| fig-height: 3
+aff$model <- factor(c("mean", "Q 0.25", "Q 0.5", "Q 0.75"), levels = c("mean", "Q 0.25", "Q 0.5", "Q 0.75"))
+ggplot(aff, aes(model, mean)) +
+    geom_pointrange(aes(ymin = `0.025quant`, ymax = `0.975quant`)) +
+    labs(x = NULL, y = "effect of AFF") +
+    theme_minimal()
+```
+
+The effect of AFF is about the same, 2.7 on the log scale, for the mean
+and for the three quartiles: a district with a tenth more of its
+workforce in agriculture, fishing and forestry has a risk about 30%
+higher, at every level of the distribution. The interval of the first
+quartile is the widest, and the only one that includes 0.
+
+### Hyperparameters
+
+```{r}
+fits$q50$summary.hyperpar
+data.frame(model = names(fits), DIC = sapply(fits, function(f) f$dic$dic),
+           WAIC = sapply(fits, function(f) f$waic$waic), row.names = NULL)
+```
+
+Most of the variation of the BYM2 effect is spatial: the posterior mean
+of $\phi$ is about 0.93. The four models' DIC and WAIC are within about 6
+of each other; the mean regression's are the smallest, and the first
+quartile's the largest.
+
+### Quantiles and means
+
+Under the quantile link, the linear predictor is the logarithm of the
+quantile, and the fitted values are the Poisson means $\lambda_i$.
+`inla.link.invqpoisson` maps one to the other: the mean whose
+$\alpha$-quantile is $\exp(\eta)$, the $(1 - \alpha)$-quantile of a gamma
+distribution with shape $\exp(\eta) + 1$. The map is monotone, so it
+takes the posterior median of the predictor to that of the mean:
+
+```{r}
+median_q50 <- data.frame(Counts = scotland$Counts, quantile = exp(fits$q50$summary.linear.predictor$`0.5quant`),
+                         mean = fits$q50$summary.fitted.values$`0.5quant`,
+                         invqpoisson = inla.link.invqpoisson(fits$q50$summary.linear.predictor$`0.5quant`,
+                                                             quantile = 0.5))
+head(median_q50, 4)
+max(abs(median_q50$invqpoisson / median_q50$mean - 1))
+```
+
+In every district the median of the continuous extension is about two
+thirds below the Poisson mean, and the mapped medians reproduce the
+fitted values to rounding.
+
+## Exceedance probabilities
+
+A district is at high risk if its relative risk at level $\alpha$
+probably exceeds 1, that is, if
+$P(\eta_i > \log E_i \mid y) = 1 - F_{\eta_i}(\log E_i)$ is large, from
+the marginal of the linear predictor, which includes the offset:
+
+```{r}
+exceedance <- function(fit) {
+    sapply(seq_len(n), function(i) 1 - inla.pmarginal(log(scotland$E[i]), fit$marginals.linear.predictor[[i]]))
+}
+probabilities <- sapply(fits, exceedance)
+colSums(probabilities > 0.95)
+```
+
+```{r}
+#| label: fig-exceedance
+#| fig-cap: "Exceedance probabilities of the quartile models against those of the mean model, with the 0.95 thresholds."
+#| fig-height: 4
+by_quartile <- data.frame(mean = rep(probabilities[, "mean"], 3), quantile = c(probabilities[, -1]),
+                          model = rep(c("Q 0.25", "Q 0.5", "Q 0.75"), each = n))
+ggplot(by_quartile, aes(mean, quantile, shape = model)) +
+    geom_abline(colour = "grey60") +
+    geom_hline(yintercept = 0.95, linetype = "dashed") +
+    geom_vline(xintercept = 0.95, linetype = "dashed") +
+    geom_point() +
+    scale_shape_manual(values = c(1, 2, 3)) +
+    labs(x = "mean regression", y = "quantile regression", shape = NULL) +
+    theme_minimal()
+```
+
+The mean regression flags 19 of the 56 districts as at high risk, with
+exceedance probabilities above 0.95; the regressions of the first,
+second and third quartiles flag 12, 17 and 22. The higher the quantile,
+the higher the probabilities: a district's counts exceed its expected
+count more readily at their upper quartile than at their lower one.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(scotland, W) {
+    formula <- Counts ~ AFF + f(Region, model = "bym2", graph = W, scale.model = TRUE)
+    fit_model <- function(alpha = NULL) {
+        family <- if (is.null(alpha)) list() else list(control.link = list(model = "quantile", quantile = alpha))
+        inla(formula, family = "poisson", offset = log(E), data = scotland, control.family = family,
+             control.predictor = list(compute = TRUE),
+             control.compute = list(dic = TRUE, waic = TRUE, return.marginals.predictor = TRUE))
+    }
+    fits <- list(mean = fit_model(), q25 = fit_model(0.25), q50 = fit_model(0.5), q75 = fit_model(0.75))
+    list(fits = fits, build = rinla_build())
+}, scotland = scotland, W = W)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(fits), function(k) {
+    a <- fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The official build's log marginal likelihoods are about 50.5 higher:
+its normalising constant of the BYM2 model omits the term
+$(n - 1)\log(1/\sqrt{2\pi})$ of its structured component, 50.54 for the
+56 districts
+([R-INLA bug 036](https://github.com/ecorecipes/r-inla/tree/fix/036-bym2-rw2diid-normalising-constant)).
+The term does not depend on the hyperparameters, so it does not change
+the posterior, but R-INLA's optimiser compares values that differ by it,
+rounded differently, and stops at another point within its tolerance:
+the official fits differ from the forked ones by up to 7e-4 posterior
+standard deviations, most for the third quartile. Refits with the
+official program plus one other fix show that those of the skewness
+correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+and of the units of the variational Bayes correction of the means
+[@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+change only the last digits.
+
+## Summary
+
+In this vignette we:
+
+1. Read the lip cancer counts of the districts of Scotland and their
+   graph of neighbours.
+2. Fitted a BYM2 model to the mean of the counts and, through the
+   quantile link, to their quartiles.
+3. Compared the effect of the proportion of agricultural workers on the
+   mean and on the quartiles.
+4. Mapped the linear predictor, the logarithm of a quantile, to the
+   Poisson mean with `inla.link.invqpoisson`.
+5. Computed exceedance probabilities from the marginals of the linear
+   predictor, and compared the districts flagged by each model.
+6. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

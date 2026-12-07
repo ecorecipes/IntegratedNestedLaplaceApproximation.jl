@@ -1,0 +1,9 @@
+# The data of Adin et al. (2023) come from their repository, under the GPL:
+# the R vignette downloads them when it is rendered, and writes the map,
+# the graph and the weights of ST2 for the Julia vignette, which reads them.
+/DowryDeaths_UttarPradesh.txt
+/Uttar_Pradesh_nb.graph
+/carto_up/
+/uttar_pradesh_map.csv
+/uttar_pradesh_graph.csv
+/st2_weights.csv

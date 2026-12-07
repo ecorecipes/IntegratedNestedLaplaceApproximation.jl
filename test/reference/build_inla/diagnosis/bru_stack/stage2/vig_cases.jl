@@ -1,3 +1,4 @@
+# Historical: the vignettes named here were replaced in the tutorial suite (06 by 67, 07 by 64, 19 by 66 and 68); the paths are as they were then.
 # The inlabru models of vignettes 06, 07 and 19 as the Julia vignettes write
 # them (06 with @inlafunction hn and R's distance knots, see
 # vignette_parity.jl), for stack_compare.jl and trace_case.jl

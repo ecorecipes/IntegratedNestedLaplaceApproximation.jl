@@ -1,0 +1,421 @@
+---
+title: "Longitudinal models for non-Gaussian markers"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A **longitudinal marker** is a quantity measured repeatedly on the same
+subjects: a blood test at each visit, a symptom score, the size of a
+tumour. Measurements of one subject are alike, and a **mixed model**
+describes them by the subject's random effects $\mathbf{b}_i$, which
+shift the subject's trajectory away from the population's
+[@laird1982random]. Many markers are not Gaussian: counts, binary
+outcomes, zeros mixed with positive values, values below a limit of
+detection, ordered categories. A **generalised linear mixed model** links
+the mean of the marker of subject $i$ at time $t$ to a linear predictor,
+
+$$
+g\left(\mathrm{E}[Y_i(t) \mid \mathbf{b}_i]\right) = \eta_i(t) =
+\mathbf{x}_i(t)^\top \boldsymbol\beta + \mathbf{z}_i(t)^\top \mathbf{b}_i, \qquad
+\mathbf{b}_i \sim N(\mathbf{0}, \boldsymbol\Sigma),
+$$
+
+with a link function $g$ and a likelihood suited to the marker. The
+random effects of several markers of a subject can be correlated, which
+links the markers. All of these are latent Gaussian models, which INLA
+fits as easily as a linear mixed model.
+
+| Marker | Model | Family |
+|:--|:--|:--|
+| Gaussian, count and binary, together | three GLMMs with correlated random intercepts | `Normal()`, `Poisson()`, `Binomial()` |
+| count with excess zeros | zero-inflated (hurdle) Poisson | `Hurdle(Poisson())` |
+| zero or positive | two-part model: binary and log-normal parts, correlated | `Binomial()`, `LogNormal` |
+| positive, censored below a limit | left-censored log-normal (Tobit) | `LogNormal` with `SurvivalTime` responses |
+| ordered categories | proportional odds | `CumulativeOrdinal` |
+
+The vignette follows chapter 3 of @rustand2026bayesian [secs 3.4–3.8],
+whose models the R package INLAjoint fits [@rustand2024fast;
+@rustand2024joint; @rustand2026inlajoint], on data simulated as in the
+book. The models are fitted with integrated nested Laplace approximations
+[INLA, @rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+whose `JointModel` builds the model that INLAjoint builds, with figures
+drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/42_longitudinal_markers.qmd) fits the same models with
+INLAjoint and R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Random, Statistics
+```
+
+## Data
+
+`generate_data.jl` simulates the markers, as @rustand2026bayesian [ch. 3]
+do, and writes them to a CSV file that both vignettes read:
+
+```{julia}
+markers = CSV.read("markers.csv", DataFrame)
+first(markers, 6)
+```
+
+The 200 subjects are measured at times 0, 1, …, 5, and half of them are
+treated (`trt` = 1). Each marker has its own random intercepts, and,
+but for the ordinal marker and the semicontinuous marker's binary part,
+the fixed effects of the book's linear mixed model,
+$2 - t - 2\,\text{trt} + \text{trt}\, t$, on the scale of its linear
+predictor: the untreated decline, the treated start lower and stay level.
+
+| Column | Marker |
+|:--|:--|
+| `y_gauss`, `y_count`, `y_binary` | Gaussian (residual sd 1), Poisson and Bernoulli markers, whose random intercepts have sds 1, 0.5 and 0.5 and correlations 0.8, −0.5 and −0.3 |
+| `y_zip` | a count that is 0 with probability 0.4, and otherwise zero-truncated Poisson |
+| `positive`, `level` | whether a semicontinuous marker is positive (log odds $-1 - t + 0.5\,\text{trt} + \text{trt}\,t$), and its value when it is (log-normal, residual sd 1); the two parts' random intercepts have sds 1 and 0.5 and correlation 0.8 |
+| `y_cens`, `censored` | a log-normal marker (residual sd 1) left-censored at its 10% quantile: `censored` = 1 where it was below that limit of detection, and `y_cens` holds the limit |
+| `y_ord` | an ordinal marker in five classes, of proportional odds with linear predictor $0.1\,t + \text{trt}$ and cut-points 0.25, 0.75, 1.25 and 1.75 |
+
+The random intercepts of the zero-inflated and the censored markers have
+sd 0.5, and the ordinal marker's 1.
+
+```{julia}
+#| label: fig-counts
+#| fig-cap: "The count marker of 20 subjects, by treatment group."
+p = plot(; xlabel = "time", ylabel = "count", size = (650, 350))
+for g in groupby(markers[markers.id .<= 20, :], :id)
+    plot!(p, g.time, g.y_count; marker = :circle, markersize = 2, alpha = 0.6,
+          color = g.trt[1] == 1 ? 2 : 1, label = "")
+end
+plot!(p, [NaN], [NaN]; color = 1, label = "trt = 0")
+plot!(p, [NaN], [NaN]; color = 2, label = "trt = 1")
+```
+
+## The model
+
+Each marker has the linear predictor of the book's model, a random
+intercept $b_i$ of the subject added to the fixed effects of time,
+treatment and their interaction,
+
+$$
+\eta_i(t) = \beta_0 + b_i + \beta_1 t + \beta_2\, \text{trt}_i + \beta_3\, \text{trt}_i\, t,
+$$
+
+and the first model links three markers, Gaussian, Poisson (log link)
+and Bernoulli (logit link), through their random intercepts
+$(b_{1i}, b_{2i}, b_{3i}) \sim N(\mathbf{0}, \boldsymbol\Sigma)$ with an
+unstructured $3 \times 3$ covariance $\boldsymbol\Sigma$ [@rustand2026bayesian,
+sec. 3.4]. The priors are INLAjoint's defaults: $N(0, 100)$ for the fixed
+effects, and an inverse Wishart prior for $\boldsymbol\Sigma$, the `IIDKD`
+model, which parameterises $\boldsymbol\Sigma^{-1}$ by its Cholesky factor
+[@rustand2026bayesian, sec. 3.10].
+
+A `JointModel` of `Longitudinal` submodels builds this model. Each takes
+a marker's formula in lme4's notation, with `(1 | id)` for a random
+intercept of the subject, its data and its family; `id` and `time` name
+the subjects' and the times' columns, and `correlated_markers = true`
+correlates the random effects of different markers (INLAjoint's
+`corLong`):
+
+```{julia}
+multi = JointModel(Longitudinal(@formula(y_gauss ~ time * trt + (1 | id)), markers),
+                   Longitudinal(@formula(y_count ~ time * trt + (1 | id)), markers; family = Poisson()),
+                   Longitudinal(@formula(y_binary ~ time * trt + (1 | id)), markers; family = Binomial());
+                   id = :id, time = :time, correlated_markers = true)
+```
+
+## Fitting the model
+
+`inla` fits the model as INLAjoint does:
+
+```{julia}
+fit_multi = inla(multi)
+```
+
+## Results
+
+### Fixed effects
+
+The fixed effects are named by their marker, `_L1` to `_L3`:
+
+```{julia}
+fit_multi.summary_fixed
+```
+
+The true values are 2, −1, −2 and 1 in every marker, and the posteriors
+are centred close to them. The binary marker, which carries the least
+information, has the widest: its intercept's posterior sd is 0.22,
+against the Gaussian marker's 0.13 and the Poisson marker's 0.07.
+
+### Random effects
+
+The hyperparameters are the precision of the Gaussian marker's errors
+and the six parameters of the Cholesky factor of $\boldsymbol\Sigma^{-1}$,
+which are not interpretable as they stand:
+
+```{julia}
+fit_multi.summary_hyperpar
+```
+
+Draws of the hyperparameters give draws of $\boldsymbol\Sigma$, and hence
+of the standard deviations and correlations of the random intercepts.
+`iidkd_sample` makes 10,000 draws of the correlation matrix, with the
+standard deviations on its diagonal:
+
+```{julia}
+draws = iidkd_sample(Xoshiro(1), fit_multi, "IDIntercept_L1", 10_000)
+entries = [(1, 1), (2, 2), (3, 3), (2, 1), (3, 1), (3, 2)]
+names = ["sd 1", "sd 2", "sd 3", "cor 1:2", "cor 1:3", "cor 2:3"]
+values = [[d[i, j] for d in draws] for (i, j) in entries]
+DataFrame(quantity = names, true_value = [1, 0.5, 0.5, 0.8, -0.5, -0.3], mean = mean.(values),
+          sd = std.(values), q025 = quantile.(values, 0.025), q975 = quantile.(values, 0.975))
+```
+
+The standard deviations, 1.08, 0.54 and 0.66, and the correlations, 0.76,
+−0.51 and −0.27, are close to their true values; the binary marker's
+random intercept is the least well determined.
+
+## Zero-inflated counts
+
+A count with more zeros than a Poisson distribution allows is a mixture
+of structural zeros, with probability $\pi$, and counts from a
+distribution [@lambert1992zero]. In the hurdle model, R-INLA's
+`zeroinflatedpoisson0`, the counts are from a zero-truncated Poisson
+distribution, so that every zero is structural [@rustand2026bayesian,
+sec. 3.5]:
+
+$$
+P(Y_i(t) = 0) = \pi, \qquad
+P(Y_i(t) = y) = (1 - \pi) \frac{\lambda_i(t)^y e^{-\lambda_i(t)}}{y!\,(1 - e^{-\lambda_i(t)})}, \quad y > 0,
+$$
+
+with $\log \lambda_i(t) = \eta_i(t)$:
+
+```{julia}
+zip_model = JointModel(Longitudinal(@formula(y_zip ~ time * trt + (1 | id)), markers; family = Hurdle(Poisson()));
+                       id = :id, time = :time)
+fit_zip = inla(zip_model)
+fit_zip.summary_fixed
+```
+
+```{julia}
+fit_zip.summary_hyperpar
+```
+
+The probability of a structural zero is estimated at 0.39 (true value
+0.4), the random intercepts' precision at 4.1 (true value 4, a standard
+deviation of 0.5), and the fixed effects are close to theirs.
+
+## Semicontinuous markers: the two-part model
+
+A **semicontinuous** marker is zero or positive: the size of a tumour
+that may disappear, a cost, a consumption. The **two-part model**
+[@olsen2001two] models the probability that the marker is positive with
+a logistic mixed model, and its value when positive with a log-normal
+one, and correlates the two parts' random effects [@rustand2026bayesian,
+sec. 3.6]:
+
+$$
+\operatorname{logit} P(Y_i(t) > 0) = \mathbf{x}_i(t)^\top \boldsymbol\alpha + a_i, \qquad
+\mathrm{E}[\log Y_i(t) \mid Y_i(t) > 0] = \mathbf{x}_i(t)^\top \boldsymbol\beta + c_i,
+$$
+
+with $(a_i, c_i)$ bivariate normal. The binary part is the column
+`positive`, and the log-normal part the column `level`, missing where
+the marker is zero:
+
+```{julia}
+two_part = JointModel(Longitudinal(@formula(positive ~ time * trt + (1 | id)), markers; family = Binomial()),
+                      Longitudinal(@formula(level ~ time * trt + (1 | id)), markers; family = LogNormal);
+                      id = :id, time = :time, correlated_markers = true)
+fit_tpm = inla(two_part)
+fit_tpm.summary_fixed
+```
+
+```{julia}
+draws = iidkd_sample(Xoshiro(1), fit_tpm, "IDIntercept_L1", 10_000)
+values = [[d[i, j] for d in draws] for (i, j) in [(1, 1), (2, 2), (2, 1)]]
+DataFrame(quantity = ["sd, binary part", "sd, log-normal part", "correlation"], true_value = [1, 0.5, 0.8],
+          mean = mean.(values), sd = std.(values), q025 = quantile.(values, 0.025), q975 = quantile.(values, 0.975))
+```
+
+The binary part's coefficients are close to the true −1, −1, 0.5 and 1,
+and the log-normal part's to 2, −1, −2 and 1, given their uncertainty: a
+quarter of the measurements are positive, so the log-normal part has few
+data. The two random intercepts are positively correlated, 0.53, with a
+wide 95% interval, from 0.14 to 0.80, that contains the simulated 0.8.
+The two parts describe
+different aspects: the odds that the marker is positive, and its level
+when it is. Their product, $P(Y > 0)\, \mathrm{E}[Y \mid Y > 0]$, is the
+marker's mean.
+
+## A marker below a limit of detection
+
+A measurement below an assay's limit of detection is known only to be
+below it: it is **left-censored**. A Tobit model [@tobin1958estimation]
+keeps such measurements, with the probability of being below the limit in
+place of the density. A marker whose responses are `SurvivalTime`s takes
+its family's survival version, which allows censoring: `SurvivalTime(y,
+2)` is left-censored at `y`, `SurvivalTime(y, 1)` observed, and the
+family `LogNormal` becomes R-INLA's `lognormalsurv` (INLAjoint needs its
+model edited for this, as @rustand2026bayesian [sec. 3.7] do):
+
+```{julia}
+markers.y_lc = SurvivalTime.(markers.y_cens, ifelse.(markers.censored .== 1, 2, 1))
+censored_model = JointModel(Longitudinal(@formula(y_lc ~ time * trt + (1 | id)), markers; family = LogNormal);
+                            id = :id, time = :time)
+fit_lc = inla(censored_model)
+fit_lc.summary_fixed
+```
+
+```{julia}
+fit_lc.summary_hyperpar
+```
+
+The fixed effects are close to their true values and the residual
+precision, 0.95, to 1, although a tenth of the measurements are known only
+to be below the limit. A model that took the limit as the value of those
+measurements would flatten the decline and shrink the effect of
+treatment, and the residual variance:
+
+```{julia}
+naive_model = JointModel(Longitudinal(@formula(y_cens ~ time * trt + (1 | id)), markers; family = LogNormal);
+                         id = :id, time = :time)
+fit_naive = inla(naive_model)
+DataFrame(name = [fit_lc.summary_fixed.name; "residual precision"],
+          censored = [fit_lc.summary_fixed.mean; fit_lc.summary_hyperpar.mean[1]],
+          naive = [fit_naive.summary_fixed.mean; fit_naive.summary_hyperpar.mean[1]])
+```
+
+## An ordinal marker
+
+An ordinal marker takes ordered categories $1, \dots, K$, such as the
+grades of a symptom. The **proportional odds model** [@mccullagh1980regression]
+gives the probability of category $k$ or below through cut-points
+$\alpha_1 < \dots < \alpha_{K-1}$ and the linear predictor,
+
+$$
+P(Y_i(t) \le k) = \frac{e^{\alpha_k - \eta_i(t)}}{1 + e^{\alpha_k - \eta_i(t)}},
+$$
+
+so that a larger $\eta_i(t)$ makes the higher categories more likely
+[@rustand2026bayesian, sec. 3.8]. The family is `CumulativeOrdinal`
+(R-INLA's `pom`), and the linear predictor has no intercept, which the
+cut-points replace:
+
+```{julia}
+combine(groupby(markers, :y_ord), nrow => :count)
+```
+
+```{julia}
+pom = JointModel(Longitudinal(@formula(y_ord ~ 0 + time * trt + (1 | id)), markers; family = CumulativeOrdinal);
+                 id = :id, time = :time)
+fit_pom = inla(pom)
+fit_pom.summary_fixed
+```
+
+```{julia}
+fit_pom.summary_hyperpar
+```
+
+R-INLA's parameterisation of the cut-points, which the package follows,
+is the first, $\theta_1 = \alpha_1$, and the logarithms of the gaps
+between the next, $\theta_k = \log(\alpha_k - \alpha_{k-1})$. Draws of the
+hyperparameters give the cut-points' posteriors:
+
+```{julia}
+θ = Matrix(hyperparameter_sample(Xoshiro(1), fit_pom, 10_000; internal = true))[:, 1:4]
+α = cumsum(hcat(θ[:, 1], exp.(θ[:, 2:4])); dims = 2)
+DataFrame(name = ["alpha$k" for k in 1:4], true_value = [0.25, 0.75, 1.25, 1.75], mean = vec(mean(α; dims = 1)),
+          sd = vec(std(α; dims = 1)))
+```
+
+The cut-points are a little below their true values, and the effect of
+treatment, 0.68, below its true value, 1, within their uncertainty; the
+effect of time, 0.11, is close to its true 0.1. The treated subjects'
+odds of being in a higher category are $e^{0.68} \approx 2.0$ times the
+untreated's. The random intercepts' precision, 1.29, is a standard
+deviation of about 0.88, close to the simulated 1.
+
+## Comparison with R-INLA
+
+The [R vignette](R/42_longitudinal_markers.qmd) fits the models with
+INLAjoint and R-INLA's official build, and with the forked build that
+carries the fixes of the R-INLA bugs that this package fixes. Here the
+models are also fitted with `INLACompat()`, which reproduces R-INLA's
+approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+comparison_table(fit_multi, inla(multi; numerics = compat), "multi")
+```
+
+```{julia}
+comparison_table(fit_zip, inla(zip_model; numerics = compat), "zip")
+```
+
+```{julia}
+comparison_table(fit_tpm, inla(two_part; numerics = compat), "two_part")
+```
+
+```{julia}
+comparison_table(fit_lc, inla(censored_model; numerics = compat), "censored")
+```
+
+```{julia}
+comparison_table(fit_naive, inla(naive_model; numerics = compat), "naive")
+```
+
+```{julia}
+comparison_table(fit_pom, inla(pom; numerics = compat), "pom")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, the
+ordinal marker's included. The official build differs from the forked
+one by up to 0.11 posterior standard deviations for the censored marker,
+through its approximation of the normal distribution's tails, and in the
+last digits for the other models; the R vignette's section "Official and
+forked R-INLA" names the fixes. The default numerics agree with R-INLA to
+within 0.03 posterior standard deviations, and their log marginal
+likelihoods differ from R-INLA's by 0.4 to 5, as R-INLA's estimate
+includes an offset that depends on its integration design (see [numerics
+and
+parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Simulated seven longitudinal markers of 200 subjects, as in chapter 3
+   of @rustand2026bayesian.
+2. Fitted Gaussian, Poisson and binary markers together, with correlated
+   random intercepts, and drew the intercepts' standard deviations and
+   correlations.
+3. Fitted a zero-inflated count with a hurdle Poisson model.
+4. Fitted a semicontinuous marker with a two-part model, whose binary and
+   log-normal parts have correlated random effects.
+5. Kept the measurements below a limit of detection as left-censored, and
+   saw that taking the limit as their value biases the fit.
+6. Fitted an ordinal marker with a proportional odds model, and drew its
+   cut-points.
+7. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

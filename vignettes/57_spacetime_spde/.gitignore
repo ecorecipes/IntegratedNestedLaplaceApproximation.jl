@@ -1,0 +1,8 @@
+# The Piemonte data have no licence that allows redistributing them: the R
+# vignette downloads them from the R-INLA case study of Cameletti et al.
+# (2013) when it is rendered, and the Julia vignette reads the same files.
+/Piemonte_data_byday.csv
+/Piemonte_data_byday_validation.csv
+/coordinates.csv
+/coordinates_validation.csv
+/Piemonte_borders.csv

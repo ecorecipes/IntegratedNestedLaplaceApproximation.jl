@@ -1,0 +1,7 @@
+# inlabru's gorillas_sf data and vegetation map (GPL >= 2): written by R/70_point_process_checking.qmd when it is rendered.
+nests.csv
+boundary.csv
+mesh_vertices.csv
+mesh_triangles.csv
+vegetation.csv
+vegetation_extent.csv

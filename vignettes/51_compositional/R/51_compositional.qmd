@@ -1,0 +1,307 @@
+---
+title: "Compositional data with the logistic-normal Dirichlet model, with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+**Compositional data** are proportions that sum to one: the shares of
+a budget, of the minerals in a rock, of the species in a sample. Their
+parts are not free to vary on their own, so @aitchison1982statistical
+analysed them through log-ratios. With $D$ parts $y_1, \ldots, y_D$, the
+**additive log-ratio** (alr) coordinates
+$\operatorname{alr}(y)_d = \log(y_d/y_D)$, $d = 1, \ldots, D - 1$, take
+any real values, and a composition is **logistic-normal** if its alr
+coordinates are multivariate normal. @martinezminaya2024flexible give
+their covariance the structure of a Dirichlet distribution's,
+
+$$
+\operatorname{alr}(y) \sim N(\mu, \Sigma), \qquad
+\Sigma_{dd} = \sigma_d^2 + \gamma, \quad \Sigma_{dk} = \gamma \ (d \neq k),
+$$
+
+the **logistic-normal Dirichlet** model: each coordinate has a variance
+of its own, $\sigma_d^2 + \gamma$, and all pairs share the covariance
+$\gamma$. That structure makes the model a latent Gaussian model with
+$D - 1$ Gaussian likelihoods, one for each coordinate, with noise
+variances $\sigma_d^2$, and an independent effect $z_i$ of variance
+$\gamma$ for each unit $i$, shared by its $D - 1$ coordinates:
+
+$$
+\operatorname{alr}(y_i)_d = \mu_{id} + z_i + e_{id}, \qquad
+\mu_{id} = \beta_0^{(d)} + \beta_1^{(d)} x_i .
+$$
+
+Each coordinate's linear predictor has its own coefficients, here of a
+covariate $x$, and can have its own random effects.
+
+The vignette follows @martinezminaya2024fitting, the R-INLA vignette of
+@martinezminaya2024flexible's model, from the simulation to the fitted
+compositions. The model is fitted with integrated nested Laplace
+approximations [INLA, @rue2009approximate] in R-INLA [@rue2017bayesian;
+@vanniekerk2023new; @rue2026inla] and R [@rcoreteam2026r], with figures
+drawn by ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../51_compositional.qmd) fits the same model with
+IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The compositions are simulated as in @martinezminaya2024fitting: 1000
+compositions of $D = 3$ parts, with a covariate $x$ uniform on
+$[-0.5, 0.5]$, alr coordinates of means $-1 + 3x$ and $-1 + 5x$,
+variances $\sigma^2 = (0.5, 0.4)$ and covariance $\gamma = 0.1$. The
+parts are recorded to six decimals.
+
+```{r}
+compositions <- read.csv("../compositions.csv")
+head(compositions)
+summary(rowSums(compositions[, c("y1", "y2", "y3")]))
+```
+
+The alr coordinates take the third part as the reference. They are
+rounded to eight decimals, as the logarithms of R and Julia can differ
+in their last digits:
+
+```{r}
+alr <- function(part) round(log(part / compositions$y3) * 1e8) / 1e8
+compositions$alr1 <- alr(compositions$y1)
+compositions$alr2 <- alr(compositions$y2)
+cor(compositions$alr1, compositions$alr2)
+```
+
+## The model
+
+The coefficients of each coordinate are independent random effects of
+fixed, large variance, 1000, indexed by the coordinate
+[@martinezminaya2024fitting]: that is the same as fixed effects with
+normal priors of variance 1000, but one `f()` term then holds a
+covariate's coefficients for all the coordinates. The unit effect $z_i$
+sums to zero, as the intercepts carry the coordinates' means. The noise
+precisions $1/\sigma_d^2$ and the unit effect's precision $1/\gamma$
+have penalised complexity priors with $P(\sigma > 1) = 0.01$ for the
+standard deviations.
+
+## Fitting the model
+
+The data have one row for each coordinate of each unit, $2 \times 1000$
+rows, with the response in a two-column matrix, the first coordinates in
+the first column and the second in the second. `coordinate` indexes the
+intercepts, `coordinate_x` the coefficients of $x$ (with $x$ as the
+term's weights), and `unit` the shared effect.
+
+```{r}
+n <- nrow(compositions)
+response <- matrix(NA, 2 * n, 2)
+response[1:n, 1] <- compositions$alr1
+response[n + 1:n, 2] <- compositions$alr2
+data <- list(alr = response, coordinate = rep(1:2, each = n), coordinate_x = rep(1:2, each = n),
+             x = rep(compositions$x, 2), unit = rep(1:n, 2))
+large_variance <- list(prec = list(initial = log(1 / 1000), fixed = TRUE))
+pc_prior <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+formula <- alr ~ -1 + f(coordinate, model = "iid", hyper = large_variance) +
+    f(coordinate_x, x, model = "iid", hyper = large_variance) +
+    f(unit, model = "iid", hyper = pc_prior, constr = TRUE)
+fit <- inla(formula, family = rep("gaussian", 2), data = data,
+            control.family = list(list(hyper = pc_prior), list(hyper = pc_prior)), control.compute = list(config = TRUE))
+```
+
+## Results
+
+### The coefficients
+
+The intercepts and the coefficients of $x$ of the two coordinates,
+beside the values simulated:
+
+```{r}
+columns <- c("mean", "sd", "0.025quant", "0.975quant")
+coefficients <- rbind(fit$summary.random$coordinate[, columns], fit$summary.random$coordinate_x[, columns])
+rownames(coefficients) <- c("intercept 1", "intercept 2", "x 1", "x 2")
+cbind(true = c(-1, -1, 3, 5), coefficients)
+```
+
+### Variances and covariance
+
+The variances $\sigma_1^2$, $\sigma_2^2$ and $\gamma$ are the
+reciprocals of the three precisions, and the correlation between the
+coordinates, $\gamma/\sqrt{(\sigma_1^2 + \gamma)(\sigma_2^2 + \gamma)}$,
+follows:
+
+```{r}
+variances <- t(sapply(fit$marginals.hyperpar, function(m) {
+    unlist(inla.zmarginal(inla.tmarginal(function(tau) 1 / tau, m), silent = TRUE))
+}))
+rownames(variances) <- c("sigma2_1", "sigma2_2", "gamma")
+cbind(true = c(0.5, 0.4, 0.1), variances[, c("mean", "sd", "quant0.025", "quant0.975")])
+v <- variances[, "mean"]
+c(simulated = 0.1 / sqrt(0.6 * 0.5), estimated = unname(v[3] / sqrt((v[1] + v[3]) * (v[2] + v[3]))))
+```
+
+The posteriors recover the values simulated, and the correlation
+between the coordinates, at the posterior means, is close to that of
+the simulation.
+
+## Fitted compositions
+
+The model's mean composition at a value of $x$ is the inverse alr
+transform of the coordinates' means,
+$y_d = e^{\mu_d}/(1 + \sum_k e^{\mu_k})$ for $d < D$ and
+$y_D = 1/(1 + \sum_k e^{\mu_k})$, the centre of the logistic-normal
+distribution there. Its posterior comes from joint posterior samples of
+the coefficients, with seeds for reproducibility (R's, for the sampler's
+choice of the hyperparameters' values, and the sampler's own):
+
+```{r}
+set.seed(1)
+samples <- inla.posterior.sample(1000, fit, seed = 1)
+draws <- sapply(samples, function(s) s$latent[c("coordinate:1", "coordinate:2", "coordinate_x:1", "coordinate_x:2"), 1])
+grid <- seq(-0.5, 0.5, by = 0.05)
+fitted <- do.call(rbind, lapply(grid, function(x) {
+    mu1 <- draws[1, ] + draws[3, ] * x
+    mu2 <- draws[2, ] + draws[4, ] * x
+    total <- 1 + exp(mu1) + exp(mu2)
+    parts <- cbind(y1 = exp(mu1) / total, y2 = exp(mu2) / total, y3 = 1 / total)
+    data.frame(x = x, part = colnames(parts), mean = colMeans(parts), lower = apply(parts, 2, quantile, 0.025),
+               upper = apply(parts, 2, quantile, 0.975), row.names = NULL)
+}))
+fitted[fitted$x %in% c(-0.5, 0, 0.5), ]
+```
+
+As $x$ grows from $-0.5$ to 0.5, the share of the second part rises
+from about 3% to about 63%, that of the third falls from about 90% to
+about 14%, and that of the first rises to about 25% and then falls a
+little (@fig-compositions).
+
+```{r}
+#| label: fig-compositions
+#| fig-cap: "The three parts of the simulated compositions against the covariate (points), with the posterior mean and 95% credible interval of the fitted composition."
+#| fig-width: 7
+#| fig-height: 3
+observed <- data.frame(x = rep(compositions$x, 3), part = rep(c("y1", "y2", "y3"), each = n),
+                       value = c(compositions$y1, compositions$y2, compositions$y3))
+ggplot(fitted, aes(x)) +
+    geom_point(data = observed, aes(y = value), colour = "grey70", size = 0.4) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.4) +
+    geom_line(aes(y = mean)) +
+    facet_wrap(~part) +
+    scale_x_continuous(breaks = c(-0.4, 0, 0.4)) +
+    labs(y = "share") +
+    theme_minimal()
+```
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the model with the forked build, in a
+separate R process. The helper `rinla_builds.R` finds the forked build
+through the environment variable `INLA_FORK_LIB` (see the vignettes'
+README), and writes the summaries of both builds' fits for the Julia
+vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+write_rinla_results(list(compositional = fit), "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(formula, data, pc_prior, large_variance) {
+    environment(formula) <- environment()
+    fit <- inla(formula, family = rep("gaussian", 2), data = data,
+                control.family = list(list(hyper = pc_prior), list(hyper = pc_prior)),
+                control.compute = list(config = TRUE))
+    list(fits = list(compositional = fit), build = rinla_build())
+}, formula = formula, data = data, pc_prior = pc_prior, large_variance = large_variance)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the hyperparameters, in units of the forked build's
+posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+b <- forked$fits$compositional
+differences <- c("log marginal likelihood" = unname(fit$mlik[1, 1] - b$mlik[1, 1]),
+                 "hyperparameters (sd)" = largest(fit$summary.hyperpar, b$summary.hyperpar))
+knitr::kable(data.frame(difference = ifelse(differences == 0, "0", sprintf("%.1e", differences)),
+                        row.names = names(differences)), align = "r")
+```
+
+The differences are tiny, and two fixes explain them, as refits with the
+official program plus one fix, and with earlier forks, show. The
+skewness correction of the hyperparameters' standard deviations starts
+one of its evaluations of their posterior from a stale latent field
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which changes the fit by 2e-7 posterior standard deviations. The fix of
+the log posterior of the hyperparameters for Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+which takes the log densities at the mode rather than the likelihood's
+expansion about zero, whose terms cancel and lose digits, changes it by
+3e-5.
+
+## Summary
+
+In this vignette we:
+
+1. Read compositions of three parts simulated from the logistic-normal
+   Dirichlet model, and took their additive log-ratios.
+2. Wrote the model as two Gaussian likelihoods, one for each log-ratio,
+   with coordinate-specific coefficients and a shared unit effect that
+   gives the Dirichlet covariance.
+3. Recovered the coefficients, the variances and the covariance of the
+   simulation.
+4. Back-transformed posterior samples of the coefficients into fitted
+   compositions.
+5. Refitted the model with the forked build of R-INLA.
+
+## References
+
+::: {#refs}
+:::

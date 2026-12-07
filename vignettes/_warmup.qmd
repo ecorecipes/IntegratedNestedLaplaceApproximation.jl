@@ -1,0 +1,20 @@
+---
+title: "Warm-up"
+engine: julia
+format: gfm
+---
+
+Rendering this file loads every package of `Project.toml` in a Quarto
+worker, so that their precompilation, and that of the Quarto worker's
+extensions for them (such as `QuartoNotebookWorkerPlotsExt`), happens here
+rather than in a vignette's first cell. See `STYLE.md` ("Rendering"):
+
+```bash
+quarto render _warmup.qmd --output -
+```
+
+```{julia}
+using IntegratedNestedLaplaceApproximation, INLACompatGPL
+using CSV, DataFrames, Distributions, JSON, LinearAlgebra, Plots, Printf, Proj, Random, SparseArrays,
+    SpecialFunctions, Statistics, StatsModels
+```

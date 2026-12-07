@@ -1,0 +1,359 @@
+---
+title: "Long memory with fractional Gaussian noise"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+In many series, such as temperatures, river flows and financial
+volatilities, correlations between observations far apart in time decay
+slowly, as a power of the lag rather than exponentially. **Fractional
+Gaussian noise** (fGn) is the stationary Gaussian process with this
+**long memory** [@mandelbrot1968fractional]: with Hurst exponent $H \in (0, 1)$ and variance
+$\sigma^2$, its autocorrelation at lag $k$ is
+
+$$
+\rho(k) = \tfrac{1}{2}\left(|k + 1|^{2H} - 2|k|^{2H} + |k - 1|^{2H}\right),
+$$
+
+which decays as $H(2H - 1)\, k^{2H - 2}$ for large $k$. $H = 1/2$ gives
+white noise, and $H > 1/2$ positive correlations that decay more slowly
+the closer $H$ is to 1. The precision matrix of fGn is dense, which makes
+it expensive to fit; @sorbye2019approximate approximate it, for
+$H \geq 1/2$, by a weighted sum of four independent AR(1) processes,
+
+$$
+x_t = \sum_{k=1}^{4} \sqrt{w_k}\, z_{k,t}, \qquad z_{k,t} = \phi_k z_{k,t-1} + \sqrt{1 - \phi_k^2}\, \varepsilon_{k,t},
+$$
+
+whose coefficients $\phi_k$ and weights $w_k$ are functions of $H$ fitted
+to match fGn's autocorrelations. The sum is a Gaussian Markov random
+field, so that fGn becomes a latent effect, `f(t, FGN())`, at a cost
+linear in the length of the series. Its Hurst exponent has a penalised
+complexity (PC) prior [@sorbye2018fractional], which shrinks towards
+white noise.
+
+| Process | Autocorrelation at lag $k$ | This package |
+|:--|:--|:--|
+| AR(1) | $\phi^k$, exponential decay | `f(t, AR1())` |
+| fractional Gaussian noise | $\approx H(2H - 1)\, k^{2H - 2}$, power-law decay | `f(t, FGN())` |
+| random walk | not stationary | `f(t, RW1())` |
+
+The vignette follows @sorbye2019approximate and @sorbye2018fractional:
+it recovers $H$ from a simulated series, fits the classic long-memory
+series of the Nile's yearly minima [@hurst1951long; @beran1994statistics],
+and compares fGn with the AR(1) and random walk models that
+@gomezrubio2020bayesianinference [sec. 8.2] fit to a reconstruction of
+the temperatures of the Northern Hemisphere over two thousand years
+[@moberg2005highly; @moberg2005noaa]. The models are fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the figures are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/35_long_memory.qmd) fits the same
+models with R-INLA [@rue2026inla; @rue2017bayesian; @vanniekerk2023new]
+in R [@rcoreteam2026r].
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Statistics
+```
+
+## Data
+
+The vignettes' `generate_data.jl` simulates 1,000 values of fGn with
+$H = 0.8$ and variance 1, exactly, from the Cholesky factor of its
+covariance matrix.
+
+```{julia}
+simulated = CSV.read("fgn.csv", DataFrame)
+(n = nrow(simulated), mean = mean(simulated.y), sd = std(simulated.y))
+```
+
+The sample mean, 0.37, is far from zero for 1,000 values: under long
+memory, the mean of a series converges slowly. The yearly minima of the
+Nile at the Roda gauge near Cairo, from 622 to 1284, are a classic
+long-memory series [@beran1994statistics, dataset 1]; the Nile's long
+records led @hurst1951long to the persistence that the Hurst exponent
+measures. They come with the R package longmemo, which is licensed under
+the GPL, so they are not part of this repository: the
+[R vignette](R/35_long_memory.qmd) downloads them and writes the CSV
+file read here (render it first). We divide the levels by 100, which
+brings their standard deviation to about 0.9, the scale for which the
+default priors of the precisions are meant.
+
+```{julia}
+nile = CSV.read("nile.csv", DataFrame)
+nile.level = nile.minimum ./ 100
+describe(nile, :min, :median, :mean, :max)
+```
+
+The reconstruction of @moberg2005highly combines tree rings with lake
+and ocean sediments of lower resolution, and gives the annual
+temperatures of the Northern Hemisphere from AD 1 to 1979, as anomalies
+from the mean of 1961-90. NOAA's World Data Service for Paleoclimatology
+publishes it [@moberg2005noaa], asking users to cite it, without a
+licence, so the R vignette downloads it too.
+
+```{julia}
+moberg = CSV.read("moberg.csv", DataFrame)
+describe(moberg, :min, :median, :mean, :max)
+```
+
+```{julia}
+#| label: fig-moberg
+#| fig-cap: "Reconstructed annual temperatures of the Northern Hemisphere, as anomalies from the mean of 1961-90."
+plot(moberg.year, moberg.temperature; linewidth = 0.5, color = :black, legend = false, xlabel = "year",
+     ylabel = "temperature anomaly (K)")
+```
+
+The reconstruction shows the warm period around AD 1000, the cold one
+around 1600, and the warming of the twentieth century (@fig-moberg).
+
+## The model
+
+Each series is observed directly, $y_t = \beta_0 + x_t$, where $x_t$ is
+an fGn process with marginal precision $\tau$ and Hurst exponent $H$.
+This is a Gaussian likelihood whose precision is fixed at a large
+value, $e^{12}$, so that the observations equal the linear predictor up
+to negligible noise. The precision $\tau$ has a PC prior with
+$P(\tau^{-1/2} > 3) = 0.01$, and $H$ one with $P(H > 0.9) = 0.1$, the
+defaults, R-INLA's [@sorbye2018fractional]. The AR(1) models below get
+the same prior on their marginal precision, so that the models differ
+only in their correlations.
+
+```{julia}
+exact = Likelihood(Normal; precision = (initial = 12.0, fixed = true))
+ar1 = AR1(; precision = (prior = PCPrecision(3.0, 0.01),));
+```
+
+## Fitting the model
+
+```{julia}
+fit_fgn = inla(@inlaformula(y ~ 1 + f(t, FGN())), simulated; family = exact)
+```
+
+## Results
+
+### Hyperparameters
+
+```{julia}
+fit_fgn.summary_hyperpar
+```
+
+The posterior recovers the simulation's values: $H = 0.8$ lies in the
+95% credible interval, from 0.72 to 0.81, around a posterior mean of
+0.76, and the precision's interval, from 0.89 to 1.17, holds 1.
+
+### Autocorrelations
+
+```{julia}
+fit_ar1 = inla(@inlaformula(y ~ 1 + f(t, ar1)), simulated; family = exact)
+fit_ar1.summary_hyperpar
+```
+
+```{julia}
+(fgn = fit_fgn.mlik.integration, ar1 = fit_ar1.mlik.integration)
+```
+
+The AR(1) model has a lag-one correlation of 0.42, and a log marginal
+likelihood 15 below the fGn model's.
+
+```{julia}
+function empirical_acf(y, lags)
+    z = y .- mean(y)
+    [sum(z[1:(end - k)] .* z[(k + 1):end]) / sum(abs2, z) for k in lags]
+end
+function autocorrelations(y, fgn_fit, ar1_fit, lags)
+    H = fgn_fit.summary_hyperpar.mean[2]
+    ρ = ar1_fit.summary_hyperpar.mean[2]
+    (empirical = empirical_acf(y, lags), fGn = collect(fgn(H; lag_max = maximum(lags))[1, 2:end]), ar1 = ρ .^ lags)
+end
+function plot_autocorrelations(a, lags; xlabel = "lag")
+    plot(lags, [a.empirical a.fGn a.ar1]; label = ["empirical" "fGn" "AR(1)"], linestyle = [:solid :dash :dash],
+         xlabel, ylabel = "autocorrelation")
+end;
+```
+
+```{julia}
+#| label: fig-acf-simulated
+#| fig-cap: "Autocorrelations of the simulated series: empirical, and of the fitted fGn and AR(1) models at their posterior means of $H$ and $\\phi$."
+plot_autocorrelations(autocorrelations(simulated.y, fit_fgn, fit_ar1, 0:100), 0:100)
+```
+
+The fGn model follows the empirical autocorrelations, which stay
+positive for dozens of lags, while the AR(1)'s vanish within ten
+(@fig-acf-simulated). At long lags the empirical autocorrelations are
+below the model's: computed around the sample mean, they are biased
+downwards for long-memory series.
+
+## The Nile's minima
+
+@sorbye2019approximate fit fGn to the Nile's minima and estimate
+$H \approx 0.83$, as the exact model's maximum likelihood estimate does.
+We fit it and an AR(1) model:
+
+```{julia}
+fit_nile(formula) = inla(formula, nile; family = exact)
+nile_fits = Dict("fGn" => fit_nile(@inlaformula(level ~ 1 + f(year, FGN()))),
+                 "AR(1)" => fit_nile(@inlaformula(level ~ 1 + f(year, ar1))))
+Dict(name => fit.mlik.integration for (name, fit) in nile_fits)
+```
+
+```{julia}
+nile_fits["fGn"].summary_hyperpar
+```
+
+```{julia}
+nile_fits["AR(1)"].summary_hyperpar
+```
+
+The posterior mean of $H$ is 0.83, with a 95% credible interval from
+0.79 to 0.88, and the fGn model's log marginal likelihood is 26 above
+the AR(1)'s.
+
+```{julia}
+#| label: fig-acf-nile
+#| fig-cap: "Autocorrelations of the Nile's yearly minima: empirical, and of the fitted fGn and AR(1) models at their posterior means of $H$ and $\\phi$."
+plot_autocorrelations(autocorrelations(nile.level, nile_fits["fGn"], nile_fits["AR(1)"], 0:100), 0:100;
+                      xlabel = "lag (years)")
+```
+
+As for the simulated series, the AR(1) model cannot keep the
+correlations between years decades apart (@fig-acf-nile).
+
+## The prior of the Hurst exponent
+
+The PC prior for $H$ shrinks towards white noise, $H = 1/2$, and its
+parameters set the probability of strong persistence,
+$P(H > U) = \alpha$ [@sorbye2018fractional]. With $P(H > 0.9) = 0.5$
+instead of 0.1, the prior allows more persistence:
+
+```{julia}
+fit_prior = fit_nile(@inlaformula(level ~ 1 + f(year, FGN(; H = (prior = PCHurst(0.9, 0.5),)))))
+fit_prior.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-hurst
+#| fig-cap: "Posterior densities of the Hurst exponent of the Nile's minima, with the PC prior $P(H > 0.9) = 0.1$ (the default) and $P(H > 0.9) = 0.5$."
+p = plot(; xlabel = "H", ylabel = "posterior density")
+for (fit, label) in ((nile_fits["fGn"], "P(H > 0.9) = 0.1"), (fit_prior, "P(H > 0.9) = 0.5"))
+    m = fit.marginals_hyperpar["H for year"]
+    x = range(quantile(m, 0.001), quantile(m, 0.999); length = 200)
+    plot!(p, x, pdf.(Ref(m), x); label)
+end
+p
+```
+
+The posterior mean of $H$ moves only from 0.833 to 0.836: 663 years of
+data dominate the prior. @fig-hurst draws the posterior densities of $H$,
+the marginals that the fits give of it (`marginals_hyperpar`), from
+those of its internal parameter, $\theta = \log((2H - 1)/(2(1 - H)))$.
+
+## Temperatures over two thousand years
+
+@gomezrubio2020bayesianinference [sec. 8.2] fit AR(1) and random walk
+models to the temperature reconstruction. We fit those and fGn, all
+observed directly:
+
+```{julia}
+fit_temperature(formula) = inla(formula, moberg; family = exact)
+temperature_fits = Dict("fGn" => fit_temperature(@inlaformula(temperature ~ 1 + f(year, FGN()))),
+                        "AR(1)" => fit_temperature(@inlaformula(temperature ~ 1 + f(year, ar1))),
+                        "random walk" => fit_temperature(@inlaformula(temperature ~ 1 + f(year, RW1()))))
+Dict(name => fit.mlik.integration for (name, fit) in temperature_fits)
+```
+
+```{julia}
+temperature_fits["fGn"].summary_hyperpar
+```
+
+```{julia}
+temperature_fits["AR(1)"].summary_hyperpar
+```
+
+This time the AR(1) model has the largest log marginal likelihood, 134
+above fGn's and 47 above the random walk's. The fGn model's $H$ runs to
+0.998, close to its upper limit of 1, with a standard deviation of the
+process, $\tau^{-1/2} \approx 1.2$ K, five times the series' 0.22 K:
+signs that it does not fit.
+
+```{julia}
+#| label: fig-acf-temperature
+#| fig-cap: "Autocorrelations of the temperature reconstruction up to 200 years: empirical, and of the fitted fGn and AR(1) models at their posterior means of $H$ and $\\phi$."
+plot_autocorrelations(autocorrelations(moberg.temperature, temperature_fits["fGn"], temperature_fits["AR(1)"], 0:200),
+                      0:200; xlabel = "lag (years)")
+```
+
+The reconstruction's autocorrelations fall from 1 to about 0.5 within
+ten years, and then decay slowly, to about 0.3 at a century: strong
+persistence from year to year on top of a long memory
+(@fig-acf-temperature). fGn ties the two together through its single
+parameter: to match the correlation of about 0.9 between neighbouring
+years, it needs $H$ near 1, which keeps all its correlations near 1. The
+AR(1) model matches the persistence from year to year and leaves the
+long memory unexplained, which the marginal likelihood penalises less.
+A long-memory model for this series needs a second, short-memory
+component.
+
+## Comparison with R-INLA
+
+The [R vignette](R/35_long_memory.qmd) fits the same models with
+R-INLA's official build and with the forked build that carries the
+fixes of the R-INLA bugs that this package fixes. Here the fGn model of
+the Nile's minima is also fitted with `INLACompat()`, which reproduces
+R-INLA's approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_nile_compat = inla(@inlaformula(level ~ 1 + f(year, FGN())), nile; family = exact, numerics = INLACompat())
+comparison_table(nile_fits["fGn"], fit_nile_compat, "nile_fgn")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit, as it does
+for the other seven models. The official build differs from the forked
+one by up to $1.3 \times 10^{-3}$ posterior standard deviations here,
+and 0.03 in the log marginal likelihood, through the fixes that the R
+vignette's section "Official and forked R-INLA" names. The default
+numerics agree with R-INLA to within 2e-2 posterior standard deviations,
+apart from the fGn model of the temperatures, whose $H$, at 0.998,
+differs by up to one of its tiny posterior standard deviations, 2e-4, in
+its lower tail; their log marginal likelihoods differ from R-INLA's by
+0.4 here, and by 0.4 to 1.1 in the other models, as R-INLA's estimates
+include an offset that depends on the integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Simulated fractional Gaussian noise and recovered its Hurst exponent
+   and precision, with the approximation of fGn by four AR(1) processes.
+2. Compared fGn with an AR(1) model, by their log marginal likelihoods
+   and autocorrelations, on the simulated series and on the Nile's
+   minima, where fGn fits better.
+3. Changed the PC prior of the Hurst exponent, which the Nile's data
+   dominate.
+4. Compared fGn, AR(1) and random walk models on a reconstruction of
+   two thousand years of temperatures, where fGn alone does not fit.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

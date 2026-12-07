@@ -1,0 +1,7 @@
+# SpatialEpiApp's data and map are under the GPL: the R vignette downloads
+# them when it is rendered, and writes the map and the graph for the Julia
+# vignette, which reads the same files.
+/dataohiocomplete.csv
+/fe_2007_39_county/
+/ohio_map.csv
+/ohio_graph.csv

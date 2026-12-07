@@ -1,0 +1,504 @@
+---
+title: "Misaligned data and change of support in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Health data are often counts in areas, and the exposures that might
+explain them are measured at points: air pollution at monitoring
+stations, say, and hospital admissions in counties. The data are
+**misaligned**, and relating them needs a **change of support**
+[@gotway2002combining]: the exposure of an area is the average of the
+exposure field over it,
+
+$$
+x_i = \frac{1}{|B_i|} \int_{B_i} x(s)\, ds ,
+$$
+
+which the field's model predicts from the stations. Here the exposure
+measured at station $j$ is the field plus measurement error, and the
+counts of county $i$ are Poisson,
+
+$$
+z_j = x(s_j) + e_j, \quad x(s) = \beta_0 + \xi(s), \qquad
+y_i \sim \text{Poisson}(E_i \lambda_i), \quad
+\log \lambda_i = \gamma_0 + \gamma_1 x_i + v_i ,
+$$
+
+where $\xi$ is a Matérn field, represented by the stochastic partial
+differential equation (SPDE) on a mesh [@lindgren2011explicit], and
+$v_i$ independent normal effects. On the mesh, the average over $B_i$ is
+a linear combination of the field's values at the nodes: integration
+points with weights, projected to the nodes and summed by area, give a
+**block projector matrix**. @cameletti2019bayesian compare three ways
+of estimating the exposure's effect $\gamma_1$: **plug-in**, the
+posterior means of the areas' exposures as a covariate; **feed-forward**,
+the Poisson model fitted to draws of the exposures from their posterior
+and the fits merged; and **joint**, both models fitted together, the
+field shared between them.
+
+| Term | Meaning |
+|:--|:--|
+| $z_j$, $e_j$ | the exposure measured at station $j$, and its measurement error |
+| $x(s)$, $\beta_0$, $\xi(s)$ | the exposure at $s$, its mean, and a Matérn field with range $\rho$ and standard deviation $\sigma$ |
+| $x_i$, $B_i$ | the exposure of county $i$, the average of $x(s)$ over the county $B_i$ |
+| $y_i$, $E_i$ | the counts of county $i$ and their expected number |
+| $\gamma_0$, $\gamma_1$ | the intercept and the effect of exposure on the log rate |
+| $v_i$ | county effects, independent normal |
+
+The vignette follows the simulation study of @cameletti2019bayesian:
+the data are simulated as in its design, on the counties of North
+Carolina, by the vignettes' `generate_data.jl`. The predictor matrices
+of the areal averages are those of @gomezrubio2020bayesianinference
+[sec. 6.2]. The county boundaries are spData's [@bivand2026spdata]. The
+models are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @vanniekerk2023new;
+@rue2026inla], with the mesh and the integration points from fmesher
+[@lindgren2026fmesher], in R [@rcoreteam2026r], with polygons handled
+by sf [@pebesma2018simple] and figures drawn by ggplot2
+[@wickham2016ggplot2]. The [Julia vignette](../62_change_of_support.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(fmesher)
+library(ggplot2)
+```
+
+sf builds the counties' polygons; its start-up message, about the
+libraries it links to, is hidden:
+
+```{r}
+#| message: false
+library(sf)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+`export_data.R` writes the boundaries of the 100 counties of North
+Carolina, from spData's `sids.gpkg`, in kilometres in the state's plane
+coordinates (EPSG:32119), one row per vertex. `generate_data.jl`
+simulates the data on them, as @cameletti2019bayesian do: on a grid of
+points 6 km apart, an exposure $x(s) = 10 + \xi(s)$, with a Matérn field
+$\xi$ of variance 0.5 and range 150 km; the exposure of each county,
+the mean of its grid points; 100 stations at grid points drawn at
+random, which measure the exposure with errors of variance 0.1; and
+counts in the counties with $E_i = 100$, $\gamma_0 = -2$,
+$\gamma_1 = \log 1.25 = 0.223$ and county effects of variance 0.05.
+
+```{r}
+vertices <- read.csv("../counties.csv")
+stations <- read.csv("../stations.csv")
+cases <- read.csv("../cases.csv")
+head(cases)
+```
+
+`cases` holds the counts `y`, the expected counts `E`, and, to check the
+estimates against, the simulated exposure of each county,
+`true_exposure`, from its `grid_points`. sf makes a multipolygon of each
+county's rings:
+
+```{r}
+county_shape <- function(rows) {
+    st_multipolygon(lapply(split(rows, rows$polygon),
+                           function(p) lapply(split(p, p$ring), function(r) as.matrix(r[, c("x", "y")]))))
+}
+counties <- st_sf(county = cases$county, name = unique(vertices$name),
+                  geometry = st_sfc(lapply(split(vertices, vertices$county), county_shape)))
+counties$smr <- cases$y / cases$E
+```
+
+```{r}
+#| label: fig-stations
+#| fig-cap: "The exposure measured at the 100 stations, and the counties of North Carolina."
+#| fig-width: 7
+#| fig-height: 3.4
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot() +
+    geom_sf(data = counties, fill = "grey95", colour = "grey60", linewidth = 0.2) +
+    geom_point(aes(x, y, colour = exposure), data = stations, size = 1.6) +
+    scale_colour_viridis_c(name = "exposure") +
+    labs(x = NULL, y = NULL) +
+    theme_minimal()
+```
+
+```{r}
+#| label: fig-smr
+#| fig-cap: "The ratio of observed to expected counts in the counties."
+#| fig-width: 7
+#| fig-height: 3.4
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot(counties) +
+    geom_sf(aes(fill = smr), colour = "white", linewidth = 0.1) +
+    scale_fill_viridis_c(name = "y / E") +
+    theme_minimal()
+```
+
+The stations measure exposures from 7.6 to 11.1, highest in the
+mountains of the west and lowest in the centre of the state. The ratios
+of observed to expected counts range from 0.55 to 2.4, and are highest
+in the west too.
+
+## The model
+
+### The exposure field
+
+The mesh covers the convex hull of the counties, extended by 10 km,
+with triangles of edges up to 15 km, a tenth of the field's range, and
+an outer layer with edges up to 60 km; its vertices include the
+stations, merged within 5 km. The field has penalised complexity (PC)
+priors on its range and standard deviation [@fuglstad2019constructing],
+$P(\rho < 30\ \text{km}) = 0.01$ and $P(\sigma > 2) = 0.01$; $\beta_0$
+and the precision of the measurement error have R-INLA's default
+priors.
+
+```{r}
+loc <- cbind(stations$x, stations$y)
+mesh <- fm_mesh_2d_inla(loc = loc, loc.domain = cbind(vertices$x, vertices$y), max.edge = c(15, 60),
+                        offset = c(10, 80), cutoff = 5)
+spde <- inla.spde2.pcmatern(mesh, prior.range = c(30, 0.01), prior.sigma = c(2, 0.01))
+c(nodes = mesh$n)
+```
+
+### County averages
+
+`fm_int` gives integration points for each county, with weights, the
+areas they stand for: with its default method, mesh nodes inside the
+county and points on its boundary, whose weights sum to the county's
+area [@gomezrubio2020bayesianinference, sec. 6.2]. The projector matrix
+of the points, summed by county with their weights and rescaled so that
+each county's weights sum to 1, `inla.spde.make.block.A`, has a row per
+county: the average of the field over it.
+
+```{r}
+points <- fm_int(mesh, samplers = counties)
+A_counties <- inla.spde.make.block.A(fm_basis(mesh, st_coordinates(points)[, 1:2]), block = points$.block,
+                                     n.block = nrow(counties), weights = points$weight, rescale = "sum")
+c(points = nrow(points), counties = nrow(A_counties))
+```
+
+```{r}
+range(tapply(points$weight, points$.block, sum) / as.numeric(st_area(counties)))
+```
+
+Each county's weights sum to its area, to rounding. A stack joins the
+stations, with their measurements, and the counties, with missing
+measurements, whose fitted values are then the posteriors of their
+exposures:
+
+```{r}
+nodes <- list(field = seq_len(mesh$n))
+stack_stations <- inla.stack(data = list(z = stations$exposure), A = list(fm_basis(mesh, loc), 1),
+                             effects = list(nodes, list(b0 = rep(1, nrow(stations)))), tag = "stations")
+stack_counties <- inla.stack(data = list(z = NA), A = list(A_counties, 1),
+                             effects = list(nodes, list(b0 = rep(1, nrow(counties)))), tag = "counties")
+stack_exposure <- inla.stack(stack_stations, stack_counties)
+```
+
+## Fitting the model
+
+The exposure model alone, with the joint posterior's configurations
+kept for sampling:
+
+```{r}
+fit_exposure <- inla(z ~ 0 + b0 + f(field, model = spde), data = inla.stack.data(stack_exposure),
+                     control.predictor = list(A = inla.stack.A(stack_exposure), compute = TRUE),
+                     control.compute = list(config = TRUE))
+```
+
+## Results
+
+### The exposure field
+
+```{r}
+fit_exposure$summary.fixed
+```
+
+```{r}
+fit_exposure$summary.hyperpar
+```
+
+The posteriors hold the simulation's values: the field's range, about
+240 km (95% credible interval 130 to 440 km), its 150 km; the field's
+standard deviation, 0.73, its 0.71; the precision of the measurement
+error, 10.6, its 10; and $\beta_0$, 9.8 (8.95 to 10.7), its 10. One
+hundred stations say little about the range, whose posterior is wide.
+
+### County exposures
+
+```{r}
+rows <- inla.stack.index(stack_exposure, "counties")$data
+cases$x_hat <- fit_exposure$summary.fitted.values$mean[rows]
+cases$x_sd <- fit_exposure$summary.fitted.values$sd[rows]
+c(correlation = cor(cases$x_hat, cases$true_exposure), rmse = sqrt(mean((cases$x_hat - cases$true_exposure)^2)),
+  mean_sd = mean(cases$x_sd))
+```
+
+```{r}
+#| label: fig-exposure
+#| fig-cap: "The posterior means and 95% credible intervals of the counties' exposures, against their simulated values."
+#| fig-width: 5
+#| fig-height: 4.2
+#| dev: ragg_png
+#| fig-dpi: 150
+ggplot(cases, aes(true_exposure, x_hat)) +
+    geom_abline(linetype = "dashed") +
+    geom_errorbar(aes(ymin = x_hat - 1.96 * x_sd, ymax = x_hat + 1.96 * x_sd), width = 0, colour = "grey60") +
+    geom_point(size = 1) +
+    labs(x = "simulated exposure", y = "estimated exposure") +
+    theme_minimal()
+```
+
+The counties' exposures are estimated well: their posterior means
+correlate at 0.95 with the simulated values, with a root mean squared
+error of 0.20, about their posterior standard deviations, 0.21, and
+small beside the spread of the exposures between counties, 0.66. They
+are shrunk towards the mean where the exposure is extreme.
+
+## Estimating the exposure's effect
+
+### Plug-in
+
+The posterior means of the counties' exposures, as a covariate:
+
+```{r}
+fit_plugin <- inla(y ~ 1 + x_hat + f(county, model = "iid"), family = "poisson", E = E, data = cases)
+fit_plugin$summary.fixed
+```
+
+### Feed-forward
+
+The Poisson model is fitted to 20 draws of the counties' exposures from
+their joint posterior, and the fits are merged, `inla.merge`, which
+mixes their posteriors with equal weights [@cameletti2019bayesian].
+`inla.posterior.sample` draws the configurations of the hyperparameters
+with R's random number generator and the latent field with R-INLA's, so
+both are seeded:
+
+```{r}
+set.seed(1)
+draws <- inla.posterior.sample(20, fit_exposure, seed = 1, selection = list(APredictor = rows))
+fits <- lapply(draws, function(draw) {
+    cases$x_draw <- draw$latent[, 1]
+    inla(y ~ 1 + x_draw + f(county, model = "iid"), family = "poisson", E = E, data = cases)
+})
+fit_feedforward <- suppressWarnings(inla.merge(fits))
+fit_feedforward$summary.fixed
+```
+
+`inla.merge` warns that it is experimental, and that its merged CPO and
+PIT values are approximate; the warnings are suppressed here.
+
+### Joint
+
+The joint model fits the stations and the counts together: two
+likelihoods, Gaussian and Poisson, in a response matrix with a column
+for each, and the field in both. The counts' linear predictor holds the
+counties' averages of a copy of the field, `copy = "field"`, scaled by
+$\gamma_1$, the copy's parameter `beta`, with the vague prior
+$N(0, 1000)$ of a fixed effect; $\gamma_1 \beta_0$ joins the
+intercept, $\gamma_0^\ast = \gamma_0 + \gamma_1 \beta_0$
+[@cameletti2019bayesian]:
+
+```{r}
+stack_measured <- inla.stack(data = list(y = cbind(stations$exposure, NA), E = NA), A = list(fm_basis(mesh, loc), 1),
+                             effects = list(nodes, list(b0 = rep(1, nrow(stations)))), tag = "stations")
+stack_cases <- inla.stack(data = list(y = cbind(NA, cases$y), E = cases$E), A = list(A_counties, 1),
+                          effects = list(list(field_copy = seq_len(mesh$n)), data.frame(g0 = 1, county = cases$county)),
+                          tag = "cases")
+stack_joint <- inla.stack(stack_measured, stack_cases)
+vague <- list(beta = list(prior = "normal", param = c(0, 0.001)))
+formula_joint <- y ~ 0 + b0 + g0 + f(field, model = spde) + f(field_copy, copy = "field", fixed = FALSE, hyper = vague) +
+    f(county, model = "iid")
+fit_joint <- inla(formula_joint, family = c("gaussian", "poisson"), data = inla.stack.data(stack_joint),
+                  E = inla.stack.data(stack_joint)$E, control.predictor = list(A = inla.stack.A(stack_joint)))
+fit_joint$summary.hyperpar
+```
+
+inlabru's aggregated observation models are another way to the same
+model: with `aggregate = "average"`, a likelihood's predictor is
+evaluated at integration points and averaged over each block of them,
+here the counties, and a non-linear predictor such as
+$\gamma_0 + \gamma_1 \{\beta_0 + \xi(s)\}$ needs no copy.
+
+### The three estimates
+
+The merged fit's summary has the mixture's means and standard
+deviations; its quantiles come from the mixture's marginal:
+
+```{r}
+columns <- c("mean", "sd", "0.025quant", "0.975quant")
+mixture <- fit_feedforward$marginals.fixed$x_draw
+feed_forward <- c(unlist(fit_feedforward$summary.fixed["x_draw", c("mean", "sd")]),
+                  setNames(inla.qmarginal(c(0.025, 0.975), mixture), columns[3:4]))
+gamma1 <- rbind(plug_in = unlist(fit_plugin$summary.fixed["x_hat", columns]), feed_forward = feed_forward,
+                joint = unlist(fit_joint$summary.hyperpar["Beta for field_copy", columns]))
+cbind(true = log(1.25), gamma1)
+```
+
+The plug-in and joint estimates agree, 0.287 and 0.282, with intervals
+of about the same width: with 100 stations, the counties' exposures are
+well determined, and their uncertainty adds little. The feed-forward
+estimate is lower, 0.253, and its interval wider: each draw adds noise
+to the covariate, which attenuates its effect, as measurement error
+does. All three intervals hold the simulation's value, 0.223, near the
+lower ends of the plug-in and joint ones.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows forked builds of R-INLA and fmesher
+that carry those fixes. This section refits the exposure, plug-in and
+joint models with the forked builds, in a separate R process. The helper
+`rinla_builds.R` finds the forked builds through the environment
+variable `INLA_FORK_LIB` (see the vignettes' README), and writes the
+summaries of both builds' fits for the Julia vignette's comparison,
+with their estimates of the counties' exposures.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(exposure = fit_exposure, plugin = fit_plugin, joint = fit_joint)
+write_rinla_results(official_fits, "official")
+jsonlite::write_json(list(x_hat = cases$x_hat, x_sd = cases$x_sd), "results_counties.json", digits = I(17),
+                     pretty = TRUE)
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(vertices, stations, cases, counties) {
+    loc <- cbind(stations$x, stations$y)
+    mesh <- fmesher::fm_mesh_2d_inla(loc = loc, loc.domain = cbind(vertices$x, vertices$y), max.edge = c(15, 60),
+                                     offset = c(10, 80), cutoff = 5)
+    spde <- inla.spde2.pcmatern(mesh, prior.range = c(30, 0.01), prior.sigma = c(2, 0.01))
+    points <- fmesher::fm_int(mesh, samplers = counties)
+    A_counties <- inla.spde.make.block.A(fmesher::fm_basis(mesh, sf::st_coordinates(points)[, 1:2]),
+                                         block = points$.block, n.block = nrow(counties), weights = points$weight,
+                                         rescale = "sum")
+    A_stations <- fmesher::fm_basis(mesh, loc)
+    nodes <- list(field = seq_len(mesh$n))
+    stack <- inla.stack(inla.stack(data = list(z = stations$exposure), A = list(A_stations, 1),
+                                   effects = list(nodes, list(b0 = rep(1, nrow(stations)))), tag = "stations"),
+                        inla.stack(data = list(z = NA), A = list(A_counties, 1),
+                                   effects = list(nodes, list(b0 = rep(1, nrow(counties)))), tag = "counties"))
+    fit_exposure <- inla(z ~ 0 + b0 + f(field, model = spde), data = inla.stack.data(stack),
+                         control.predictor = list(A = inla.stack.A(stack), compute = TRUE))
+    cases$x_hat <- fit_exposure$summary.fitted.values$mean[inla.stack.index(stack, "counties")$data]
+    fit_plugin <- inla(y ~ 1 + x_hat + f(county, model = "iid"), family = "poisson", E = E, data = cases)
+    stack_joint <- inla.stack(
+        inla.stack(data = list(y = cbind(stations$exposure, NA), E = NA), A = list(A_stations, 1),
+                   effects = list(nodes, list(b0 = rep(1, nrow(stations)))), tag = "stations"),
+        inla.stack(data = list(y = cbind(NA, cases$y), E = cases$E), A = list(A_counties, 1),
+                   effects = list(list(field_copy = seq_len(mesh$n)), data.frame(g0 = 1, county = cases$county)),
+                   tag = "cases"))
+    vague <- list(beta = list(prior = "normal", param = c(0, 0.001)))
+    fit_joint <- inla(y ~ 0 + b0 + g0 + f(field, model = spde) +
+                          f(field_copy, copy = "field", fixed = FALSE, hyper = vague) + f(county, model = "iid"),
+                      family = c("gaussian", "poisson"), data = inla.stack.data(stack_joint),
+                      E = inla.stack.data(stack_joint)$E, control.predictor = list(A = inla.stack.A(stack_joint)))
+    list(fits = list(exposure = fit_exposure, plugin = fit_plugin, joint = fit_joint), build = rinla_build(),
+         nodes = mesh$n, points = nrow(points), x_hat = cases$x_hat)
+}, vertices = vertices, stations = stations, cases = cases[, c("county", "y", "E")], counties = counties)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+jsonlite::write_json(list(x_hat = cases$x_hat, x_sd = cases$x_sd, x_hat_fixes = forked$x_hat), "results_counties.json",
+                     digits = I(17), pretty = TRUE)
+str(forked$build)
+c(nodes = forked$nodes, points = forked$points)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked builds' posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The differences are small, and three fixes explain them. The forked
+build takes the log posterior of the hyperparameters for Gaussian data
+from the log densities at the mode, where the official build sums an
+expansion whose terms cancel and lose digits
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the exposure model moves by up to 3.7e-4 posterior standard deviations,
+and the plug-in model, through its covariate, the exposure model's
+estimates, by 6.3e-5; the joint model, whose data are not all Gaussian,
+does not move. The skewness correction of the hyperparameters' standard
+deviations starts one of its evaluations of their posterior from a stale
+latent field
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
+the official program plus that fix reproduces the exposure model of the
+forked build without fix 131, its joint model to 2e-8 posterior standard
+deviations, and its log marginal likelihoods. The plug-in model's fixed
+effects also move by 2.6e-5 posterior standard deviations through the
+fix of the units of the variational Bayes correction of the means
+[@vanniekerk2024low]
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+The forked fmesher builds the same mesh, of 2875 nodes, and the same
+3331 integration points.
+
+## Summary
+
+In this vignette we:
+
+1. Read exposures measured at stations and counts in counties, simulated
+   on the counties of North Carolina.
+2. Fitted an SPDE model of the exposure to the stations.
+3. Built the counties' averages of the field from integration points and
+   a block projector matrix, and predicted the counties' exposures.
+4. Estimated the exposure's effect on the counts by plug-in,
+   feed-forward and joint models, the last sharing the field through a
+   copy.
+5. Refitted the models with the forked builds of R-INLA and fmesher, and
+   named the fixes behind the differences.
+
+## References

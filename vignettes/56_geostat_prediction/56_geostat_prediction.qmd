@@ -1,0 +1,507 @@
+---
+title: "Geostatistical prediction and its assessment: PM2.5 in the USA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A network of monitors measures air pollution at a few hundred places; a
+map needs it everywhere. A **geostatistical model** predicts the
+pollution between the monitors from covariates and a spatial field
+[@diggle1998model]. For the annual mean concentration of fine particles,
+PM2.5, at monitor $i$,
+
+$$
+y_i = \beta_0 + \beta_1\, \text{temperature}_i + \beta_2\, \text{precipitation}_i + u(s_i) + e_i,
+\qquad e_i \sim N(0, \sigma_e^2),
+$$
+
+where $u$ is a Gaussian field with a Matérn covariance, represented by
+the stochastic partial differential equation (SPDE) on a mesh
+[@lindgren2011explicit; @lindgren2015bayesian]. How good are its
+predictions? **Cross-validation** leaves out some monitors, predicts
+them from the others, and scores the predictions against what the
+monitors measured: their errors, and whether their prediction intervals
+cover the measurements as often as they claim. Leaving out monitors at
+random flatters a spatial model, whose left-out monitors have neighbours
+in the data; leaving out whole regions, **spatial blocks**, asks it to
+predict where it has no data [@roberts2017cross].
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$ | the annual mean PM2.5 at monitor $i$, in µg/m³ |
+| $\beta_0$, $\beta_1$, $\beta_2$ | the intercept and the effects of the annual mean temperature (°C) and monthly precipitation (mm) |
+| $u(s)$ | the Matérn field at $s$, with range $\rho$ and standard deviation $\sigma$ |
+| $e_i$ | the measurement error and the variation at scales finer than the field's, with standard deviation $\sigma_e$ |
+
+The vignette follows @moraga2023spatial: the model, its covariates from
+WorldClim, the mesh, the stacks for estimation and prediction and the
+prediction maps of ch. 15, and the scores and cross-validation of ch. 16,
+here with spatial blocks, inverse distance weighting as a baseline, and
+the continuous ranked probability score [@gneiting2007strictly]. The
+data are the annual means of 2022 at the monitors of the US
+Environmental Protection Agency [@usepa2026download], as prepared by
+@moraga2023spatial, with WorldClim's climate [@fick2017worldclim] and
+Natural Earth's outline of the country [@naturalearth2026natural]. The
+model is fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla] and
+fmesher [@lindgren2026fmesher], with figures drawn by Plots.jl
+[@christ2023plots]. The [R vignette](R/56_geostat_prediction.qmd) fits
+the same models with R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, JSON, Plots, Statistics
+```
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image, for maps and meshes:
+
+```{julia}
+include("../figures.jl")
+```
+
+## Data
+
+@moraga2023spatial [sec. 15.2.1] gives the annual means of PM2.5 in
+2022 at 1429 monitors of the US Environmental Protection Agency, in
+µg/m³. The [R vignette](R/56_geostat_prediction.qmd) keeps the 1366
+inside Natural Earth's map of the contiguous states, takes their
+covariates from WorldClim and writes them, with a prediction grid and
+the outline of the country, to the CSV files read here (render it
+first). They are not checked in, as WorldClim's terms have not been
+checked to allow the redistribution of its values.
+
+The coordinates are in kilometres. @moraga2023spatial projects them with
+the Mercator projection, which stretches distances by 10% in the south
+of the country and by half in the north; the R vignette projects them
+with the Albers equal-area projection of the contiguous states
+(EPSG:5070), which keeps them within a few percent.
+
+```{julia}
+stations = CSV.read("stations.csv", DataFrame)
+first(stations, 6)
+```
+
+```{julia}
+describe(stations[:, [:pm25]], :min, :q25, :median, :mean, :q75, :max)
+```
+
+Many monitors share their site with another: 443 of them have the same
+coordinates as one listed before them.
+
+```{julia}
+(duplicated_sites = nrow(stations) - nrow(unique(stations[:, [:x, :y]])),)
+```
+
+### Covariates
+
+The covariates `temp` and `prec` are the annual means of the monthly
+temperature and precipitation of WorldClim 2 [@fick2017worldclim], on a
+grid of 10 minutes of a degree (about 18 km), at the monitors
+[@moraga2023spatial, sec. 15.2.3]. The predictions are on a grid of
+cells 50 km wide, in the same projection: the cells whose centres lie in
+the country, with the covariates at their centres.
+
+```{julia}
+grid = CSV.read("grid.csv", DataFrame)
+outline = CSV.read("outline.csv", DataFrame)
+(cells = nrow(grid),)
+```
+
+### Folds
+
+Cross-validation splits the monitors into five folds, in two ways, with
+R's random number generator in the R vignette: at random (`fold`), and
+by spatial blocks (`block_fold`), squares 500 km wide, each block's
+monitors in one fold, the blocks given to the folds at random
+[@roberts2017cross].
+
+```{julia}
+(blocks = length(unique(zip(floor.(stations.x ./ 500), floor.(stations.y ./ 500)))),
+ monitors = [count(==(k), stations.block_fold) for k in 1:5])
+```
+
+The maps draw the country's outline, simplified to 5 km:
+
+```{julia}
+function country!(p; fill = true)
+    for part in groupby(outline, :part)
+        if fill
+            plot!(p, part.x, part.y; seriestype = :shape, fillcolor = :grey95, linecolor = :grey50, linewidth = 0.5,
+                  label = "")
+        else
+            plot!(p, part.x, part.y; color = :grey40, linewidth = 0.5, label = "")
+        end
+    end
+    return p
+end
+country_plot() = country!(plot(; aspect_ratio = :equal, framestyle = :grid, size = (720, 450)))
+```
+
+```{julia}
+#| label: fig-data
+#| fig-cap: "Annual mean PM2.5 at the 1366 monitors in 2022 (µg/m³; the colour scale stops at 15)."
+order = sortperm(stations.pm25)
+p = scatter!(country_plot(), stations.x[order], stations.y[order]; zcolor = stations.pm25[order], color = :viridis,
+             clims = (0, 15), markersize = 2.5, markerstrokewidth = 0, colorbar_title = "PM2.5", label = "")
+png_figure(p)
+```
+
+PM2.5 is highest in California, in the Central Valley and around Los
+Angeles, and lowest in the northern Rocky Mountains and plains and in
+northern New England.
+
+## The model
+
+### The mesh
+
+The mesh's triangles have edges of at most 100 km among the monitors
+and 500 km in the outer layer [@moraga2023spatial, sec. 15.2.7]. Its
+vertices include the monitors, merged within 10 km: the field then
+varies on the scale of the map, and the differences between monitors in
+the same city are left to the measurement error. A smaller `cutoff`
+lets the field vary between nearby monitors, and shortens its range.
+
+```{julia}
+loc = hcat(stations.x, stations.y)
+grid_loc = hcat(grid.x, grid.y)
+mesh = mesh_2d(loc; max_edge = [100, 500], cutoff = 10)
+(nodes = nbasis(mesh),)
+```
+
+```{julia}
+#| label: fig-mesh
+#| fig-cap: "The mesh, in kilometres (Albers equal-area projection), with the monitors (red)."
+function mesh_lines(mesh)
+    x, y = Float64[], Float64[]
+    for t in eachrow(mesh.triangles)
+        append!(x, mesh.vertices[[t; t[1]], 1], NaN)
+        append!(y, mesh.vertices[[t; t[1]], 2], NaN)
+    end
+    return x, y
+end
+p = plot(mesh_lines(mesh)...; color = :grey, linewidth = 0.3, aspect_ratio = :equal, label = "", size = (720, 480))
+scatter!(p, stations.x, stations.y; color = :red, markersize = 1.2, markerstrokewidth = 0, label = "")
+png_figure(p)
+```
+
+### The field and the stacks
+
+The field has penalised complexity (PC) priors on its range and standard
+deviation [@fuglstad2019constructing], $P(\rho < 50\ \text{km}) = 0.01$
+and $P(\sigma > 5\ \mu\text{g/m}^3) = 0.01$; the fixed effects and the
+precision of the measurement error have R-INLA's default priors.
+@moraga2023spatial uses the default priors of R-INLA's
+`inla.spde2.matern` instead. The stack `est` holds the measurements,
+and `pred` the grid's cells, with missing measurements, whose fitted
+values are the predictions [@moraga2023spatial, sec. 15.2.11]. The
+stacks are built by a function of the mesh, so that the comparison with
+R-INLA can build them again on fmesher's mesh:
+
+```{julia}
+spde = spde2_pcmatern(mesh; prior_range = (50, 0.01), prior_sigma = (5, 0.01))
+covariates = (b0 = ones(nrow(stations)), temp = stations.temp, prec = stations.prec)
+function pm25_stack(mesh; numerics = ExactNumerics())
+    nodes = (s = 1:nbasis(mesh),)
+    est = INLAStack(; data = (y = stations.pm25,), A = [basis(mesh, loc; numerics), 1],
+                    effects = [nodes, covariates], tag = "est")
+    pred = INLAStack(; data = (y = missing,), A = [basis(mesh, grid_loc; numerics), 1],
+                     effects = [nodes, (b0 = ones(nrow(grid)), temp = grid.temp, prec = grid.prec)], tag = "pred")
+    return vcat(est, pred)
+end
+stack = pm25_stack(mesh)
+```
+
+## Fitting the model
+
+```{julia}
+pm25_formula(spde) = @inlaformula(y ~ 0 + b0 + temp + prec + f(s, spde))
+fit = inla(pm25_formula(spde), stack)
+```
+
+## Results
+
+### Covariates and the field
+
+```{julia}
+fit.summary_fixed
+```
+
+```{julia}
+fit.summary_hyperpar
+```
+
+Temperature raises PM2.5, by 0.25 µg/m³ per °C (95% credible interval
+0.21 to 0.30), and precipitation has no clear effect, as
+@moraga2023spatial [sec. 15.2.13] finds. The field's range is about 150
+km (95% credible interval 103 to 207 km), and its standard deviation,
+1.4 µg/m³, is a little larger than that of the measurement error,
+$1/\sqrt{0.58} = 1.3$ µg/m³.
+
+### Prediction maps
+
+The fitted values of the `pred` rows are the predictions of the mean
+PM2.5 in the grid's cells, $\beta_0 + \beta_1\,\text{temperature} +
+\beta_2\,\text{precipitation} + u(s)$:
+
+```{julia}
+pred = stack_index(stack, "pred").data
+prediction = fit.summary_fitted_values[pred, :]
+describe(prediction[:, ["mean", "sd"]], :min, :q25, :median, :mean, :q75, :max)
+```
+
+The grid's cells are squares, which the maps draw as a raster, `NaN`
+outside the country:
+
+```{julia}
+xs, ys = sort(unique(grid.x)), sort(unique(grid.y))
+function raster(values)
+    z = fill(NaN, length(ys), length(xs))
+    for (k, (x, y)) in enumerate(zip(grid.x, grid.y))
+        z[searchsortedfirst(ys, y), searchsortedfirst(xs, x)] = values[k]
+    end
+    return z
+end
+cells(values; kwargs...) =
+    png_figure(country!(heatmap(xs, ys, raster(values); color = :viridis, aspect_ratio = :equal, framestyle = :grid,
+                                size = (720, 430), kwargs...); fill = false))
+```
+
+```{julia}
+#| label: fig-prediction
+#| fig-cap: "Posterior mean of the mean PM2.5 in 2022 (µg/m³; the colour scale stops at 15)."
+cells(prediction.mean; clims = (0, 15), colorbar_title = "PM2.5")
+```
+
+```{julia}
+#| label: fig-prediction-sd
+#| fig-cap: "Posterior standard deviation of the mean PM2.5 in 2022 (µg/m³)."
+cells(prediction.sd; colorbar_title = "sd")
+```
+
+The predictions are highest in California's Central Valley, up to 15
+µg/m³, and lowest in the Rocky Mountains, down to 2.4 µg/m³. Their
+standard deviation, from 0.3 to 1.5 µg/m³, is smallest near the
+monitors, in the east and on the west coast, and largest in the West
+and the Great Plains, far from them. Its speckle there is the mesh's:
+between vertices up to 100 km apart, the field is an average of theirs,
+with a smaller variance.
+
+## Cross-validation
+
+### Scores
+
+Each monitor left out is predicted by the predictive distribution of a
+new measurement there, here taken as normal: its mean is the posterior
+mean of the linear predictor, and its variance the posterior variance
+of the linear predictor plus the posterior mean of the measurement
+error's variance $\sigma_e^2$. Four scores compare the $m$ measurements
+$y_i$ with their predictive means $\hat y_i$ and standard deviations
+$\hat\sigma_i$ [@moraga2023spatial, ch. 16]: the root mean squared error
+and the mean absolute error,
+
+$$
+\text{RMSE} = \Big(\frac{1}{m} \sum_i (y_i - \hat y_i)^2\Big)^{1/2}, \qquad
+\text{MAE} = \frac{1}{m} \sum_i |y_i - \hat y_i|,
+$$
+
+the proportion of measurements within their 95% prediction intervals,
+$\hat y_i \pm 1.96\,\hat\sigma_i$, which should be near 0.95, and the
+continuous ranked probability score, the mean of
+
+$$
+\text{CRPS}(F_i, y_i) = \int \big(F_i(t) - \mathbb{1}\{t \geq y_i\}\big)^2 \, dt
+= \hat\sigma_i \Big(z_i \big(2\Phi(z_i) - 1\big) + 2\varphi(z_i) - \frac{1}{\sqrt{\pi}}\Big),
+\qquad z_i = \frac{y_i - \hat y_i}{\hat\sigma_i},
+$$
+
+for a normal predictive distribution $F_i$ [@gneiting2007strictly]. The
+CRPS rewards predictive distributions that are both sharp and
+calibrated, and for a point prediction it is the absolute error. Lower
+is better, except for the coverage.
+
+```{julia}
+function crps_normal(y, μ, σ)
+    z = (y - μ) / σ
+    return σ * (z * (2 * cdf(Normal(), z) - 1) + 2 * pdf(Normal(), z) - 1 / sqrt(π))
+end
+function scores(y, μ, σ = nothing)
+    e = y .- μ
+    return (RMSE = sqrt(mean(abs2, e)), MAE = mean(abs, e),
+            coverage = σ === nothing ? missing : mean(abs.(e) .<= quantile(Normal(), 0.975) .* σ),
+            CRPS = σ === nothing ? mean(abs, e) : mean(crps_normal.(y, μ, σ)))
+end
+```
+
+### The methods
+
+Three methods predict the monitors of each fold from the others. The
+model above is fitted once per fold, with the fold's measurements
+missing, on the same mesh; so is the model without covariates, a
+Bayesian version of ordinary kriging, whose field alone predicts
+[@diggle1998model]. The baseline is inverse distance weighting
+[@moraga2023spatial, ch. 13], which predicts a monitor by the mean of the
+others weighted by the inverse square of their distances, or by the
+mean of those at the same site if there are any. It gives no
+predictive distribution, so no coverage, and its CRPS is its MAE.
+
+```{julia}
+A = basis(mesh, loc)
+nodes = (s = 1:nbasis(mesh),)
+function cross_validate(formula, covariates, folds)
+    μ, σ = fill(NaN, nrow(stations)), fill(NaN, nrow(stations))
+    for k in 1:5
+        test = folds .== k
+        y = allowmissing(stations.pm25)
+        y[test] .= missing
+        stack = INLAStack(; data = (y = y,), A = [A, 1], effects = [nodes, covariates], tag = "cv")
+        fit = inla(formula, stack)
+        noise = expectation(x -> 1 / x, fit.marginals_hyperpar["Precision for the Gaussian observations"])
+        rows = stack_index(stack, "cv").data[test]
+        μ[test] = fit.summary_fitted_values.mean[rows]
+        σ[test] = sqrt.(fit.summary_fitted_values.sd[rows] .^ 2 .+ noise)
+    end
+    return μ, σ
+end
+function idw(folds; power = 2)
+    prediction = fill(NaN, nrow(stations))
+    for k in 1:5
+        train = findall(folds .!= k)
+        for i in findall(folds .== k)
+            d = sqrt.((stations.x[train] .- stations.x[i]) .^ 2 .+ (stations.y[train] .- stations.y[i]) .^ 2)
+            w = any(iszero, d) ? Float64.(iszero.(d)) : d .^ -power
+            prediction[i] = sum(w .* stations.pm25[train]) / sum(w)
+        end
+    end
+    return prediction
+end
+```
+
+The scores of the three methods in both splits:
+
+```{julia}
+field_formula = @inlaformula(y ~ 0 + b0 + f(s, spde))
+cv = DataFrame(split = String[], method = String[], RMSE = Float64[], MAE = Float64[],
+               coverage = Union{Missing, Float64}[], CRPS = Float64[])
+for (split, folds) in (("random", stations.fold), ("blocks", stations.block_fold))
+    model = cross_validate(pm25_formula(spde), covariates, folds)
+    field = cross_validate(field_formula, (b0 = ones(nrow(stations)),), folds)
+    for (method, s) in (("IDW", scores(stations.pm25, idw(folds))), ("field", scores(stations.pm25, field...)),
+                        ("model", scores(stations.pm25, model...)))
+        push!(cv, (; split, method, s...))
+    end
+end
+cv
+```
+
+```{julia}
+#| label: fig-blocks
+#| fig-cap: "The monitors by fold of the spatial blocks, 500 km wide."
+p = country_plot()
+for k in 1:5
+    on = stations.block_fold .== k
+    scatter!(p, stations.x[on], stations.y[on]; markersize = 2.5, markerstrokewidth = 0, label = "fold $k",
+             color = palette(:Dark2_5)[k], legend = :outerright)
+end
+png_figure(p)
+```
+
+With random folds, the three methods do well, and the model best: its
+RMSE is 1.52 µg/m³, against 1.56 for the field alone and 1.70 for
+inverse distance weighting, and its 95% intervals cover 96% of the
+measurements. Random folds leave most monitors a neighbour in the
+training data, often at the same site. With spatial blocks, the errors
+grow by a third, as the methods must predict regions without monitors.
+The field alone then predicts no better than inverse distance
+weighting, an RMSE of 2.21 against 2.10, as far from the data it
+returns to its mean; the covariates carry the model's predictions
+there, and it is best, with an RMSE of 2.07. The intervals of both
+models still cover 94% of the measurements, as they widen where there
+are no data. The CRPS, which also rewards calibrated uncertainty,
+separates the methods most: 1.06 for the model, 1.13 for the field
+alone and 1.44 for inverse distance weighting.
+
+## Comparison with R-INLA
+
+The [R vignette](R/56_geostat_prediction.qmd) fits the model with the
+official builds of R-INLA and fmesher and with forked builds that carry
+the fixes of the bugs that this package fixes. Here it is also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]. Under
+`INLACompat()`, `mesh_2d` and `basis` reproduce fmesher's arithmetic as
+well:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+mesh_compat = mesh_2d(loc; max_edge = [100, 500], cutoff = 10, numerics = compat)
+spde_compat = spde2_pcmatern(mesh_compat; prior_range = (50, 0.01), prior_sigma = (5, 0.01), numerics = compat)
+fit_compat = inla(pm25_formula(spde_compat), pm25_stack(mesh_compat; numerics = compat); numerics = compat)
+(nodes = nbasis(mesh_compat), nodes_default = nbasis(mesh))
+```
+
+```{julia}
+comparison_table(fit, fit_compat, "pm25")
+```
+
+`INLACompat()` reproduces the forked builds' fit bit for bit, on
+fmesher's mesh, which its `mesh_2d` reproduces. The official build
+differs from the forked one by up to 6e-3 posterior standard deviations,
+through the fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics build the same mesh, of 4441 nodes,
+and their fit differs from the forked build's by up to 0.025 posterior
+standard deviations, in the upper tail of the range, whose posterior is
+skewed, and by less than 3e-3 in the fixed effects. Their log marginal
+likelihood is 1.3 above R-INLA's, whose estimate includes an offset that
+depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+The R vignette also writes its cross-validation scores, from the
+official build. The largest differences from those above:
+
+```{julia}
+r = JSON.parsefile("R/results_cv.json")
+column(name) = [get(row, name, missing) for row in r]
+largest(name) = maximum(skipmissing(abs.(cv[!, name] .- column(name))))
+(RMSE = largest("RMSE"), MAE = largest("MAE"), coverage = largest("coverage"), CRPS = largest("CRPS"))
+```
+
+The scores agree to 1e-4, and the coverages exactly: the fits with the
+default numerics differ a little from R-INLA's, as above, but not enough
+to move any monitor into or out of its interval.
+
+## Summary
+
+In this vignette we:
+
+1. Read the annual mean PM2.5 at US monitors in the contiguous states,
+   in kilometres, with temperature and precipitation from WorldClim at
+   the monitors and on a prediction grid.
+2. Fitted a Gaussian model with the covariates and an SPDE field, and
+   mapped its predictions and their uncertainty.
+3. Scored the predictions of left-out monitors by their errors, the
+   coverage of their prediction intervals and the CRPS, in random and
+   spatial-block cross-validation, against inverse distance weighting
+   and the field alone.
+4. Compared the fit and the scores with R-INLA's.
+
+## References
+
+::: {#refs}
+:::
