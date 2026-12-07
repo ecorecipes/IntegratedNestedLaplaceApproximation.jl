@@ -67,7 +67,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
-so the last digits of its results vary from run to run.
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
 
 ```{r}
 #| cache: false
@@ -435,7 +436,7 @@ knitr::kable(t(ifelse(is.na(differences), "—",
                       ifelse(differences == 0, "0", sprintf("%.1e", differences)))), align = "r")
 ```
 
-The builds differ in three ways, each checked with a build of the
+The builds differ in four ways, each checked with a build of the
 official program with only the fixes in question. With the explicit
 `"ccd"`, the official build neither scales nor weights the design: its
 points lie at radius 1 instead of $1.1\sqrt{m}$, with equal weights,
@@ -443,20 +444,27 @@ which narrows the marginals of the latent field, by 0.24 posterior
 standard deviations for $x_1$ and 0.016 for the Poisson model's fixed
 effects
 ([R-INLA bug 041](https://github.com/ecorecipes/r-inla/tree/fix/041-explicit-ccd-design-unscaled)).
-The other differences are below $6 \times 10^{-5}$ standard deviations.
-R-INLA corrects the standard deviations of the hyperparameters'
-posterior for its skewness by evaluating it on either side of the mode,
-but starts the second evaluation from the latent field of the first
+The models with Gaussian data, of the AR(1) series and of $\rho$, also
+differ through the log posterior of the hyperparameters for all-Gaussian
+data, which R-INLA took from an expansion of the likelihood whose terms
+cancel
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+by up to 0.021 posterior standard deviations in their hyperparameters,
+and 0.013 in their log marginal likelihoods. The other differences are
+below $6 \times 10^{-5}$ standard deviations. R-INLA corrects the
+standard deviations of the hyperparameters' posterior for its skewness
+by evaluating it on either side of the mode, but starts the second
+evaluation from the latent field of the first
 ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start));
 and the numerical interpolators' integrals stop at their first estimate
 in the tails
 ([R-INLA bug 118](https://github.com/ecorecipes/r-inla/tree/fix/118-ccdintegrate-tail-tolerance)),
 which moves the marginal of `"nearest"` by $2 \times 10^{-5}$ standard
-deviations. With the fixes of these three bugs, the official program
-gives the forked build's fits to within about $10^{-8}$. Both builds report the Gaussian
-approximation as the integrated log marginal likelihood of an explicit
-`"ccd"`, and both give the integrated estimate its offset that depends
-on the design.
+deviations. With the fixes of these four bugs, the official program
+gives the forked build's fits to within about $10^{-8}$. Both builds
+report the Gaussian approximation as the integrated log marginal
+likelihood of an explicit `"ccd"`, and both give the integrated estimate
+its offset that depends on the design.
 
 ## Summary
 
