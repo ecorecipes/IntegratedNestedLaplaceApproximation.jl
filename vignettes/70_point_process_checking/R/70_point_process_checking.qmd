@@ -389,18 +389,18 @@ as.data.frame(delta_IC(criteria)[, c("Criterion", "Method", "Model", "IC", "IC.s
                                      "Delta_IC")])
 ```
 
-`lgcp_IC` has no `seed` argument for R-INLA's sampler, so its Monte
-Carlo estimates change a little from run to run, by about their
-standard errors, `IC.std_err`.
+`lgcp_IC` calls R-INLA's sampler with `seed = 0`, a new random seed at
+each call, and has no `seed` argument to pass it another, so that
+`set.seed` cannot fix its draws: its Monte Carlo estimates change from
+render to render, by about their standard errors, `IC.std_err`.
 
-The criteria made for point processes do not all agree on the two
-models with a field. The limiting WAIC prefers the vegetation and the
-field, by many times its Monte Carlo standard errors; the limiting DIC,
-whose Monte Carlo standard errors are about as large as the difference
-between them, hardly separates them; and the blockwise WAIC of the 21
-cells prefers the field alone, by a few units, as counts by cell lose
-the detail that the vegetation adds within the cells. All of them put
-the vegetation alone far behind.
+The criteria made for point processes do not all agree on the two models
+with a field. The limiting WAIC prefers the vegetation and the field, by
+many times its Monte Carlo standard errors; the limiting DIC, whose
+Monte Carlo standard errors are about 17, does not separate them
+clearly; and the blockwise WAIC of the 21 cells prefers the field alone,
+slightly, as counts by cell lose the detail that the vegetation adds
+within the cells. All of them put the vegetation alone far behind.
 
 ### Scores of held-out counts
 
