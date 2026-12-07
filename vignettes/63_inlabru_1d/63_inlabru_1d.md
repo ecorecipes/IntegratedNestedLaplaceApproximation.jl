@@ -200,7 +200,7 @@ fit_counts = inla(components, observations)
        2 │ Stdev for field   0.593435   0.218248    0.278066   0.556582     1.1203
                                                                    2 columns omitted
 
-    log marginal likelihood: -36.51537589322403 (integration), -36.54621954349611 (Gaussian)
+    log marginal likelihood: -36.51537589322402 (integration), -36.546219543496015 (Gaussian)
 
 ## Results
 
@@ -325,7 +325,7 @@ fit_points.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Intercept | 0.581542 | 0.121008 | 0.341419 | 0.582598 | 0.815656 | 0.584701 | 0.000233154 |
+| 1 | Intercept | 0.581542 | 0.121008 | 0.341419 | 0.582599 | 0.815656 | 0.584701 | 0.000233156 |
 
 </div>
 
@@ -338,8 +338,8 @@ fit_points.summary_hyperpar
 | Row | name            |     mean |       sd | 0.025quant | 0.5quant | 0.975quant |     mode |
 |----:|:----------------|---------:|---------:|-----------:|---------:|-----------:|---------:|
 |     | String          |  Float64 |  Float64 |    Float64 |  Float64 |    Float64 |  Float64 |
-|   1 | Range for field |  32.9218 |  20.6521 |    9.63895 |  27.6948 |    86.6059 |   20.111 |
-|   2 | Stdev for field | 0.565847 | 0.198675 |   0.276444 | 0.532788 |    1.04406 | 0.472928 |
+|   1 | Range for field |  32.9218 |   20.652 |    9.63898 |  27.6948 |    86.6055 |   20.111 |
+|   2 | Stdev for field | 0.565847 | 0.198675 |   0.276445 | 0.532788 |    1.04407 | 0.472927 |
 
 </div>
 
@@ -385,7 +385,7 @@ Lambda = vec(generate(fit_points, ips, @inlaformula(~ $sum(weight * exp(field + 
 (mean = mean(Lambda), sd = std(Lambda), q0025 = quantile(Lambda, 0.025), q0975 = quantile(Lambda, 0.975))
 ```
 
-    (mean = 130.00834244220462, sd = 11.026484504708067, q0025 = 110.02889317499235, q0975 = 151.81603363902485)
+    (mean = 130.00834263914606, sd = 11.026484378216797, q0025 = 110.0288729484815, q0975 = 151.8160287060401)
 
 The posterior of $\Lambda$ allows only for our uncertainty about the
 intensity. The number of points $N$ that a new realisation of the
@@ -400,7 +400,7 @@ predictive_mean = sum(N .* probability)
 (observed = nrow(points), mean = predictive_mean, sd = sqrt(sum((N .- predictive_mean) .^ 2 .* probability)))
 ```
 
-    (observed = 130, mean = 130.00830748915803, sd = 15.857762929289777)
+    (observed = 130, mean = 130.00830768608796, sd = 15.857762847621533)
 
 ``` julia
 p = histogram(Lambda; normalize = :pdf, bins = 40, color = :grey, alpha = 0.5, linewidth = 0, label = "",
@@ -455,26 +455,19 @@ comparison_table(fit_points, fit_points_compat, "points")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Intercept | 0.58154 (0.121) | 0.58152 (0.121) | 0.58152 (0.121) | 0.58152 (0.121) |
-| Range for field | 32.922 (20.65) | 32.945 (20.66) | 32.945 (20.65) | 32.945 (20.65) |
-| Stdev for field | 0.56585 (0.1987) | 0.56614 (0.199) | 0.56614 (0.199) | 0.56614 (0.199) |
+| Intercept | 0.58154 (0.121) | 0.58152 (0.121) | 0.58151 (0.121) | 0.58152 (0.121) |
+| Range for field | 32.922 (20.65) | 32.945 (20.66) | 32.946 (20.66) | 32.945 (20.66) |
+| Stdev for field | 0.56585 (0.1987) | 0.56614 (0.199) | 0.56615 (0.199) | 0.56614 (0.199) |
 | log marginal likelihood | -6.17 | -6.61 | -6.61 | -6.61 |
 
-`INLACompat()` reproduces the forked builds’ fit of the counts bit for
-bit. For the Cox process it agrees with them to within 3e-5 posterior
-standard deviations, and in its log marginal likelihood to 3e-6, but not
-bit for bit: R-INLA tunes some of its routines by timing them, which the
-R vignette’s settings do not switch off, and for this fit the tuning
-takes another branch than the one `INLACompat()` follows. With R-INLA’s
-clock held constant, as in the package’s tests, `INLACompat()`
-reproduces the forked builds’ fit of the Cox process bit for bit too.
-The official builds differ from the forked ones by less than 1e-5
-posterior standard deviations, through fixes that the R vignette’s
-section “Official and forked R-INLA” names. The default numerics differ
-most in the standard deviation of the counts’ intercept, by about 2e-2
-of itself, and their log marginal likelihoods are about 0.4 above
-R-INLA’s, whose estimate includes an offset that depends on its
-integration design (see [numerics and
+`INLACompat()` reproduces the forked builds’ fits bit for bit, of the
+counts and of the Cox process. The official builds differ from the
+forked ones by less than 5e-5 posterior standard deviations, through
+fixes that the R vignette’s section “Official and forked R-INLA” names.
+The default numerics differ most in the standard deviation of the
+counts’ intercept, by about 2e-2 of itself, and their log marginal
+likelihoods are 0.44 and 0.45 above R-INLA’s, whose estimate includes an
+offset that depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -549,7 +542,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>

@@ -78,8 +78,11 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. inlabru passes
 these settings on to R-INLA.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -271,6 +274,7 @@ the components. inlabru's `lgcp` function is a shortcut for this call.
 ```{r}
 #| label: fig-intensity-points
 #| fig-cap: "The intensity estimated from the points: posterior mean and 95% credible interval, and the true intensity (dotted), with the points (ticks)."
+set.seed(20261205)
 intensity_points <- predict(fit_points, grid, ~ exp(field + Intercept), n.samples = 1000, seed = 20261205L)
 ggplot(intensity_points, aes(x)) +
     geom_ribbon(aes(ymin = q0.025, ymax = q0.975), alpha = 0.25) +
@@ -295,6 +299,7 @@ $\Lambda$ as a weighted sum over those points:
 
 ```{r}
 ips <- fm_int(mesh_points, name = "x")
+set.seed(20261206)
 Lambda <- as.vector(generate(fit_points, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
                              seed = 20261206L))
 c(mean = mean(Lambda), sd = sd(Lambda), quantile(Lambda, c(0.025, 0.975)))
@@ -325,7 +330,7 @@ ggplot() +
 ```
 
 The posterior mean of $\Lambda$ is about 130, the number of points
-observed, with a standard deviation of about 11. The predictive
+observed, with a standard deviation of about 12. The predictive
 distribution of $N$ is wider, with a standard deviation of about 16: a
 new realisation adds Poisson variation, and
 $\operatorname{Var}(N) = E(\Lambda) + \operatorname{Var}(\Lambda)$.
