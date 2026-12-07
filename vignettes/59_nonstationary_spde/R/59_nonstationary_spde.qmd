@@ -96,8 +96,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -273,15 +276,15 @@ generator:
 #| fig-cap: "The posterior median and 95% credible band of the range along the first coordinate, from the field at the nodes and at the 200 locations, and the range of the simulation (dashed)."
 #| fig-width: 6
 #| fig-height: 3.5
-set.seed(1)
 s1 <- seq(0, 10, by = 0.1)
-band <- function(fit, name) {
+band <- function(fit, name, seed) {
+    set.seed(seed)
     sample <- inla.hyperpar.sample(4000, fit)
     ranges <- exp(outer(sample[, 2], rep(1, length(s1))) + outer(sample[, 3], (s1 - 5) / 10))
     data.frame(s1, data = name, median = apply(ranges, 2, median), lower = apply(ranges, 2, quantile, 0.025),
                upper = apply(ranges, 2, quantile, 0.975))
 }
-bands <- rbind(band(fit_nodes, "nodes"), band(fit_points, "200 locations"))
+bands <- rbind(band(fit_nodes, "nodes", 1), band(fit_points, "200 locations", 2))
 ggplot(bands, aes(s1)) +
     geom_ribbon(aes(ymin = lower, ymax = upper, fill = data), alpha = 0.3) +
     geom_line(aes(y = median, colour = data)) +
@@ -460,12 +463,21 @@ differences <- sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-The differences are tiny, and one fix explains them: the skewness
-correction of the hyperparameters' standard deviations starts one of
-its evaluations of their posterior from a stale latent field
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-The official program plus that fix reproduces the forked build's fits.
-The forked fmesher builds the same mesh, of 2162 nodes.
+The differences are small, and two fixes explain them. The forked build
+takes the log posterior of the hyperparameters for Gaussian data from
+the log densities at the mode, where the official build sums an
+expansion whose terms, with the likelihood's precision fixed at
+$e^{20}$, cancel and lose digits
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the log marginal likelihoods differ by up to 0.018, and the
+hyperparameters by up to 5e-4 posterior standard deviations. The
+official build's skewness correction of the hyperparameters' standard
+deviations starts one of its evaluations of their posterior from a stale
+latent field
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves them by up to 1.1e-5. The official program plus fix 123
+reproduces the fits of the forked build without fix 131. The forked
+fmesher builds the same mesh, of 2162 nodes.
 
 ## Summary
 

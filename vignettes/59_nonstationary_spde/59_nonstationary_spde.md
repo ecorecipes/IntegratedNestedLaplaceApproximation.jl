@@ -246,17 +246,14 @@ as that with the point on the left, where the range is 0.67 rather than
 ### Data at the mesh’s nodes
 
 The field at the nodes is observed without error, so the likelihood’s
-precision is fixed, at $e^{20}$, and the field’s index `i` is the node
-(Krainski et al. 2019, sec. 5.1.4). The package indexes an SPDE term by
-node through a stack, here with the identity as its projector matrix,
-`A = [1]`, as in R-INLA’s `inla.stack`; R-INLA also takes the index
-without one.
+precision is fixed, at $e^{20}$, and the model needs no projector
+matrix: the field’s index `i` is the node (Krainski et al. 2019, sec.
+5.1.4).
 
 ``` julia
 exact = Likelihood(Normal; precision = (initial = 20, fixed = true))
 formula = @inlaformula(y ~ 0 + f(i, spde))
-stack_nodes = INLAStack(; data = (y = nodes.field,), A = [1], effects = [(i = 1:n,)], tag = "nodes")
-fit_nodes = inla(formula, stack_nodes; family = exact)
+fit_nodes = inla(formula, DataFrame(y = nodes.field, i = 1:n); family = exact)
 ```
 
     INLAResult (ExactNumerics, 3 hyperparameters)
@@ -512,7 +509,8 @@ compat = INLACompat()
 spde_compat = spde2_matern(mesh; B_tau = [fill(logtau0, n) fill(-1.0, n) fill(ν, n) ν .* b],
                            B_kappa = [fill(logkappa0, n) zeros(n) fill(-1.0, n) -b],
                            theta_prior_mean = zeros(3), theta_prior_prec = ones(3), numerics = compat)
-fit_nodes_compat = inla(@inlaformula(y ~ 0 + f(i, spde_compat)), stack_nodes; family = exact, numerics = compat)
+fit_nodes_compat = inla(@inlaformula(y ~ 0 + f(i, spde_compat)), DataFrame(y = nodes.field, i = 1:n); family = exact,
+                        numerics = compat)
 stack_compat = INLAStack(; data = (y = points.field,), A = [basis(mesh, loc; numerics = compat)],
                          effects = [(i = 1:n,)], tag = "points")
 fit_points_compat = inla(@inlaformula(y ~ 0 + f(i, spde_compat)), stack_compat; family = exact, numerics = compat)
@@ -526,10 +524,10 @@ comparison_table(fit_nodes, fit_nodes_compat, "nodes")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Theta1 for i | -0.99054 (0.03348) | -0.9905 (0.03316) | -0.9905 (0.03316) | -0.9905 (0.03316) |
-| Theta2 for i | -0.013406 (0.04333) | -0.013478 (0.04302) | -0.013478 (0.04302) | -0.013478 (0.04302) |
+| Theta1 for i | -0.99054 (0.03348) | -0.99051 (0.03316) | -0.9905 (0.03316) | -0.99051 (0.03316) |
+| Theta2 for i | -0.013406 (0.04333) | -0.013489 (0.04302) | -0.013478 (0.04302) | -0.013489 (0.04302) |
 | Theta3 for i | 1.0373 (0.06041) | 1.037 (0.06054) | 1.037 (0.06054) | 1.037 (0.06054) |
-| log marginal likelihood | 323.17 | 321.90 | 321.90 | 321.90 |
+| log marginal likelihood | 323.17 | 321.88 | 321.90 | 321.88 |
 
 ``` julia
 comparison_table(fit_points, fit_points_compat, "points")
@@ -537,9 +535,9 @@ comparison_table(fit_points, fit_points_compat, "points")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Theta1 for i | -1.0309 (0.07596) | -1.0307 (0.07547) | -1.0307 (0.07547) | -1.0307 (0.07547) |
-| Theta2 for i | 0.099678 (0.1189) | 0.099435 (0.1183) | 0.099435 (0.1183) | 0.099435 (0.1183) |
-| Theta3 for i | 1.1492 (0.2576) | 1.1493 (0.2602) | 1.1493 (0.2602) | 1.1493 (0.2602) |
+| Theta1 for i | -1.0309 (0.07596) | -1.0307 (0.07549) | -1.0307 (0.07547) | -1.0307 (0.07549) |
+| Theta2 for i | 0.099678 (0.1189) | 0.099458 (0.1183) | 0.099435 (0.1183) | 0.099458 (0.1183) |
+| Theta3 for i | 1.1492 (0.2576) | 1.1494 (0.2603) | 1.1493 (0.2602) | 1.1494 (0.2603) |
 | log marginal likelihood | 21.59 | 20.30 | 20.30 | 20.30 |
 
 ``` julia
@@ -548,20 +546,21 @@ comparison_table(fit_sd, fit_sd_compat, "sd_basis")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Theta1 for i | -0.97069 (0.07169) | -0.97054 (0.07148) | -0.97054 (0.07148) | -0.97054 (0.07148) |
-| Theta2 for i | 0.11385 (0.1177) | 0.11354 (0.1177) | 0.11354 (0.1177) | 0.11354 (0.1177) |
+| Theta1 for i | -0.97069 (0.07169) | -0.97053 (0.0715) | -0.97054 (0.07148) | -0.97053 (0.0715) |
+| Theta2 for i | 0.11385 (0.1177) | 0.11355 (0.1177) | 0.11354 (0.1177) | 0.11355 (0.1177) |
 | Theta3 for i | 1.2128 (0.2674) | 1.2129 (0.2682) | 1.2129 (0.2682) | 1.2129 (0.2682) |
-| log marginal likelihood | 21.87 | 20.58 | 20.58 | 20.58 |
+| log marginal likelihood | 21.87 | 20.57 | 20.58 | 20.57 |
 
 `INLACompat()` reproduces the forked builds’ fits bit for bit, that of
 the standard-deviation basis included, on fmesher’s mesh. The official
-build differs from the forked one by less than 2e-5 posterior standard
-deviations, through the fix that the R vignette’s section “Official and
-forked R-INLA” names. The default numerics differ from R-INLA by up to
-0.033 posterior standard deviations, in the upper tail of $\theta_3$
-from the 200 locations, and their log marginal likelihoods are 1.3 above
-R-INLA’s, whose estimates include an offset that depends on its
-integration design (see [numerics and
+build differs from the forked one by up to 5e-4 posterior standard
+deviations, and by up to 0.018 in the log marginal likelihood, through
+the fixes that the R vignette’s section “Official and forked R-INLA”
+names. The default numerics differ from R-INLA by up to 0.034 posterior
+standard deviations, in the upper tail of $\theta_3$ from the 200
+locations, and their log marginal likelihoods are 1.3 above R-INLA’s,
+whose estimates include an offset that depends on its integration design
+(see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
