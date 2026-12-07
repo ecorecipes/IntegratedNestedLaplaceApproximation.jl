@@ -120,3 +120,32 @@ end
     @test count(failed) > 40
     @test Float64.(iid.cpo.cpo[failed]) ≈ Float64.(iid.gcpo.gcpo[failed]) rtol = 1e-10
 end
+
+# Compact CPOs that R-INLA leaves unflagged although the regularisation of the
+# leave-one-out density shapes them. With an effect for each count, the
+# densities of the largest counts are bumps in the likelihood's tail (as for
+# the counts of 14 and 15 of the horseshoe crabs' satellites, whose data are
+# GPL-licensed): CPOs about 1000 times too small. With Gaussian responses each
+# with its own effect and little noise, the regularisation cuts the densities'
+# tails off: CPOs too large. ExactNumerics flags them and takes the Gaussian
+# approximation's values, GCPO's; with more noise, nothing changes.
+@testset "Compact CPOs that the regularisation shapes: flagged, the Gaussian approximation's" begin
+    df = DataFrame(y = repeat([0, 0, 1, 0, 3, 0, 7, 0, 0, 12], 6) .+ repeat([0, 1, 0, 2, 0, 0]; inner = 10),
+                   x = repeat(0.1:0.1:1.0, 6), obs = 1:60)
+    iid = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), df; family = Poisson(), cpo = true, gcpo = GCPOOptions())
+    largest = findall(>=(12), df.y)
+    cpo, gcpo = Float64.(iid.cpo.cpo), Float64.(iid.gcpo.gcpo)
+    @test all(>(0), iid.cpo.failure[largest])
+    @test all(isfinite, cpo[largest])
+    @test cpo[largest] ≈ gcpo[largest] rtol = 1e-10
+    i = 1:40
+    gauss = DataFrame(x = sin.(1.7 .* i), obs = i)
+    gauss.y = 1 .+ 0.5 .* gauss.x .+ 1.2 .* sin.(2.3 .* i .+ 0.4) .+ 0.2 .* cos.(5.1 .* i)
+    gaussian(precision) = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), gauss; cpo = true, gcpo = GCPOOptions(),
+                               family = Likelihood(Normal; precision = (initial = log(precision), fixed = true)))
+    tight = gaussian(25.0)
+    @test all(>(0), tight.cpo.failure)
+    @test Float64.(tight.cpo.cpo) ≈ Float64.(tight.gcpo.gcpo) rtol = 1e-8
+    loose = gaussian(2.0)
+    @test all(iszero, loose.cpo.failure)
+end
