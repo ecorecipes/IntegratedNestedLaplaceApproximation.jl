@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-07)
 
 Since 0.1.0 the package also covers three more R packages:
 

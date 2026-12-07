@@ -1,6 +1,6 @@
 name = "IntegratedNestedLaplaceApproximation"
 uuid = "85fe83b3-6bc7-4461-b4cd-47c95b0b0695"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Simon Frost and contributors"]
 
 [deps]
