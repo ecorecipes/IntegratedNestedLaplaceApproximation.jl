@@ -71,7 +71,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -171,7 +172,7 @@ summary(fits$`negative binomial`)
 ```
 
     Time used:
-        Pre = 0.564, Running = 0.632, Post = 0.0259, Total = 1.22 
+        Pre = 0.377, Running = 0.63, Post = 0.0243, Total = 1.03 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.309 0.576     -1.442   -0.309      0.821 -0.309   0
@@ -285,15 +286,26 @@ knitr::kable(criteria_table, digits = 1)
 Every overdispersed model beats the Poisson by far, by 69 to 88 in the
 log marginal likelihood and, the observation-level effect apart, by
 about 170 to 185 in WAIC. Among them the generalised Poisson has the
-best marginal likelihood and WAIC, by about 7 to 10, while the negative
-binomial, the mixture and the generalised Poisson have nearly the same
-logarithmic score, and the gamma-count a slightly worse one. The
-observation-level effect is not comparable on WAIC or CPOs: each count
-dominates its own effect, so its WAIC conditions on it, and its CPOs,
-computed from the fit to all the data, fail; [vignette
-09](../../09_model_criteria/R/09_model_criteria.qmd) explains why. Its
-marginal likelihood, which is valid, is the worst of the overdispersed
-models.
+best marginal likelihood and WAIC, by about 7 to 10 and 10 to 12, while
+by R-INLA’s CPOs the negative binomial, the mixture and the generalised
+Poisson have nearly the same logarithmic score, and the gamma-count a
+worse one. R-INLA flags none of these CPOs, but some are wrong, as the
+Julia vignette’s refits without each observation show: the generalised
+Poisson’s CPO of the 7 satellites of crab 165 is 200 times too small,
+and the gamma-count’s, from probabilities that R-INLA clamps at
+$2^{-23}$, are biased (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
+With the Julia vignette’s refits their logarithmic scores are 376.4 and
+382.3: the generalised Poisson is the best by this criterion too.
+`inla.cpo`, which should refit them, cannot: in R-INLA’s default compact
+mode its refits keep the observation ([R-INLA bug
+095](https://github.com/ecorecipes/r-inla/tree/fix/095-inla-cpo-compact-mode)).
+The observation-level effect is not comparable on WAIC: each count
+dominates its own effect, so its WAIC conditions on it. Its CPOs,
+computed from the fit to all the data, fail (R-INLA flags 171 of them);
+[vignette 09](../../09_model_criteria/R/09_model_criteria.qmd) explains
+why. Its marginal likelihood, which is valid, is the worst of the
+overdispersed models.
 
 <a href="#fig-frequencies" class="quarto-xref">Figure 1</a> compares the
 numbers of females with each count of satellites with those the Poisson
@@ -523,7 +535,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

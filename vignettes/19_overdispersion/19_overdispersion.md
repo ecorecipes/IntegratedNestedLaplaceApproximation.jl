@@ -208,7 +208,7 @@ dispersion = reduce(vcat, [DataFrame(model = name, parameter = fit.summary_hyper
 |---:|:---|:---|---:|---:|---:|
 |  | String | String | Float64 | Float64 | Float64 |
 | 1 | negative binomial | size for the nbinomial observations (1/overdispersion) | 1.02262 | 0.712953 | 1.43971 |
-| 2 | Poisson-gamma mixture | Precision for the LogGamma mix | 1.01127 | 0.721671 | 1.38985 |
+| 2 | Poisson-gamma mixture | Precision for the LogGamma mix | 0.979656 | 0.681681 | 1.38033 |
 | 3 | generalised Poisson | Overdispersion for gpoisson | 1.0992 | 0.772771 | 1.53639 |
 | 4 | gamma-count | Alpha parameter for Gammacount observations | 0.131211 | 0.0580601 | 0.217753 |
 | 5 | observation-level effect | Precision for obs | 1.02344 | 0.654303 | 1.53049 |
@@ -246,44 +246,56 @@ criteria_table(fits)
 |     | String                   |  Float64 | Float64 | Float64 |   Float64 |    Int64 |
 |   1 | Poisson                  | -487.756 | 935.778 | 22.3303 |   468.428 |        0 |
 |   2 | negative binomial        | -409.888 | 761.781 | 7.87921 |   381.027 |        0 |
-|   3 | Poisson-gamma mixture    |  -408.08 | 761.247 | 7.62597 |   380.753 |        0 |
-|   4 | generalised Poisson      | -400.104 | 752.268 | 9.40498 |   381.869 |        0 |
-|   5 | gamma-count              | -406.923 | 763.436 | 9.01211 |   862.951 |      129 |
-|   6 | observation-level effect | -419.325 | 694.565 | 90.3997 |   3517.42 |      171 |
+|   3 | Poisson-gamma mixture    | -407.868 | 761.579 | 7.71222 |   380.926 |        0 |
+|   4 | generalised Poisson      | -400.104 | 752.268 | 9.40498 |   376.374 |        1 |
+|   5 | gamma-count              | -406.923 | 763.436 | 9.01211 |   382.043 |      129 |
+|   6 | observation-level effect | -419.325 | 694.565 | 90.3997 |   382.109 |      173 |
 
 </div>
 
-The default numerics flag 129 of the gamma-count model’s CPOs: computed
-from the fit to all the data, they are poor approximations here.
+The default numerics flag 129 of the gamma-count model’s CPOs, one of
+the generalised Poisson’s and all 173 of the observation-level effect’s:
+computed from the fit to all the data, they are poor approximations
+here, and the fit takes instead the leave-one-out CPOs of its Gaussian
+approximation, those of GCPO for groups of one observation (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
 `refit_cpo` (R-INLA’s `inla.cpo`) refits the model without each flagged
 observation and replaces them:
 
 ``` julia
-fits[5] = "gamma-count" => refit_cpo(last(fits[5]))
-criteria_table(fits)[5, :]
+for k in 4:6
+    fits[k] = first(fits[k]) => refit_cpo(last(fits[k]))
+end
+criteria_table(fits)[4:6, :]
 ```
 
-<div><div style = "float: left;"><span>DataFrameRow (6 columns)</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+<div><div style = "float: left;"><span>3×6 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | model       |     mlik |    WAIC |  p_WAIC | log_score | failures |
-|----:|:------------|---------:|--------:|--------:|----------:|---------:|
-|     | String      |  Float64 | Float64 | Float64 |   Float64 |    Int64 |
-|   5 | gamma-count | -406.923 | 763.436 | 9.01211 |   382.307 |        0 |
+| Row | model                    |     mlik |    WAIC |  p_WAIC | log_score | failures |
+|----:|:-------------------------|---------:|--------:|--------:|----------:|---------:|
+|     | String                   |  Float64 | Float64 | Float64 |   Float64 |    Int64 |
+|   1 | generalised Poisson      | -400.104 | 752.268 | 9.40498 |   376.373 |        0 |
+|   2 | gamma-count              | -406.923 | 763.436 | 9.01211 |   382.307 |        0 |
+|   3 | observation-level effect | -419.325 | 694.565 | 90.3997 |   386.429 |        0 |
 
 </div>
 
+The refits change the logarithmic scores of the generalised Poisson and
+gamma-count models by less than 0.3, but that of the observation-level
+effect by 4.3.
+
 Every overdispersed model beats the Poisson by far, by 68 to 88 in the
 log marginal likelihood and, the observation-level effect apart, by
-about 170 to 185 in WAIC. Among them the generalised Poisson has the
-best marginal likelihood and WAIC, by about 7 to 10, while the negative
-binomial, the mixture and the generalised Poisson have nearly the same
-logarithmic score, and the gamma-count a slightly worse one. The
-observation-level effect is not comparable on WAIC or CPOs: each count
-dominates its own effect, so its WAIC conditions on it, and its CPOs,
-computed from the fit to all the data, fail; [vignette
-09](../09_model_criteria/09_model_criteria.qmd) explains why, and how
-refits check them. Its marginal likelihood, which is valid, is the worst
-of the overdispersed models.
+about 170 to 185 in WAIC. Among them the generalised Poisson is the best
+by all three criteria, by about 7 to 10 in the marginal likelihood, 9 to
+11 in WAIC and 4.5 to 6 in the logarithmic score; the negative binomial
+and the mixture have nearly the same scores, and the gamma-count
+slightly worse ones. The observation-level effect is not comparable on
+WAIC: each count dominates its own effect, so its WAIC conditions on it.
+Its CPOs, computed from the fit to all the data, all fail, but refits
+give its logarithmic score, the worst of the overdispersed models’;
+[vignette 09](../09_model_criteria/09_model_criteria.qmd) explains why.
+Its marginal likelihood is the worst too.
 
 <a href="#fig-frequencies" class="quarto-xref">Figure 1</a> compares the
 numbers of females with each count of satellites with those the Poisson
@@ -357,21 +369,23 @@ vcat(fit_nb.summary_hyperpar[:, [:name, :mean, :sd, Symbol("0.5quant")]],
 |---:|:---|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 |
 | 1 | size for the nbinomial observations (1/overdispersion) | 1.02262 | 0.186153 | 1.00383 |
-| 2 | Precision for the LogGamma mix | 1.04667 | 0.177969 | 1.03959 |
+| 2 | Precision for the LogGamma mix | 1.02262 | 0.186153 | 1.00383 |
 
 </div>
 
 ``` julia
-maximum(abs.(mixture.summary_fixed.mean .- fit_nb.summary_fixed.mean) ./ fit_nb.summary_fixed.sd)
+(fixed_effects = maximum(abs.(mixture.summary_fixed.mean .- fit_nb.summary_fixed.mean) ./ fit_nb.summary_fixed.sd),
+ mlik = mixture.mlik.integration - fit_nb.mlik.integration)
 ```
 
-    0.01987470471991472
+    (fixed_effects = 5.751206434153509e-8, mlik = -1.099351720768027e-9)
 
-The fixed effects agree to within 0.02 posterior standard deviations,
-but the precision’s posterior mean, about 1.05, is above the size’s,
-about 1.02: the default numerics’ adaptive quadrature of the log-gamma
-mixture is less accurate at precisions near 1 than the negative
-binomial’s closed form.
+The error is small here: the precision’s posterior is the size’s, the
+fixed effects agree to within 1e-7 posterior standard deviations, and
+the log marginal likelihoods to 1e-8. R-INLA’s quadrature of the mixture
+is coarser: in the R vignette the fixed effects differ by up to 0.016
+posterior standard deviations, and the precision’s posterior mean is
+1.016 against the size’s 1.023.
 
 Unlike an observation-level `IID` effect, the mixture keeps the effect
 inside the likelihood, so its CPOs and WAIC are those of an ordinary
@@ -513,14 +527,13 @@ forked one by up to 0.026 posterior standard deviations in this fit,
 through a fix that the R vignette’s section “Official and forked R-INLA”
 names. The default numerics differ from R-INLA by less than 0.003
 posterior standard deviations here, as in the Poisson, negative binomial
-and observation-level fits of the crab data; by up to 0.25 in the
-mixtures, whose integral the default numerics compute less accurately,
-and 0.1 in the gamma-count model. In the salmonella fits the upper
-quantiles of the dispersion parameters, whose posteriors have long upper
-tails, differ by up to 1.1. The default numerics’ log marginal
-likelihoods are 0.35 to 0.4 below R-INLA’s (0.6 for the mixtures), as
-R-INLA’s estimate includes an offset that depends on its integration
-design (see [numerics and
+and observation-level fits of the crab data; by up to 0.07 in the
+mixtures, whose integral R-INLA computes less accurately, and 0.1 in the
+gamma-count model. In the salmonella fits the upper quantiles of the
+dispersion parameters, whose posteriors have long upper tails, differ by
+up to 1.1. The default numerics’ log marginal likelihoods are 0.35 to
+0.41 below R-INLA’s, as R-INLA’s estimate includes an offset that
+depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -533,8 +546,8 @@ In this vignette we:
     generalised Poisson, gamma-count and observation-level effect models
     to the numbers of satellites.
 3.  Compared them by marginal likelihood, WAIC and CPOs, refitting the
-    gamma-count model for its unreliable CPOs, and by the frequencies of
-    the counts they predict.
+    models for their unreliable CPOs, and by the frequencies of the
+    counts they predict.
 4.  Showed that `Mix` with a log-gamma effect reproduces the negative
     binomial, and looked at the PC prior of its size.
 5.  Fitted the overdispersed dose–response of the salmonella assay.
