@@ -71,11 +71,8 @@ vignette](R/07_scaling_igmrf.qmd) fits the same models with R-INLA.
 
 ``` julia
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: scale_model_internal
 using CSV, DataFrames, Plots, SparseArrays, Statistics
 ```
-
-`scale_model_internal` is public, but not exported.
 
 ## Data
 
@@ -265,6 +262,16 @@ sort(collect(keys(smooth_fits)))
      "unscaled_0.01"
      "unscaled_1"
      "unscaled_10"
+
+The cell hides a warning: for the unscaled walk at spacing 0.01, the
+Laplace approximation failed at two of the 45 points of the integration
+design, which the package leaves out. Both are at the edge of the
+design, where the precision of $f$ is about $e^{12.7}$ and the posterior
+density is about $e^{-12}$ times that at the mode, so that leaving them
+out changes nothing visible. There the precision matrix of the latent
+field has entries of about $2 \times 10^{12}$, against the data’s
+precision of about 2, and its Cholesky factorisation can fail: another
+inconvenience of a model whose scale follows the units of its covariate.
 
 ## Results
 
@@ -676,38 +683,41 @@ comparison_table(munich_scaled, munich_scaled_compat, "munich_scaled")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Gute_Wohnlage | 0.83117 (0.1064) | 0.83118 (0.1064) | 0.83118 (0.1064) | 0.83118 (0.1064) |
+| Gute_Wohnlage | 0.83117 (0.1064) | 0.83115 (0.1065) | 0.83118 (0.1064) | 0.83115 (0.1065) |
 | Beste_Wohnlage | 1.7997 (0.3027) | 1.7997 (0.3027) | 1.7997 (0.3027) | 1.7997 (0.3027) |
-| Keine_Wwv | -1.735 (0.2692) | -1.735 (0.2692) | -1.735 (0.2692) | -1.735 (0.2692) |
-| Keine_Zh | -1.3067 (0.1874) | -1.3067 (0.1874) | -1.3067 (0.1874) | -1.3067 (0.1874) |
-| Kein_Badkach | -0.47772 (0.1149) | -0.47766 (0.1149) | -0.47766 (0.1149) | -0.47766 (0.1149) |
-| Besond_Bad | 0.63237 (0.1591) | 0.63247 (0.1591) | 0.63247 (0.1591) | 0.63247 (0.1591) |
-| Gehobene_Kueche | 1.2001 (0.1733) | 1.2001 (0.1733) | 1.2001 (0.1733) | 1.2001 (0.1733) |
-| zim1 | 7.5733 (0.2499) | 7.574 (0.2499) | 7.574 (0.2499) | 7.574 (0.2499) |
-| zim2 | 7.8133 (0.1845) | 7.8145 (0.1845) | 7.8145 (0.1845) | 7.8145 (0.1845) |
-| zim3 | 7.6433 (0.1676) | 7.6443 (0.1675) | 7.6443 (0.1675) | 7.6443 (0.1675) |
-| zim4 | 7.201 (0.1865) | 7.2019 (0.1864) | 7.2019 (0.1864) | 7.2019 (0.1864) |
-| zim5 | 6.9466 (0.3132) | 6.9474 (0.3132) | 6.9474 (0.3132) | 6.9474 (0.3132) |
-| zim6 | 5.7462 (0.5107) | 5.7468 (0.5107) | 5.7468 (0.5107) | 5.7468 (0.5107) |
-| Precision for the Gaussian observations | 0.26709 (0.00903) | 0.26712 (0.009029) | 0.26712 (0.009029) | 0.26712 (0.009029) |
-| Precision for location | 3.9386 (1.541) | 3.9346 (1.536) | 3.9346 (1.536) | 3.9346 (1.536) |
-| Precision for year | 1.3307 (0.9207) | 1.3246 (0.8994) | 1.3246 (0.8994) | 1.3246 (0.8994) |
-| Precision for floor_size | 0.45489 (0.3403) | 0.45747 (0.3473) | 0.45745 (0.3472) | 0.45747 (0.3473) |
-| log marginal likelihood | -5593.90 | -5596.11 | -5596.11 | -5596.11 |
+| Keine_Wwv | -1.735 (0.2692) | -1.7349 (0.2692) | -1.735 (0.2692) | -1.7349 (0.2692) |
+| Keine_Zh | -1.3067 (0.1874) | -1.3068 (0.1874) | -1.3067 (0.1874) | -1.3068 (0.1874) |
+| Kein_Badkach | -0.47772 (0.1149) | -0.47755 (0.1149) | -0.47766 (0.1149) | -0.47755 (0.1149) |
+| Besond_Bad | 0.63237 (0.1591) | 0.63261 (0.1591) | 0.63247 (0.1591) | 0.63261 (0.1591) |
+| Gehobene_Kueche | 1.2001 (0.1733) | 1.2 (0.1733) | 1.2001 (0.1733) | 1.2 (0.1733) |
+| zim1 | 7.5733 (0.2499) | 7.5746 (0.2498) | 7.574 (0.2499) | 7.5746 (0.2498) |
+| zim2 | 7.8133 (0.1845) | 7.815 (0.1845) | 7.8145 (0.1845) | 7.815 (0.1845) |
+| zim3 | 7.6433 (0.1676) | 7.6453 (0.1675) | 7.6443 (0.1675) | 7.6453 (0.1675) |
+| zim4 | 7.201 (0.1865) | 7.2029 (0.1864) | 7.2019 (0.1864) | 7.2029 (0.1864) |
+| zim5 | 6.9466 (0.3132) | 6.9483 (0.3132) | 6.9474 (0.3132) | 6.9483 (0.3132) |
+| zim6 | 5.7462 (0.5107) | 5.7478 (0.5107) | 5.7468 (0.5107) | 5.7478 (0.5107) |
+| Precision for the Gaussian observations | 0.26709 (0.00903) | 0.26717 (0.009026) | 0.26712 (0.009029) | 0.26717 (0.009026) |
+| Precision for location | 3.9386 (1.541) | 3.9343 (1.542) | 3.9346 (1.536) | 3.9343 (1.542) |
+| Precision for year | 1.3307 (0.9207) | 1.3192 (0.8855) | 1.3246 (0.8994) | 1.3192 (0.8855) |
+| Precision for floor_size | 0.45489 (0.3403) | 0.45615 (0.342) | 0.45745 (0.3472) | 0.45615 (0.342) |
+| log marginal likelihood | -5593.90 | -5596.12 | -5596.11 | -5596.12 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, these two
 and the other twelve. The official build differs from the forked one by
-less than 1e-4 posterior standard deviations, through a fix that the R
+up to 0.2 posterior standard deviations, through two fixes that the R
 vignette’s section “Official and forked R-INLA” names. The default
 numerics compute the generalised variances and the scaling constants
 exactly, where R-INLA adds a small ridge to the structure matrix (so
 that its `inla.scale.model` gives the random walk of second order on 100
 nodes a generalised variance of 1691 rather than 1713). They differ from
-R-INLA by up to 0.03 posterior standard deviations for the simulated
-function, and by up to 0.4 for the rents, in the upper tails of the
-precisions’ marginals. Their log marginal likelihoods are 0.45 and 2.2
-above R-INLA’s, as R-INLA’s estimate includes an offset that depends on
-its integration design (see [numerics and
+R-INLA by up to 0.04 posterior standard deviations for the simulated
+function, and by up to 0.7 for the rents, in the upper tails of the
+precisions’ marginals. The largest is in the heavy upper tail of the
+unscaled model’s precision of the year effect, whose 97.5% quantile is
+618 here, 628 with R-INLA’s official build and 756 with the forked one.
+Their log marginal likelihoods are 0.45 to 0.48 and 2.2 above R-INLA’s,
+as R-INLA’s estimate includes an offset that depends on its integration
+design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -75,8 +75,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -557,11 +560,22 @@ differences <- t(sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-The differences are tiny, below 1e-4 posterior standard deviations. As
-refits with the official program plus one fix show, they all come from
-the fix of the skewness correction of the hyperparameters' standard
-deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+As refits with the official program plus one fix and with earlier
+forks show, the differences come from two fixes. The fix of the skewness
+correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the fits by less than 1e-4 posterior standard deviations. The
+rest comes from the fix of the log posterior of the hyperparameters for
+Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+R-INLA computes it from the likelihood's expansion about zero, whose
+terms cancel and lose digits; the fix takes the log densities at the
+mode, the same in exact arithmetic. The lost digits change the simulated
+function's fits by less than 0.006 posterior standard deviations, and
+the rents' by up to 0.2, most of all for the unscaled model, where the
+precision of the year effect has a heavy upper tail: its posterior
+standard deviation is 147 with the official build and 187 with the
+forked one.
 
 ## Summary
 
