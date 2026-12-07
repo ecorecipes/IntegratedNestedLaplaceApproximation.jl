@@ -68,12 +68,8 @@ vignette](R/16_crossed_effects.qmd) fits the same model with R-INLA.
 
 ``` julia
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: Distributions
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
-
-Distributions.jl, which the package uses, gives the Student $t$
-distribution below.
 
 ## Data
 
@@ -197,7 +193,7 @@ with $a_1 = 1$ (two degrees of freedom) and $a_2 = 0.622$, it lies
 between 0.1 and 10 with probability 0.9:
 
 ``` julia
-exp.(quantile.(Distributions.TDist(2), [0.05, 0.95]) .* sqrt(0.622))
+exp.(quantile.(TDist(2), [0.05, 0.95]) .* sqrt(0.622))
 ```
 
     2-element Vector{Float64}:
@@ -382,11 +378,11 @@ $\kappa^{-1/2}$ for each precision $\kappa$; the correlations are
 hyperparameters themselves:
 
 ``` julia
+sd_marginal(fit, name) = transform_marginal(t -> 1 / sqrt(t), fit.marginals_hyperpar[name])
 function sd_summary(fit)
     precisions = filter(startswith("Precision"), fit.summary_hyperpar.name)
     rows = map(precisions) do name
-        s = transform_marginal(t -> exp(-t / 2),
-                               fit.internal_marginals_hyperpar[replace(name, "Precision" => "Log precision")])
+        s = sd_marginal(fit, name)
         (name = replace(name, "Precision" => "SD"), mean = mean(s), sd = std(s), lower = quantile(s, 0.025),
          median = quantile(s, 0.5), upper = quantile(s, 0.975))
     end
@@ -523,8 +519,7 @@ function inla_density(fit, name)
         return x, pdf.(Ref(fit.marginals_hyperpar[name]), x)
     end
     x = range(0.01, 3; length = 300)
-    internal = fit.internal_marginals_hyperpar[replace(name, "SD" => "Log precision")]
-    return x, pdf.(Ref(internal), -2 .* log.(x)) .* 2 ./ x
+    return x, pdf.(Ref(sd_marginal(fit, replace(name, "SD" => "Precision"))), x)
 end
 hyper_names = mcmc_summary.name[6:end]
 panels = map(enumerate(hyper_names)) do (k, name)
