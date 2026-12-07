@@ -76,7 +76,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -631,7 +632,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -658,30 +659,35 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| hotel | 2.1e-06 | 1.8e-07 | 4.0e-06 |
-| harmonics | 7.0e-07 | 3.5e-07 | 1.6e-05 |
-| hours_days | -4.8e-05 | 2.4e-06 | 1.9e-05 |
-| profiles | -3.5e-06 | 1.5e-06 | 1.6e-05 |
-| correlated_profiles | 1.0e-05 | 1.9e-06 | 2.4e-05 |
-| dynamic | -2.1e-08 | 6.6e-09 | 2.9e-07 |
-| static | -6.3e-06 | 5.1e-08 | 1.1e-06 |
-| ar1c | 7.0e-01 |  | 2.5e-02 |
+| hotel | 9.3e-05 | 1.8e-05 | 3.5e-04 |
+| harmonics | -1.7e-02 | 2.2e-03 | 5.8e-02 |
+| hours_days | 8.9e-03 | 1.0e-02 | 1.8e-02 |
+| profiles | 5.3e-02 | 4.3e-03 | 6.5e-02 |
+| correlated_profiles | -1.7e-02 | 1.7e-02 | 7.6e-02 |
+| dynamic | -3.2e-06 | 1.7e-06 | 2.5e-05 |
+| static | 6.6e-06 | 8.6e-07 | 1.1e-06 |
+| ar1c | 6.9e-01 |  | 6.2e-04 |
 
-The differences are small, at most 2.4e-5 posterior standard deviations,
-except for the AR(1) model with covariates. They come from the fix of a
+The traffic models differ by up to 0.08 posterior standard deviations,
+in their hyperparameters, and the hotel model by 4e-4, through the fix
+of the log posterior of the hyperparameters for Gaussian data ([R-INLA
+bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the official build takes it from the likelihood’s expansion about zero,
+whose terms, about $\kappa \sum y^2 / 2$ for the noise’s precision
+$\kappa$, here in the tens of thousands, cancel and lose digits, so that
+its optimiser stops at a slightly different mode. The dynamic and static
+regressions differ by at most 2.5e-5, through that fix and the fix of a
 stale starting value of the skewness correction ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program plus that fix reproduces the forked build’s fits.
-The AR(1) model with covariates differs by 0.025 posterior standard
-deviations in its hyperparameters and by 0.70 in the log marginal
-likelihood, through the default prior of its correlation, a PC prior
-(`pc.cor0`) whose density misses a factor ½ in the official build
-([R-INLA bug
-028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)):
-its log marginal likelihood is larger by about $\log 2$, and its
-optimiser stops at a slightly different mode. With a normal prior on the
-correlation instead, the two builds agree as closely as for the other
-models.
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves the other models by up to 2.4e-5. The AR(1) model with
+covariates has a log marginal likelihood larger by 0.69, about $\log 2$,
+through the default prior of its correlation, a PC prior (`pc.cor0`)
+whose density misses a factor ½ in the official build ([R-INLA bug
+028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)).
+The constant does not change the posterior, and the builds’
+hyperparameters differ by 6e-4 posterior standard deviations; without
+fix 131 the constant moved the forked build’s optimiser, by 0.025.
 
 ## Summary
 
