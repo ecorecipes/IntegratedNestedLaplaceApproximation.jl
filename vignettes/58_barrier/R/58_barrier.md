@@ -84,7 +84,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -432,7 +433,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -462,17 +463,24 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 
 |                         | stationary | barrier |
 |:------------------------|-----------:|--------:|
-| log marginal likelihood |   -2.8e-07 | 2.2e-07 |
-| fixed effects (sd)      |    1.8e-08 | 1.1e-08 |
-| hyperparameters (sd)    |    1.2e-07 | 1.6e-07 |
+| log marginal likelihood |    1.9e-06 | 4.2e-08 |
+| fixed effects (sd)      |    2.9e-06 | 1.2e-06 |
+| hyperparameters (sd)    |    1.2e-05 | 7.3e-06 |
 
-The differences are tiny, and one fix explains them: the skewness
-correction of the hyperparameters’ standard deviations starts one of its
-evaluations of their posterior from a stale latent field ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-The official program plus that fix reproduces the forked build’s fits.
-The forked fmesher builds the same mesh, of 2624 nodes, and neither
-build has INLAspacetime, so both use R-INLA’s own Barrier model.
+The differences are tiny, and two fixes explain them. The forked build
+takes the log posterior of the hyperparameters for Gaussian data from
+the log densities at the mode, where the official build sums an
+expansion whose terms cancel and lose digits ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+which moves the fits by up to 1.2e-5 posterior standard deviations; and
+the official build’s skewness correction of the hyperparameters’
+standard deviations starts one of its evaluations of their posterior
+from a stale latent field ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves them by less than 2e-7. The official program plus fix 123
+reproduces the fits of the forked build without fix 131. The forked
+fmesher builds the same mesh, of 2624 nodes, and neither build has
+INLAspacetime, so both use R-INLA’s own Barrier model.
 
 ## Summary
 
