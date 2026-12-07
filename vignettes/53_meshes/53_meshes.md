@@ -665,19 +665,19 @@ comparison_table(last(fits[5]), fit_compat, "mesh5")
 |:---|---:|---:|---:|---:|
 | beta0 | 9.529 (0.7203) | 9.5294 (0.7174) | 9.5294 (0.7174) | 9.5294 (0.7174) |
 | Precision for the Gaussian observations | 2.8059 (0.4547) | 2.807 (0.4541) | 2.807 (0.4541) | 2.807 (0.4541) |
-| Range for i | 0.37979 (0.09243) | 0.37994 (0.09262) | 0.37994 (0.09262) | 0.37994 (0.09262) |
+| Range for i | 0.37979 (0.09243) | 0.37994 (0.09261) | 0.37994 (0.09262) | 0.37994 (0.09261) |
 | Stdev for i | 1.9674 (0.2997) | 1.9673 (0.299) | 1.9673 (0.299) | 1.9673 (0.299) |
 | log marginal likelihood | -303.02 | -304.32 | -304.32 | -304.32 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit, as it does
 on the other five meshes. The official build differs from it by at most
-1e-5 posterior standard deviations, through the fix that the R
-vignette’s section “Official and forked R-INLA” names. The default
-numerics differ by up to about 4e-3 posterior standard deviations, in
-the summaries that R-INLA computes from tabulated marginals and the
-package exactly, and their log marginal likelihood is 1.3 above
-R-INLA’s, whose estimate includes an offset that depends on its
-integration design (see [numerics and
+$1.4 \times 10^{-4}$ posterior standard deviations, through the fixes
+that the R vignette’s section “Official and forked R-INLA” names. The
+default numerics differ by up to about 4e-3 posterior standard
+deviations, in the summaries that R-INLA computes from tabulated
+marginals and the package exactly, and their log marginal likelihood is
+1.3 above R-INLA’s, whose estimate includes an offset that depends on
+its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
