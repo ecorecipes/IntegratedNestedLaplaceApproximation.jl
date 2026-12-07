@@ -336,8 +336,14 @@ function log_parity(what, gap, tol)
         println(io, join(sets, " / "), "\t", caller, "\t", what, "\t", gap, "\t", tol)
     end
 end
-# Whether a standalone comparison's gap is within its tolerance (logged).
-within(what, gap, tol) = (log_parity(what, gap, tol); PARITY_MEASURE || gap <= tol)
+# Whether a standalone comparison's gap is within its tolerance (logged); a
+# gap beyond it is reported, with what it compares and its tolerance.
+function within(what, gap, tol)
+    log_parity(what, gap, tol)
+    (PARITY_MEASURE || gap <= tol) && return true
+    @error "Parity gap beyond its tolerance" what gap tol
+    return false
+end
 
 # The largest differences between a summary table and a golden data frame,
 # over the golden's columns but `ID` (which must be equal): in R-INLA's

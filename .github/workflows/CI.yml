@@ -15,6 +15,11 @@ on:
         description: 'Only these test files and directories (INLA_TEST_FILES, e.g. "spde bru"); all if empty'
         required: false
         default: ''
+      parity_log:
+        description: 'Print each standalone comparison with its gap and tolerance (INLA_PARITY_LOG), to measure tolerances'
+        type: boolean
+        required: false
+        default: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -73,6 +78,11 @@ jobs:
         run: julia --color=yes --startup-file=no ci/test_standalone.jl
         env:
           INLA_TEST_FILES: ${{ inputs.test_files }}
+          INLA_PARITY_LOG: ${{ inputs.parity_log && format('{0}/parity.tsv', runner.temp) || '' }}
+      - name: The standalone comparisons' gaps and tolerances
+        if: ${{ always() && inputs.parity_log }}
+        shell: bash
+        run: julia --startup-file=no -e 'p = joinpath(ENV["RUNNER_TEMP"], "parity.tsv"); isfile(p) && print(read(p, String))'
   companion:
     name: With INLACompatGPL (R-INLA parity), macos-26
     # The parity suite: bit for bit with the goldens of R-INLA's official
@@ -93,3 +103,5 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           coverage: false   # instrumentation would double the suite's time
+        env:
+          INLA_TEST_FILES: ${{ inputs.test_files }}

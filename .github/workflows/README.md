@@ -38,8 +38,12 @@ show in the run without failing it, until it has passed for a while.
 
 A dispatched run (`gh workflow run CI --ref <branch> -f test_files="spde
 bru"`) runs only the given test files and directories (`INLA_TEST_FILES`),
-and each job prints the runner's CPU (`versioninfo()`), on which x86-64's
-BLAS kernels and SIMD widths depend.
+in every job, and each standalone job prints the runner's CPU
+(`versioninfo()`), on which x86-64's BLAS kernels and SIMD widths depend.
+With `-f parity_log=true`, the standalone jobs also print each of their
+comparisons with R-INLA's goldens, its gap and its tolerance
+(`INLA_PARITY_LOG`, `test/golden.jl`), to measure a tolerance on other
+CPUs; a comparison that fails reports its gap in any run.
 
 ## The owner's settings
 
