@@ -375,9 +375,9 @@ fit_st4.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for ID.area | 4.4314 | 0.861732 | 2.96074 | 4.35897 | 6.3243 | 4.22344 |
-| 2 | Precision for ID.year | 98.0762 | 69.086 | 21.0172 | 80.7781 | 277.054 | 52.1321 |
-| 3 | Precision for ID.area.year | 46.3305 | 8.19814 | 32.4727 | 45.5649 | 64.4933 | 44.029 |
+| 1 | Precision for ID.area | 4.4314 | 0.860703 | 2.96249 | 4.35902 | 6.32207 | 4.22354 |
+| 2 | Precision for ID.year | 97.8705 | 68.2937 | 21.2744 | 80.8635 | 274.642 | 52.5854 |
+| 3 | Precision for ID.area.year | 46.3303 | 8.19385 | 32.4837 | 45.5633 | 64.4874 | 44.0232 |
 
 </div>
 
@@ -548,7 +548,7 @@ DataFrame(model = collect(String.(keys(all_fits))), DIC = [f.dic.dic for f in al
 |   4 | S4     | 529.734 | 552.243 |
 |   5 | ST1    |  8480.2 |  8504.8 |
 |   6 | ST2    | 6201.25 | 6221.05 |
-|   7 | ST4    | 6725.45 |  6908.4 |
+|   7 | ST4    | 6725.44 | 6908.39 |
 
 </div>
 
@@ -607,9 +607,9 @@ comparison_table(fit_st4, fit_st4_compat, "ST4")
 | X4 | -0.068087 (0.007948) | -0.068087 (0.007948) | -0.068087 (0.007948) | -0.068087 (0.007948) |
 | X5 | 0.087929 (0.007859) | 0.087929 (0.007859) | 0.087929 (0.007859) | 0.087929 (0.007859) |
 | X6 | 0.043042 (0.006279) | 0.043042 (0.006279) | 0.043042 (0.006279) | 0.043042 (0.006279) |
-| Precision for ID.area | 4.4314 (0.8617) | 4.431 (0.8605) | 4.4311 (0.8614) | 4.4308 (0.8604) |
-| Precision for ID.year | 98.076 (69.09) | 98.102 (69.37) | 98.28 (69.9) | 98.377 (70.39) |
-| Precision for ID.area.year | 46.33 (8.198) | 46.337 (8.193) | 46.331 (8.198) | 46.335 (8.194) |
+| Precision for ID.area | 4.4314 (0.8607) | 4.431 (0.8605) | 4.4311 (0.8614) | 4.4308 (0.8604) |
+| Precision for ID.year | 97.871 (68.29) | 98.102 (69.37) | 98.28 (69.9) | 98.377 (70.39) |
+| Precision for ID.area.year | 46.33 (8.194) | 46.337 (8.193) | 46.331 (8.198) | 46.335 (8.194) |
 | log marginal likelihood | -4266.45 | -4267.75 | -4267.74 | -4267.75 |
 
 `INLACompat()` reproduces the forked build’s fits of S1, S2, S3 and ST1
@@ -628,10 +628,13 @@ from the forked one by at most $7.6 \times 10^{-7}$ posterior standard
 deviations in the unrestricted models, and by up to $7.1 \times 10^{-3}$
 in the restricted ones, through their weights, as the R vignette’s
 section “Official and forked R-INLA” explains. The default numerics
-differ from R-INLA by up to $2 \times 10^{-2}$ posterior standard
-deviations, in the standard deviation of ST4’s temporal precision, and
-their log marginal likelihoods are 1.3 above R-INLA’s, whose estimates
-include an offset that depends on the integration design.
+differ from R-INLA by up to $3 \times 10^{-2}$ posterior standard
+deviations, in the standard deviation of ST4’s temporal precision, with
+the constraints from their own fit of ST2 ($8 \times 10^{-3}$ with the
+forked build’s), and their log marginal likelihoods are 1.3 above
+R-INLA’s for the spatio-temporal models with random effects and 0.4
+below them for the spatial ones, as R-INLA’s estimates include an offset
+that depends on the integration design.
 
 ## Summary
 
