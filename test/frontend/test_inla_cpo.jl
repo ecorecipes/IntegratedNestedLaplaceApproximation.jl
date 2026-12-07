@@ -120,3 +120,62 @@ end
     @test count(failed) > 40
     @test Float64.(iid.cpo.cpo[failed]) ≈ Float64.(iid.gcpo.gcpo[failed]) rtol = 1e-10
 end
+
+# Compact CPOs that R-INLA leaves unflagged although the regularisation of the
+# leave-one-out density shapes them. With an effect for each count, the
+# densities of the largest counts are bumps in the likelihood's tail (as for
+# the counts of 14 and 15 of the horseshoe crabs' satellites, whose data are
+# GPL-licensed): CPOs about 1000 times too small. With Gaussian responses each
+# with its own effect and little noise, the regularisation cuts the densities'
+# tails off: CPOs too large. ExactNumerics flags them and takes the Gaussian
+# approximation's values, GCPO's; with more noise, nothing changes.
+@testset "Compact CPOs that the regularisation shapes: flagged, the Gaussian approximation's" begin
+    df = DataFrame(y = repeat([0, 0, 1, 0, 3, 0, 7, 0, 0, 12], 6) .+ repeat([0, 1, 0, 2, 0, 0]; inner = 10),
+                   x = repeat(0.1:0.1:1.0, 6), obs = 1:60)
+    iid = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), df; family = Poisson(), cpo = true, gcpo = GCPOOptions())
+    largest = findall(>=(12), df.y)
+    cpo, gcpo = Float64.(iid.cpo.cpo), Float64.(iid.gcpo.gcpo)
+    @test all(>(0), iid.cpo.failure[largest])
+    @test all(isfinite, cpo[largest])
+    @test cpo[largest] ≈ gcpo[largest] rtol = 1e-10
+    i = 1:40
+    gauss = DataFrame(x = sin.(1.7 .* i), obs = i)
+    gauss.y = 1 .+ 0.5 .* gauss.x .+ 1.2 .* sin.(2.3 .* i .+ 0.4) .+ 0.2 .* cos.(5.1 .* i)
+    gaussian(precision) = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), gauss; cpo = true, gcpo = GCPOOptions(),
+                               family = Likelihood(Normal; precision = (initial = log(precision), fixed = true)))
+    tight = gaussian(25.0)
+    @test all(>(0), tight.cpo.failure)
+    @test Float64.(tight.cpo.cpo) ≈ Float64.(tight.gcpo.gcpo) rtol = 1e-8
+    loose = gaussian(2.0)
+    @test all(iszero, loose.cpo.failure)
+end
+
+# refit_cpo for the families that are densities of the predictor
+# (loggammafrailty, iidlogitbeta): without the observation, the refit's
+# predictor of the shared effect, whose prior is nearly flat, is far wider than
+# that density (sd 48 against 0.08). Newton's first step from its mean
+# overshot by thousands, and the integral, scaled at the mean, 1000 below the
+# peak, overflowed (QuadGK's NaN). The safeguarded search finds the peak, and
+# the integrals agree with the trapezoidal rule.
+@isdefined(gaps_family_spec) || include(joinpath(@__DIR__, "..", "likelihoods", "family_goldens_gaps.jl"))
+@isdefined(links_gaps_family_spec) || include(joinpath(@__DIR__, "..", "likelihoods", "family_goldens_links_gaps.jl"))
+@testset "refit_cpo: predictor densities far narrower than the refit's predictor" begin
+    for (name, rows) in (("loggammafrailty", [71, 81]), ("iidlogitbeta_loga", [82]))
+        g, formula, df, kwargs = name == "loggammafrailty" ? gaps_family_spec(name) : links_gaps_family_spec(name)
+        fit = inla(formula, df; kwargs..., links_gaps_inla_options(name)..., cmin = 0, cpo = true)
+        c = refit_cpo(fit; idx = rows).cpo
+        @test all(isfinite, c.cpo[rows]) && all(>(0), c.cpo[rows]) && all(iszero, c.failure[rows])
+    end
+    INLA = IntegratedNestedLaplaceApproximation
+    for (ℓ, θ, m, s) in ((Likelihood(LogGammaFrailty), [4.994039267670311], -8.3875650059332, 48.43933598244672),
+                         (Likelihood(IIDLogitBeta; link = LogaLink(0.5)), [-0.22384829714383309, 1.212754990783353],
+                          140.34684102796405, 45.197886438436406))
+        t = INLA.ObservationTerm(ℓ, 0.0, 0.0, θ, NamedTuple(), 1.0, ExactNumerics())
+        v = INLA.predictive_cpo_pit(t, m, s, ExactNumerics())
+        h = 1e-3
+        logg = [t(x) - ((x - m) / s)^2 / 2 for x in -60:h:20]
+        top = maximum(logg)
+        @test v.failure == 0
+        @test v.cpo ≈ exp(top) / (s * sqrt(2π)) * h * sum(exp.(logg .- top)) rtol = 1e-8
+    end
+end

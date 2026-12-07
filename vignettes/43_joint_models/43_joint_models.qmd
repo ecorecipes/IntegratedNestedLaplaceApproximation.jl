@@ -73,7 +73,6 @@ and R-INLA.
 ```{julia}
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -212,20 +211,15 @@ vcat(association(fit_sre), association(fit_cs))
 
 The current value and the current slope enter the hazard through
 pseudo-observations, Gaussian observations of zero with a large fixed
-precision, that tie copies of the marker's linear predictor to it. The
-fits' DIC and WAIC, R-INLA's, include their likelihood; INLAjoint's,
-which the R vignette shows, leave it out, and so do these, which sum the
-local DIC and WAIC over the rows of the marker's and the event's
-likelihoods:
+precision, that tie copies of the marker's linear predictor to it.
+R-INLA's DIC and WAIC include their likelihood, whose terms dominate
+them. The fits report the criteria as INLAjoint does, as the R vignette
+shows them: over the marker's and the event's observations only
+(`inla(model; criteria = :all)` gives R-INLA's):
 
 ```{julia}
-function criteria(name, model, fit)
-    likelihoods = [model.parts.marker_likelihood; model.parts.event_likelihood]
-    observed = [!ismissing(f) && f in likelihoods for f in fit.dic.family]
-    (association = name, mlik = fit.mlik.integration, DIC = sum(skipmissing(fit.dic.local_dic[observed])),
-     WAIC = sum(skipmissing(fit.waic.local_waic[observed])))
-end
-DataFrame([criteria("SRE_ind", sre, fit_sre), criteria("CV", cv, fit_cv), criteria("CS", cs, fit_cs)])
+criteria(name, fit) = (association = name, mlik = fit.mlik.integration, DIC = fit.dic.dic, WAIC = fit.waic.waic)
+DataFrame([criteria("SRE_ind", fit_sre), criteria("CV", fit_cv), criteria("CS", fit_cs)])
 ```
 
 Shared random effects describe the same link less directly: the hazard
@@ -253,7 +247,7 @@ INLAjoint's `predict()` does [@rustand2026bayesian, sec. 4.3.1], but
 given the draw of the fixed effects too):
 
 ```{julia}
-pred = predict(Xoshiro(3), cv, fit_cv, new; horizon = 5, times = 0:0.25:5)
+pred = predict(Xoshiro(3), cv, fit_cv, new; times = 0:0.25:5)
 pred.longitudinal[in.(pred.longitudinal.time, Ref((3.25, 4.25))), :]
 ```
 
@@ -390,8 +384,9 @@ plot(panels...; layout = (1, 2), size = (700, 300))
 From year 3, the predicted risk of death by year 14 is about a third,
 with a wide interval; from year 8, after five more years of low
 bilirubin, it is under a tenth. INLAjoint's intervals in the R vignette,
-which count the fixed effects' uncertainty twice, are close to these
-here.
+which count the fixed effects' uncertainty twice and sum the hazards at
+the intervals' right ends (`rule = :right`), are close to these here,
+which integrate them by the trapezoid rule.
 
 ## Comparison with R-INLA
 

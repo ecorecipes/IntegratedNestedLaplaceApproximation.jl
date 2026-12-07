@@ -72,7 +72,6 @@ with INLAjoint and R-INLA.
 ```{julia}
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -172,8 +171,9 @@ The cumulative incidence functions follow from the hazards, draw by draw.
 untreated and a treated subject, from 400 draws of the joint posterior of
 the baselines and the treatment effects: for each draw, the log baseline
 hazard is interpolated linearly between its values at the cut-points,
-and the survival $\bar S$ and the cumulative incidences are sums over a
-grid of times (as INLAjoint's `predict()` computes them):
+and the survival $\bar S$ and the cumulative incidences are integrals
+over a grid of times, by the trapezoid rule (INLAjoint's `predict()` sums
+at the intervals' right ends instead, which `rule = :right` follows):
 
 ```{julia}
 scenarios = DataFrame(id = [1, 2], trt = [0, 1])
@@ -197,9 +197,9 @@ end
 plot(panels...; layout = (1, 2), size = (700, 300))
 ```
 
-By 4 years about 56% of the untreated have had the first event and 36%
+By 4 years about 57% of the untreated have had the first event and 37%
 the second; treatment shifts the events towards the first cause, to about
-80% and 15%. The cumulative incidences of a cause depend on the hazards of
+82% and 15%. The cumulative incidences of a cause depend on the hazards of
 both: treatment lowers the second cause's incidence through its own hazard
 and through the first's, which removes subjects from risk sooner.
 
@@ -283,21 +283,22 @@ $$
 where $e^{-\int_u^t h_{23}}$ is the probability of surviving from illness
 at time $u$ to time $t$. `predict` with `samples = true` returns the
 draws of the three hazards (outcomes `S_1` to `S_3`) on a grid of times,
-from which the probabilities are computed draw by draw:
+from which the probabilities are computed draw by draw, with the
+integrals by the trapezoid rule:
 
 ```{julia}
 times = range(0, 8; length = 161)
-pred = predict(Xoshiro(2), ms, fit_ms, scenarios; horizon = 8, times, samples = true, id = :id)
-Δt = [0; diff(times)]
+pred = predict(Xoshiro(2), ms, fit_ms, scenarios; times, samples = true, id = :id)
+integral(f) = cumsum([zeros(1, size(f, 2)); (f[1:(end - 1), :] .+ f[2:end, :]) ./ 2 .* diff(times)]; dims = 1)
 band(x) = (median = median.(eachrow(x)), lower = quantile.(eachrow(x), 0.025), upper = quantile.(eachrow(x), 0.975))
 probabilities = map(0:1) do trt
     h = map(1:3) do k
         rows = pred.hazard[(pred.hazard.id .== trt + 1) .& (pred.hazard.outcome .== "S_$k"), :]
         reduce(vcat, permutedims.(rows.samples))       # times × draws
     end
-    p11 = exp.(-cumsum((h[1] .+ h[2]) .* Δt; dims = 1))
-    H23 = cumsum(h[3] .* Δt; dims = 1)
-    p12 = exp.(-H23) .* cumsum(p11 .* h[1] .* Δt .* exp.(H23); dims = 1)
+    p11 = exp.(-integral(h[1] .+ h[2]))
+    H23 = integral(h[3])
+    p12 = exp.(-H23) .* integral(p11 .* h[1] .* exp.(H23))
     (healthy = band(p11), ill = band(p12), dead = band(1 .- p11 .- p12))
 end
 k = findfirst(==(4), times)
@@ -321,9 +322,9 @@ plot(panels...; layout = (1, 2), size = (700, 300))
 ```
 
 At 4 years, an untreated subject is healthy with probability about 0.05,
-ill with probability about 0.43 and dead with probability about 0.52; a
-treated subject is far more likely to be ill, about 0.77, and less likely
-to be dead, about 0.23. Treatment makes illness more likely but death
+ill with probability about 0.44 and dead with probability about 0.51; a
+treated subject is far more likely to be ill, about 0.81, and less likely
+to be dead, about 0.19. Treatment makes illness more likely but death
 less likely: the ill treated die at a quarter of the untreated's rate.
 
 ## Comparison with R-INLA

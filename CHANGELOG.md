@@ -10,9 +10,9 @@ Since 0.1.0 the package also covers three more R packages:
 
 Each is written from its papers and documentation. AR(1) gains R-INLA's mean
 hyperparameter. A failure in a fit is never silent. Under `INLACompat` the
-package follows R-INLA with its fork's fixes 125 to 129, 131 and 132. The test suite is
-bit for bit on macOS arm64 and within tolerances elsewhere, and Linux now
-gates CI.
+package follows R-INLA with its fork's fixes 125 to 129, 131, 132 and 134.
+The test suite is bit for bit on macOS arm64 and within tolerances
+elsewhere, and Linux now gates CI.
 
 ### Added
 
@@ -186,8 +186,21 @@ gates CI.
   `refit_cpo`. The failed densities gave values far off: for a gamma-count
   regression of 173 horseshoe crabs' satellites, a log score of 862.95,
   against 382.04 now and 382.31 with refits. `INLACompat` keeps R-INLA's
-  values. The INLA guide notes that some wrong compact CPOs carry no flag,
-  in R-INLA or here, and that GCPO is then the safer criterion.
+  values.
+- **Compact CPOs that the regularisation shapes are flagged.** R-INLA's
+  leave-one-out density divides the predictor's Gaussian marginal by the
+  likelihood, regularised so that the quotient cannot grow without bound.
+  Where the likelihood falls off faster than the marginal's tails, the
+  density is then a bump in the likelihood's tail. Where the predictor
+  without the observation is much wider than with it, the regularisation
+  cuts the density's tails off. R-INLA reports either CPO without a flag:
+  with an effect for each of 173 horseshoe crabs, the counts of 14 and 15
+  got CPOs 3.7 and 115 times below those of refits. Under `ExactNumerics`,
+  where the regularisation shapes the density, the Gaussian approximation's
+  CPO and PIT replace R-INLA's, with the failure flag, if they move the
+  CPO by more than 5%. Over 20 models this flagged 309 more CPOs, and
+  refits of 180 of them confirmed none of R-INLA's values to within 2%.
+  `INLACompat` keeps R-INLA's values and flags.
 - **The GMRF tools work without the companion.** `qsolve` and `qreordering`
   reorder the graph by R-INLA's METIS, whose sort of ties is a hook of
   INLACompatGPL. Without the companion they threw a
@@ -255,11 +268,17 @@ gates CI.
     settings that it drops.
   - Under `INLACompat`, `iid2d` to `iid5d` and `iidkd` with a prior other
     than their Wishart prior raise an `ArgumentError`, not a `FieldError`.
+  - `refit_cpo` works for the families that are densities of the predictor,
+    `loggammafrailty` and `iidlogitbeta`. Without the observation, the
+    refit's predictor can be far wider than that density, and the search
+    for the integrand's mode overshot. The integral, scaled at the wrong
+    point, overflowed, and `refit_cpo` threw a `DomainError`. The search
+    is now safeguarded, and the integral is scaled by its largest value.
 
 ### R-INLA's fixes under `INLACompat`
 
-- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131 and
-  132, and the rest of 003, bit for bit.** The package fixes these bugs under both
+- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131, 132
+  and 134, and the rest of 003, bit for bit.** The package fixes these bugs under both
   numerics, and the goldens come from R-INLA with the fixes. [Upstream bugs
   and fixes](docs/src/upstream_fixes.md) lists every fix with its branch:
 
@@ -299,6 +318,14 @@ gates CI.
   - [`fix/132-cgeneric-mean-before-precision-abort`](https://github.com/ecorecipes/r-inla/tree/fix/132-cgeneric-mean-before-precision-abort):
     with `internal.opt = FALSE`, R-INLA aborted on every `cgeneric` model.
     The package's `UserLatent` has no counterpart, and no results change.
+  - [`fix/134-newton-tolerance-below-rounding-floor`](https://github.com/ecorecipes/r-inla/tree/fix/134-newton-tolerance-below-rounding-floor):
+    the Newton iterations for the latent mode stop at their rounding floor,
+    where their steps no longer shrink, by the rule that `ExactNumerics`
+    already used. With a tolerance below the floor, as `refit`'s 10⁻¹⁰ (R's
+    `inla.rerun`) for a field of a few thousand nodes or a joint model, R-INLA
+    ended them as diverging and kept its trust region's damped
+    approximation, whose mode is not the posterior's. Fits whose iterations
+    reach their tolerance do not change.
   - [`fix/003-tweedie-series-drops-largest-terms`](https://github.com/ecorecipes/r-inla/tree/fix/003-tweedie-series-drops-largest-terms),
     amended: the tweedie series searches for its lower bound from its
     largest term. For small observations it could still leave out the
@@ -343,7 +370,7 @@ gates CI.
   - AR(1)'s mean, free and fixed;
   - Poisson counts at exposure 0, SPDE terms indexed by node, R-INLA's
     `2diid` and an explicit CCD design's marginal likelihood;
-  - compact CPOs that fail, against GCPO.
+  - compact CPOs that fail or that the regularisation shapes, against GCPO.
 
 ### Documentation
 

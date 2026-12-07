@@ -61,7 +61,6 @@ INLAjoint and R-INLA.
 ```{julia}
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -386,16 +385,16 @@ comparison_table(fit_naive, inla(naive_model; numerics = compat), "naive")
 comparison_table(fit_pom, inla(pom; numerics = compat), "pom")
 ```
 
-`INLACompat()` reproduces the forked build's fits bit for bit, but the
-ordinal marker's, which it reproduces to within 2e-5 posterior standard
-deviations. The official build differs from the forked one by up to 0.11
-posterior standard deviations for the censored marker, through its
-approximation of the normal distribution's tails, and in the last digits
-for the other models; the R vignette's section "Official and forked
-R-INLA" names the fixes. The default numerics agree with R-INLA to within
-0.03 posterior standard deviations, and their log marginal likelihoods
-differ from R-INLA's by 0.4 to 5, as R-INLA's estimate includes an offset
-that depends on its integration design (see [numerics and
+`INLACompat()` reproduces the forked build's fits bit for bit, the
+ordinal marker's included. The official build differs from the forked
+one by up to 0.11 posterior standard deviations for the censored marker,
+through its approximation of the normal distribution's tails, and in the
+last digits for the other models; the R vignette's section "Official and
+forked R-INLA" names the fixes. The default numerics agree with R-INLA to
+within 0.03 posterior standard deviations, and their log marginal
+likelihoods differ from R-INLA's by 0.4 to 5, as R-INLA's estimate
+includes an offset that depends on its integration design (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -88,7 +88,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids the expired
+evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -234,7 +235,9 @@ cause-specific baseline hazards, with their true values (dashed).
 
 The cumulative incidence functions follow from the hazards, draw by
 draw. INLAjoint’s `predict()` computes them for scenarios, here an
-untreated and a treated subject:
+untreated and a treated subject. Its draws take seeds of their own,
+which `set.seed()` does not set, so that its numbers vary a little from
+render to render:
 
 ``` r
 scenarios <- data.frame(id = 1:2, trt = 0:1)
@@ -252,26 +255,26 @@ head(P$PredS)
 ```
 
       id       time Outcome  Haz_Mean     Haz_Sd Haz_quant0.025 Haz_quant0.5
-    1  1 0.00000000     S_1 0.4776499 0.06815193      0.3562504    0.4742657
-    2  1 0.08163265     S_1 0.4738056 0.06430785      0.3598355    0.4702698
-    3  1 0.16326531     S_1 0.4700990 0.06122751      0.3599103    0.4684265
-    4  1 0.24489796     S_1 0.4665271 0.05897403      0.3611318    0.4623307
-    5  1 0.32653061     S_1 0.4630208 0.05700822      0.3628277    0.4587578
-    6  1 0.40816327     S_1 0.4595923 0.05547070      0.3644758    0.4545043
+    1  1 0.00000000     S_1 0.4786317 0.06588090      0.3630294    0.4751827
+    2  1 0.08163265     S_1 0.4741397 0.06245967      0.3637956    0.4732641
+    3  1 0.16326531     S_1 0.4697854 0.05973282      0.3666514    0.4676441
+    4  1 0.24489796     S_1 0.4655664 0.05775554      0.3667231    0.4646877
+    5  1 0.32653061     S_1 0.4616068 0.05593438      0.3644106    0.4608250
+    6  1 0.40816327     S_1 0.4577956 0.05446870      0.3595375    0.4572290
       Haz_quant0.975   CIF_Mean      CIF_Sd CIF_quant0.025 CIF_quant0.5
-    1      0.6281926 0.00000000 0.000000000     0.00000000   0.00000000
-    2      0.6148111 0.03639345 0.004747259     0.02803172   0.03614953
-    3      0.6015877 0.07038756 0.008814528     0.05469975   0.07010500
-    4      0.5935605 0.10216296 0.012319324     0.08007913   0.10192089
-    5      0.5820128 0.13188036 0.015349425     0.10408551   0.13130655
-    6      0.5751394 0.15968773 0.017974246     0.12752480   0.15920429
+    1      0.6110764 0.00000000 0.000000000     0.00000000   0.00000000
+    2      0.5973686 0.03642259 0.004608439     0.02819655   0.03638732
+    3      0.5926894 0.07040189 0.008575726     0.05509213   0.07030768
+    4      0.5861214 0.10212483 0.012012878     0.08064841   0.10190882
+    5      0.5806995 0.13176910 0.014995850     0.10547955   0.13127014
+    6      0.5711097 0.15948944 0.017587663     0.12831266   0.15887861
       CIF_quant0.975
     1     0.00000000
-    2     0.04703739
-    3     0.08944336
-    4     0.12864907
-    5     0.16394367
-    6     0.19727115
+    2     0.04564669
+    3     0.08746171
+    4     0.12659463
+    5     0.16283848
+    6     0.19627973
 
 > [!NOTE]
 >
@@ -285,7 +288,7 @@ head(P$PredS)
 > ```
 >
 >             1         2 
->     0.3121993 0.3121993 
+>     0.3166029 0.3166029 
 >
 > So the curves below are computed from the model’s posterior instead,
 > as `predict()` would compute them.
@@ -294,8 +297,9 @@ head(P$PredS)
 cut-points and the treatment effects from the model’s posterior. For
 each draw, the log baseline hazard is interpolated linearly between its
 values at the cut-points, as `predict()` does, the survival $\bar S$ and
-the cumulative incidences are sums over a fine grid of times, and the
-draws give their posterior medians and 95% credible intervals:
+the cumulative incidences are integrals over a fine grid of times, by
+the trapezoid rule, and the draws give their posterior medians and 95%
+credible intervals:
 
 ``` r
 ## Draws of the baselines' log hazards and the treatment effects, a row per value and a column per draw.
@@ -320,24 +324,27 @@ hazards <- function(fit, draws, times, trt) {
 ## The posterior median and 95% interval of each row of draws.
 bands <- function(x) data.frame(median = apply(x, 1, median), lower = apply(x, 1, quantile, 0.025),
                                 upper = apply(x, 1, quantile, 0.975))
+## The integrals from the first time to each time of the rows of f (a column per draw), by the trapezoid rule.
+integral <- function(f, times) {
+    rbind(0, apply((f[-1, , drop = FALSE] + f[-nrow(f), , drop = FALSE]) / 2 * diff(times), 2, cumsum))
+}
 times <- seq(0, 4, length.out = 81)
-dt <- c(0, diff(times))
 cif <- do.call(rbind, lapply(0:1, function(trt) {
     h <- hazards(M_cr, draws, times, trt)
-    survival <- exp(-apply(Reduce(`+`, h) * dt, 2, cumsum))
+    survival <- exp(-integral(Reduce(`+`, h), times))
     do.call(rbind, lapply(1:2, function(k) {
         data.frame(trt = paste("trt =", trt), cause = paste("cause", k), time = times,
-                   bands(apply(h[[k]] * survival * dt, 2, cumsum)))
+                   bands(integral(h[[k]] * survival, times)))
     }))
 }))
 cif[cif$time == 4, ]
 ```
 
             trt   cause time    median     lower     upper
-    81  trt = 0 cause 1    4 0.5592076 0.4812971 0.6297592
-    162 trt = 0 cause 2    4 0.3614530 0.2958070 0.4429112
-    243 trt = 1 cause 1    4 0.8040874 0.7390058 0.8500940
-    324 trt = 1 cause 2    4 0.1466173 0.1044845 0.2120477
+    81  trt = 0 cause 1    4 0.5696613 0.4910762 0.6426591
+    162 trt = 0 cause 2    4 0.3669993 0.3006604 0.4515360
+    243 trt = 1 cause 1    4 0.8253262 0.7598206 0.8729865
+    324 trt = 1 cause 2    4 0.1499932 0.1069024 0.2167704
 
 ``` r
 ggplot(cif, aes(time, median, colour = cause, fill = cause, linetype = cause)) +
@@ -355,9 +362,9 @@ incidence functions of the two causes, by treatment.
 
 </div>
 
-By 4 years about 56% of the untreated have had the first event and 36%
+By 4 years about 57% of the untreated have had the first event and 37%
 the second; treatment shifts the events towards the first cause, to
-about 80% and 15%. The cumulative incidences of a cause depend on the
+about 83% and 15%. The cumulative incidences of a cause depend on the
 hazards of both: treatment lowers the second cause’s incidence through
 its own hazard and through the first’s, which removes subjects from risk
 sooner.
@@ -472,17 +479,16 @@ Niekerk, et al. (2026, sec. 2.9) compute them, but it leaves out the
 treatment effects of the second and third transitions, as for the
 competing risks. Draws from the model’s posterior give the hazards
 instead, and the probabilities are computed draw by draw, on a grid of
-times:
+times, with the integrals by the trapezoid rule:
 
 ``` r
 draws <- posterior_draws(M_ms, 400, 2)
 times <- seq(0, 8, length.out = 161)
-dt <- c(0, diff(times))
 probabilities <- do.call(rbind, lapply(0:1, function(trt) {
     h <- hazards(M_ms, draws, times, trt)
-    p11 <- exp(-apply((h[[1]] + h[[2]]) * dt, 2, cumsum))
-    H23 <- apply(h[[3]] * dt, 2, cumsum)
-    p12 <- exp(-H23) * apply(p11 * h[[1]] * dt * exp(H23), 2, cumsum)
+    p11 <- exp(-integral(h[[1]] + h[[2]], times))
+    H23 <- integral(h[[3]], times)
+    p12 <- exp(-H23) * integral(p11 * h[[1]] * exp(H23), times)
     rbind(data.frame(trt = paste("trt =", trt), state = "healthy", time = times, bands(p11)),
           data.frame(trt = paste("trt =", trt), state = "ill", time = times, bands(p12)),
           data.frame(trt = paste("trt =", trt), state = "dead", time = times, bands(1 - p11 - p12)))
@@ -492,12 +498,12 @@ probabilities[probabilities$time == 4, ]
 ```
 
             trt   state time       median        lower        upper
-    81  trt = 0 healthy    4 0.0455514569 0.0285850498 0.0686177794
-    242 trt = 0     ill    4 0.4337399138 0.3780745324 0.4896606088
-    403 trt = 0    dead    4 0.5193300774 0.4635944542 0.5762343145
-    564 trt = 1 healthy    4 0.0002269643 0.0000484796 0.0008212519
-    725 trt = 1     ill    4 0.7707286994 0.7250782558 0.8098762994
-    886 trt = 1    dead    4 0.2290247798 0.1898532313 0.2748789221
+    81  trt = 0 healthy    4 0.0455646978 2.868678e-02 0.0685808896
+    242 trt = 0     ill    4 0.4422767698 3.840187e-01 0.5000264765
+    403 trt = 0    dead    4 0.5114170257 4.552640e-01 0.5685775972
+    564 trt = 1 healthy    4 0.0002267054 4.909181e-05 0.0008164773
+    725 trt = 1     ill    4 0.8142753966 7.664379e-01 0.8552540340
+    886 trt = 1    dead    4 0.1853274578 1.446016e-01 0.2335217443
 
 ``` r
 ggplot(probabilities, aes(time, median, colour = state, fill = state, linetype = state)) +
@@ -517,9 +523,9 @@ time 0, by treatment.
 </div>
 
 At 4 years, an untreated subject is healthy with probability about 0.05,
-ill with probability about 0.43 and dead with probability about 0.52; a
-treated subject is far more likely to be ill, about 0.77, and less
-likely to be dead, about 0.23. Treatment makes illness more likely but
+ill with probability about 0.44 and dead with probability about 0.51; a
+treated subject is far more likely to be ill, about 0.81, and less
+likely to be dead, about 0.19. Treatment makes illness more likely but
 death less likely: the ill treated die at a quarter of the untreated’s
 rate.
 
@@ -577,7 +583,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

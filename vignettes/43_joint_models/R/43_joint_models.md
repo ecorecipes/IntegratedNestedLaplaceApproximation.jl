@@ -90,7 +90,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids the expired
+evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -116,19 +117,19 @@ joint_fit <- function(...) {
 
 INLAjoint’s `predict()` fits a model of the new subjects’ random effects
 for each of 20 draws of the hyperparameters, all in one run of the inla
-program, which now and then crashes on one of them, more often with the
-TAUCS solver than with the band solver; `predict()` then stops with an
-error, and the same call usually succeeds. A second small function runs
-`predict()` with the band solver, again if it fails, and silences a
-harmless warning of R-INLA’s about the names of the data that INLAjoint
-gives it:
+program. With R-INLA 26.11.21, that run crashes in about one call of
+three, whatever the solver: the program reads each model’s description
+past the end of a buffer (an R-INLA bug that the forked build of the
+section “Official and forked R-INLA” fixes). `predict()` then stops with
+an error, and the same call usually succeeds. A second small function
+runs `predict()` again if it fails, and silences a harmless warning of
+R-INLA’s about the names of the data that INLAjoint gives it. Its draws
+take seeds of their own, which `set.seed()` does not set, so that its
+numbers vary a little from render to render:
 
 ``` r
 predict_joint <- function(...) {
-    smtp <- inla.getOption("smtp")
-    inla.setOption(smtp = "band")
-    on.exit(inla.setOption(smtp = smtp))
-    for (attempt in 1:5) {
+    for (attempt in 1:10) {
         prediction <- tryCatch(withCallingHandlers(predict(...), warning = function(w) {
             if (grepl("names in 'data'", conditionMessage(w))) invokeRestart("muffleWarning")
         }), error = identity)
@@ -409,10 +410,10 @@ P$PredL[P$PredL$time %in% c(3.25, 4.25), ]
 ```
 
        id time Outcome      Mean        Sd quant0.025  quant0.5 quant0.975
-    14  1 3.25       y 0.1816193 0.5409034 -0.8810188 0.1824185   1.242237
-    18  1 4.25       y 0.1679550 0.7091216 -1.2224240 0.1759646   1.559709
-    35  2 3.25       y 5.2314516 0.5465892  4.1576224 5.2300506   6.308200
-    39  2 4.25       y 6.2822848 0.7176008  4.8773165 6.2830158   7.692040
+    14  1 3.25       y 0.1833513 0.5369605 -0.8660772 0.1809351   1.240968
+    18  1 4.25       y 0.1700193 0.7065290 -1.2199198 0.1756497   1.549925
+    35  2 3.25       y 5.2358348 0.5354419  4.1928550 5.2389947   6.280478
+    39  2 4.25       y 6.2905227 0.7030427  4.9069259 6.2972759   7.661067
 
 > [!NOTE]
 >
@@ -453,14 +454,14 @@ P$PredL[P$PredL$time %in% c(3.25, 4.25), ]
 > ```
 >
 >        id time      Mean        Sd posterior.mean posterior.sd
->     14  1 3.25 0.1816193 0.5409034      0.1915339    0.4166520
->     16  1 3.75 0.1747871 0.6233187      0.1861765    0.4915297
->     18  1 4.25 0.1679550 0.7091216      0.1808191    0.5699667
->     20  1 4.75 0.1611228 0.7972192      0.1754618    0.6506769
->     35  2 3.25 5.2314516 0.5465892      5.3021681    0.4151812
->     37  2 3.75 5.7568682 0.6304344      5.8369674    0.4899589
->     39  2 4.25 6.2822848 0.7176008      6.3717667    0.5682976
->     41  2 4.75 6.8077015 0.8070131      6.9065660    0.6489088
+>     14  1 3.25 0.1833513 0.5369605      0.1915339    0.4166520
+>     16  1 3.75 0.1766853 0.6200275      0.1861765    0.4915297
+>     18  1 4.25 0.1700193 0.7065290      0.1808191    0.5699667
+>     20  1 4.75 0.1633534 0.7953454      0.1754618    0.6506769
+>     35  2 3.25 5.2358348 0.5354419      5.3021681    0.4151812
+>     37  2 3.75 5.7631788 0.6175459      5.8369674    0.4899589
+>     39  2 4.25 6.2905227 0.7030427      6.3717667    0.5682976
+>     41  2 4.75 6.8178667 0.7908327      6.9065660    0.6489088
 >
 > INLAjoint’s means are close to the posterior’s, but its standard
 > deviations are about a quarter larger.
@@ -623,10 +624,10 @@ P_pbc$PredS[P_pbc$PredS$year == 14, c("id", "Outcome", "CIF_quant0.5", "CIF_quan
 ```
 
         id Outcome CIF_quant0.5 CIF_quant0.025 CIF_quant0.975
-    51   1     S_1  0.346831999    0.047214336     0.81844078
-    102  1     S_2  0.069372177    0.011536788     0.29693721
-    153  2     S_1  0.068443852    0.016087121     0.23230832
-    204  2     S_2  0.009663979    0.001960649     0.04287258
+    51   1     S_1   0.34634768    0.046478688     0.81794421
+    102  1     S_2   0.07084112    0.011703181     0.31044288
+    153  2     S_1   0.06964588    0.021197367     0.22832211
+    204  2     S_2   0.01016590    0.002750379     0.04242991
 
 ``` r
 cif <- P_pbc$PredS
@@ -711,7 +712,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

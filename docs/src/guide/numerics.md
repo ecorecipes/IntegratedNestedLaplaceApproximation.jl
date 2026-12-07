@@ -37,6 +37,11 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   VB correction of the mean warns where it stops short of its fixed point
   or gives up. (`INLACompat` stops, with an error, where R-INLA's program
   stops.)
+* Compact CPOs that R-INLA's leave-one-out densities get wrong take the CPO
+  and PIT of the Gaussian approximation without the observation, with the
+  failure flag: where the density fails, as R-INLA flags it, and where its
+  regularisation shapes it, if that moves the CPO by more than 5% (see
+  [Model criteria](@ref)). (`INLACompat` keeps R-INLA's values and flags.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -94,7 +99,8 @@ This reproduces R-INLA's compact mode, including its approximations:
   smart-gradient BFGS around GSL's memoryless BFGS and line search) and its
   finite-difference Hessian;
 * GSL's eigendecomposition for the design's orientation;
-* the Newton iteration's tolerance and its restart with a trust region;
+* the Newton iteration's tolerance, its stop at the rounding floor (R-INLA
+  with the fixes) and its restart with a trust region;
 * the floating-point evaluation of `log π̃(θ | y)` in R-INLA's arm64 build:
   libamath's `exp` and `log`, fused multiply-adds, its summation order and
   log-factorials;
@@ -405,7 +411,14 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   precision (`slm`'s "zero variance", e^25) the marginal likelihood loses its
   digits (`fix/131-gaussian-data-large-precision-loses-digits`; `INLACompat`
   takes the log densities at the mode, as R-INLA with the fixes does, see
-  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace)).
+  [`laplace`](@ref IntegratedNestedLaplaceApproximation.laplace));
+* the Newton iterations with a tolerance below their rounding floor, as
+  `refit`'s 10⁻¹⁰ (R's `inla.rerun`) for a field of a few thousand nodes or a
+  [`JointModel`](@ref), which R-INLA ends as diverging and recovers with its
+  trust region's damped approximation, whose mode is not the posterior's
+  (`fix/134-newton-tolerance-below-rounding-floor`; both numerics stop at the
+  floor by one rule, R-INLA's with the fixes, see
+  [`rounding_floor`](@ref IntegratedNestedLaplaceApproximation.rounding_floor)).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that

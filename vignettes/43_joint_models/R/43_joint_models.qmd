@@ -80,9 +80,11 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
-with many likelihood terms.
+with many likelihood terms. TAUCS also avoids the expired evaluation
+licence of R-INLA's default solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -106,19 +108,19 @@ joint_fit <- function(...) {
 
 INLAjoint's `predict()` fits a model of the new subjects' random effects
 for each of 20 draws of the hyperparameters, all in one run of the inla
-program, which now and then crashes on one of them, more often with the
-TAUCS solver than with the band solver; `predict()` then stops with an
-error, and the same call usually succeeds. A second small function runs
-`predict()` with the band solver, again if it fails, and silences a
-harmless warning of R-INLA's about the names of the data that INLAjoint
-gives it:
+program. With R-INLA 26.11.21, that run crashes in about one call of
+three, whatever the solver: the program reads each model's description
+past the end of a buffer (an R-INLA bug that the forked build of the
+section "Official and forked R-INLA" fixes). `predict()` then stops with
+an error, and the same call usually succeeds. A second small function
+runs `predict()` again if it fails, and silences a harmless warning of
+R-INLA's about the names of the data that INLAjoint gives it. Its draws
+take seeds of their own, which `set.seed()` does not set, so that its
+numbers vary a little from render to render:
 
 ```{r}
 predict_joint <- function(...) {
-    smtp <- inla.getOption("smtp")
-    inla.setOption(smtp = "band")
-    on.exit(inla.setOption(smtp = smtp))
-    for (attempt in 1:5) {
+    for (attempt in 1:10) {
         prediction <- tryCatch(withCallingHandlers(predict(...), warning = function(w) {
             if (grepl("names in 'data'", conditionMessage(w))) invokeRestart("muffleWarning")
         }), error = identity)

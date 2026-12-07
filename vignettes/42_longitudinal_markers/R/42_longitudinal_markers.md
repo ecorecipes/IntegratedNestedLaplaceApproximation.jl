@@ -84,7 +84,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids the expired
+evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -308,7 +309,7 @@ summary(M_multi, sdcor = TRUE)
 
     Deviance Information Criterion:  8046.087
     Widely applicable Bayesian information criterion:  8051.421
-    Computation time: 6.3 seconds
+    Computation time: 22.83 seconds
 
 The standard deviations, 1.08, 0.54 and 0.66, and the correlations,
 0.76, −0.50 and −0.27, are close to their true values (1, 0.5 and 0.5;
@@ -445,7 +446,7 @@ summary(M_tpm, sdcor = TRUE)
 
     Deviance Information Criterion:  2169.298
     Widely applicable Bayesian information criterion:  2167.99
-    Computation time: 2.77 seconds
+    Computation time: 7.93 seconds
 
 The binary part’s coefficients are close to the true −1, −1, 0.5 and 1,
 and the log-normal part’s to 2, −1, −2 and 1, given their uncertainty: a
@@ -685,7 +686,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
