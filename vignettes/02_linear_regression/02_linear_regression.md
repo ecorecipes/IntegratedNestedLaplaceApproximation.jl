@@ -151,7 +151,7 @@ criteria = (dic = true, waic = true, cpo = true)
 fit = inla(formula, usair_new; control_predictor = (link = 1,), criteria...)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean         sd           0.025quant  0.5quant     0.975qu ⋯
@@ -492,22 +492,22 @@ comparison_table(fit, fit_compat, "gaussian")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | (Intercept) | 135.49 (49.76) | 135.49 (49.77) | 135.49 (49.77) | 135.49 (49.77) |
-| negtemp | 1.769 (0.6331) | 1.769 (0.6333) | 1.769 (0.6333) | 1.769 (0.6333) |
-| manuf | 0.025567 (0.00458) | 0.025567 (0.004582) | 0.025567 (0.004582) | 0.025567 (0.004582) |
+| negtemp | 1.769 (0.6331) | 1.769 (0.6332) | 1.769 (0.6333) | 1.769 (0.6332) |
+| manuf | 0.025567 (0.00458) | 0.025567 (0.004581) | 0.025567 (0.004582) | 0.025567 (0.004581) |
 | wind | -3.7231 (1.931) | -3.7231 (1.931) | -3.7231 (1.931) | -3.7231 (1.931) |
-| precip | 0.62487 (0.3864) | 0.62486 (0.3865) | 0.62486 (0.3865) | 0.62486 (0.3865) |
+| precip | 0.62487 (0.3864) | 0.62487 (0.3865) | 0.62486 (0.3865) | 0.62487 (0.3865) |
 | days | -0.056662 (0.1738) | -0.056662 (0.1739) | -0.056662 (0.1739) | -0.056662 (0.1739) |
-| Precision for the Gaussian observations | 0.0042406 (0.0009856) | 0.0042398 (0.0009854) | 0.0042398 (0.0009854) | 0.0042398 (0.0009854) |
+| Precision for the Gaussian observations | 0.0042406 (0.0009856) | 0.0042397 (0.0009854) | 0.0042398 (0.0009854) | 0.0042397 (0.0009854) |
 | log marginal likelihood | -208.73 | -208.35 | -208.35 | -208.35 |
 
 `INLACompat()` reproduces the forked build’s results, and the official
-build differs from it by at most $1.3 \times 10^{-4}$ posterior standard
-deviations; the R vignette’s section “Official and forked R-INLA” names
-the fixes behind that. The default numerics agree with R-INLA to within
-0.002 posterior standard deviations. Their log marginal likelihood is
-0.38 lower, as R-INLA’s estimate includes an offset that depends on its
-integration design; the two Gaussian estimates agree to 0.004 (see
-[numerics and
+build differs from it by at most $1.1 \times 10^{-4}$ posterior standard
+deviations in this model; the R vignette’s section “Official and forked
+R-INLA” names the fixes behind that. The default numerics agree with
+R-INLA to within 0.002 posterior standard deviations. Their log marginal
+likelihood is 0.38 lower, as R-INLA’s estimate includes an offset that
+depends on its integration design; the two Gaussian estimates agree to
+$1.1 \times 10^{-5}$ (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

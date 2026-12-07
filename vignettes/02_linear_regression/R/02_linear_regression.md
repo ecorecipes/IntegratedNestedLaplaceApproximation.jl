@@ -68,7 +68,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -155,7 +156,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 0.79, Running = 0.705, Post = 0.0392, Total = 1.53 
+        Pre = 4.69, Running = 1.59, Post = 0.0566, Total = 6.34 
     Fixed effects:
                    mean     sd 0.025quant 0.5quant 0.975quant    mode kld
     (Intercept) 135.492 49.772     37.338  135.500    233.603 135.500   0
@@ -507,7 +508,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -532,22 +533,30 @@ knitr::kable(ifelse(abs(differences) >= 1, sprintf("%.0f", differences), sprintf
 
 |  | normal errors | informative priors | Student t | AR(1) errors |
 |:---|---:|---:|---:|---:|
-| log marginal likelihood | -6.1e-04 | -2.7e-04 | 1.2e-07 | 1.7e-05 |
-| fixed effects (sd) | 4.6e-06 | 2.9e-05 | 6.4e-05 | 7.3e-06 |
-| hyperparameters (sd) | 5.1e-05 | 1.3e-04 | 2.6e-06 | 2.9e-05 |
+| log marginal likelihood | -1.5e-03 | -1.0e-02 | 1.2e-07 | 1.4e-05 |
+| fixed effects (sd) | 7.1e-05 | 2.3e-03 | 6.4e-05 | 7.4e-05 |
+| hyperparameters (sd) | 1.1e-04 | 1.5e-04 | 2.6e-06 | 2.5e-03 |
 
-The two builds agree to within $1.3 \times 10^{-4}$ posterior standard
+The two builds agree to within $2.5 \times 10^{-3}$ posterior standard
 deviations. Fits with the official program plus a single fix show which
 fixes explain the differences:
 
+- the fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  explains most of those of the three models with normal errors, among
+  them the largest: $2.5 \times 10^{-3}$ posterior standard deviations
+  in the AR(1) model’s hyperparameters, $2.3 \times 10^{-3}$ in the
+  fixed effects under the informative priors, and 0.01 in their log
+  marginal likelihood;
 - the fix of the skewness correction of the hyperparameters’ standard
   deviations ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-  explains all those of the regressions with normal and with AR(1)
-  errors: it moves the summaries of the hyperparameters and the log
-  marginal likelihoods, and through them those of the fixed effects. In
-  the Student-t model it moves only the hyperparameters and the log
-  marginal likelihood;
+  explains the rest of them: it moves the summaries of the
+  hyperparameters and the log marginal likelihoods, and through them
+  those of the fixed effects. In the Student-t model it moves only the
+  hyperparameters and the log marginal likelihood;
 - the fix of the units of the variational Bayes correction of the means
   (van Niekerk and Rue 2024) ([R-INLA bug
   122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
@@ -555,10 +564,13 @@ fixes explain the differences:
   Student-t model (up to $6 \times 10^{-5}$ posterior standard
   deviations in the fixed effects).
 
-With R-INLA’s default, `cmin = -Inf`, the forked program stops on the
-Student-t model, at a check that the precision matrix of the Gaussian
-approximation has a positive first diagonal element, where the official
-program runs on; with `cmin = 0` both run.
+With R-INLA’s default, `cmin = -Inf`, both programs fit the Student-t
+model, but the forked one, whose Newton iterations no longer stop where
+the precision matrix of the Gaussian approximation loses its positive
+definiteness ([R-INLA bug
+125](https://github.com/ecorecipes/r-inla/tree/fix/125-unbounded-curvature-newton-abort)),
+warns that they converged only for a damped precision; with `cmin = 0`
+both fit it without warnings.
 
 ## Summary
 
