@@ -76,8 +76,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -380,13 +383,22 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-The differences are small, and one fix accounts for all of them, as a
-refit with the official program plus that fix alone shows: that of the
-skewness correction of the hyperparameters' standard deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-It changes the hyperparameters' summaries and the log marginal
-likelihoods, and through them the scores in their eighth digits, and DIC
-and WAIC by up to 1e-3.
+The differences are small, and two fixes account for them, as refits
+with the official program plus one fix, and with earlier forks, show.
+The fix of the skewness correction of the hyperparameters' standard
+deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the hyperparameters' summaries and the log marginal likelihoods,
+and through them the scores in their eighth digits, and DIC and WAIC by
+up to 1e-3. The fix of the log posterior of the hyperparameters for
+Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits))
+changes the AR(1) model's hyperparameters by up to 8e-3 posterior
+standard deviations, its scores in their fifth digits, its DIC by 0.86
+and its WAIC by 0.47: R-INLA computes that log posterior from the
+likelihood's expansion about zero, whose terms cancel and lose digits,
+and the fix takes the log densities at the mode, the same in exact
+arithmetic.
 
 ## Summary
 
