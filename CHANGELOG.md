@@ -186,8 +186,21 @@ gates CI.
   `refit_cpo`. The failed densities gave values far off: for a gamma-count
   regression of 173 horseshoe crabs' satellites, a log score of 862.95,
   against 382.04 now and 382.31 with refits. `INLACompat` keeps R-INLA's
-  values. The INLA guide notes that some wrong compact CPOs carry no flag,
-  in R-INLA or here, and that GCPO is then the safer criterion.
+  values.
+- **Compact CPOs that the regularisation shapes are flagged.** R-INLA's
+  leave-one-out density divides the predictor's Gaussian marginal by the
+  likelihood, regularised so that the quotient cannot grow without bound.
+  Where the likelihood falls off faster than the marginal's tails, the
+  density is then a bump in the likelihood's tail. Where the predictor
+  without the observation is much wider than with it, the regularisation
+  cuts the density's tails off. R-INLA reports either CPO without a flag:
+  with an effect for each of 173 horseshoe crabs, the counts of 14 and 15
+  got CPOs 3.7 and 115 times below those of refits. Under `ExactNumerics`,
+  where the regularisation shapes the density, the Gaussian approximation's
+  CPO and PIT replace R-INLA's, with the failure flag, if they move the
+  CPO by more than 5%. Over 20 models this flagged 309 more CPOs, and
+  refits of 180 of them confirmed none of R-INLA's values to within 2%.
+  `INLACompat` keeps R-INLA's values and flags.
 - **The GMRF tools work without the companion.** `qsolve` and `qreordering`
   reorder the graph by R-INLA's METIS, whose sort of ties is a hook of
   INLACompatGPL. Without the companion they threw a
@@ -255,6 +268,12 @@ gates CI.
     settings that it drops.
   - Under `INLACompat`, `iid2d` to `iid5d` and `iidkd` with a prior other
     than their Wishart prior raise an `ArgumentError`, not a `FieldError`.
+  - `refit_cpo` works for the families that are densities of the predictor,
+    `loggammafrailty` and `iidlogitbeta`. Without the observation, the
+    refit's predictor can be far wider than that density, and the search
+    for the integrand's mode overshot. The integral, scaled at the wrong
+    point, overflowed, and `refit_cpo` threw a `DomainError`. The search
+    is now safeguarded, and the integral is scaled by its largest value.
 
 ### R-INLA's fixes under `INLACompat`
 
@@ -343,7 +362,7 @@ gates CI.
   - AR(1)'s mean, free and fixed;
   - Poisson counts at exposure 0, SPDE terms indexed by node, R-INLA's
     `2diid` and an explicit CCD design's marginal likelihood;
-  - compact CPOs that fail, against GCPO.
+  - compact CPOs that fail or that the regularisation shapes, against GCPO.
 
 ### Documentation
 
