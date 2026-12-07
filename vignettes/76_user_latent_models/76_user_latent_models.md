@@ -73,14 +73,15 @@ The data, from spData’s `sids.gpkg` (Bivand et al. 2026), have for each
 of the 100 counties the numbers of births (`BIR74`), of sudden infant
 deaths (`SID74`) and of births to non-white mothers (`NWBIR74`) in
 1974–78. The expected deaths apply the state-wide rate to the county’s
-births. Two counties are neighbours if they share a boundary point, and
-$W$ is the adjacency matrix of the neighbours:
+births, computed in the same order as in the R vignette, so that they
+agree to the last bit. Two counties are neighbours if they share a
+boundary point, and $W$ is the adjacency matrix of the neighbours:
 
 ``` julia
 sids = CSV.read("sids.csv", DataFrame)
 edges = CSV.read("sids_graph.csv", DataFrame)
 n = nrow(sids)
-sids.EXP74 = sids.BIR74 .* (sum(sids.SID74) / sum(sids.BIR74))
+sids.EXP74 = sids.BIR74 .* sum(sids.SID74) ./ sum(sids.BIR74)
 sids.idx = 1:n
 W = sparse([edges.i; edges.j], [edges.j; edges.i], 1.0, n, n)
 (counties = n, deaths = sum(sids.SID74), neighbours = sum(W) / n)
@@ -152,7 +153,7 @@ fit_car = inla(@inlaformula(SID74 ~ 1 + f(idx, car)), sids; family = Poisson(), 
        2 │ Theta2 for idx  2.28136  1.08696    0.205482   2.25836     4.46408  2.1
                                                                     1 column omitted
 
-    log marginal likelihood: -240.90271041087058 (integration), -240.9924694764286 (Gaussian)
+    log marginal likelihood: -240.9027104108703 (integration), -240.9924694764262 (Gaussian)
 
 ## Results
 
@@ -299,7 +300,7 @@ take about the same time to fit, once compiled.
                               E = :EXP74)))
 ```
 
-    (UserLatent = 0.514835375, BesagProper2 = 0.497870833)
+    (UserLatent = 0.486110042, BesagProper2 = 0.6857005)
 
 ## Comparison with R-INLA
 
@@ -319,21 +320,25 @@ comparison_table(fit_car, fit_car_compat, "car")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 0.028369 (0.1064) | 0.028539 (0.1065) | 0.028539 (0.1065) | 0.028539 (0.1065) |
+| (Intercept) | 0.028369 (0.1064) | 0.02854 (0.1065) | 0.028539 (0.1065) | 0.028539 (0.1065) |
 | Theta1 for idx | 2.1912 (0.3377) | 2.1914 (0.337) | 2.1914 (0.337) | 2.1914 (0.337) |
-| Theta2 for idx | 2.2814 (1.087) | 2.28 (1.076) | 2.28 (1.076) | 2.28 (1.076) |
+| Theta2 for idx | 2.2814 (1.087) | 2.2799 (1.076) | 2.28 (1.076) | 2.28 (1.076) |
 | log marginal likelihood | -240.90 | -241.35 | -241.35 | -241.35 |
 
-`INLACompat()` agrees with the forked build to within $7 \times 10^{-5}$
-posterior standard deviations for the CAR model and $6 \times 10^{-5}$
-for the Leroux model, short of bit for bit, as for the built-in
-`BesagProper2` ($4 \times 10^{-5}$). The official and forked builds
-differ by less than $4 \times 10^{-6}$, through the fix of the skewness
-corrections (see the R vignette’s section “Official and forked R-INLA”).
-The default numerics agree with the forked build to within 0.05
-posterior standard deviations, and their log marginal likelihood is 0.45
-above R-INLA’s, whose estimate carries an offset that depends on its
-integration design (see [numerics and
+`INLACompat()` reproduces the forked build’s fit of the built-in
+`BesagProper2` bit for bit. Its fits of the user-defined models, whose
+precision matrices and priors R computes in its own arithmetic, agree
+with the forked build’s to within $10^{-6}$ posterior standard
+deviations for the Leroux model, and $3 \times 10^{-4}$ for the CAR
+model, whose $\tilde W$ also divides by an eigenvalue that R’s LAPACK
+and Julia’s compute with different last bits; R-INLA’s optimiser carries
+such differences on. The official and forked builds differ by less than
+$4 \times 10^{-6}$, through the fix of the skewness corrections (see the
+R vignette’s section “Official and forked R-INLA”). The default numerics
+agree with the forked build to within 0.05 posterior standard
+deviations, and their log marginal likelihood is 0.45 above R-INLA’s,
+whose estimate carries an offset that depends on its integration design
+(see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

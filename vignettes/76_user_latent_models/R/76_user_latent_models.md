@@ -77,7 +77,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times.
+times. TAUCS also avoids the expired evaluation licence of R-INLA’s
+default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -164,7 +165,7 @@ summary(fit_car)
 ```
 
     Time used:
-        Pre = 4.49, Running = 2.52, Post = 0.105, Total = 7.11 
+        Pre = 24.4, Running = 16.9, Post = 0.532, Total = 41.9 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     (Intercept) 0.029 0.106     -0.173    0.025      0.249 0.025   0
@@ -449,8 +450,9 @@ compiled_runs <- !is.null(fit_compiled)
 
 > [!NOTE]
 >
-> This build of R-INLA cannot fit `cgeneric` models (see [Official and
-> forked R-INLA](#official-and-forked-r-inla)).
+> The official build of R-INLA cannot fit `cgeneric` models with
+> `internal.opt = FALSE`, as set above; the forked build can (see
+> [Official and forked R-INLA](#official-and-forked-r-inla)).
 
 ## Official and forked R-INLA
 
@@ -501,7 +503,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -532,13 +534,14 @@ knitr::kable(t(ifelse(is.na(differences), "—",
 | car | -3.9e-09 | 1.6e-07 | 3.0e-07 | 1.9e-06 |
 | leroux | 9.2e-08 | 7.5e-07 | 4.3e-07 | 3.8e-06 |
 | besagproper2 | 8.1e-08 | 7.5e-07 | 4.3e-07 | 3.5e-06 |
+| car_compiled | — | — | — | — |
 
 ``` r
 c(compiled_official = compiled_runs, compiled_forked = !is.null(forked$fits$car_compiled))
 ```
 
     compiled_official   compiled_forked 
-                FALSE             FALSE 
+                FALSE              TRUE 
 
 The two builds agree to within $4 \times 10^{-6}$ posterior standard
 deviations. The differences in the hyperparameters come from the
@@ -550,11 +553,26 @@ A build of the official program with that fix alone gives the forked
 build’s hyperparameters exactly, and its intercept to within
 $2 \times 10^{-7}$.
 
-Neither build fits the compiled model. Since a change of June 2026,
-R-INLA’s program evaluates a `cgeneric` model’s mean before its
-precision, and an assertion that assumes the opposite order stops it,
-for R-INLA’s own example models too. The forked build does not yet carry
-a fix for this bug.
+The official build cannot fit the compiled model here: with
+`internal.opt = FALSE`, as set above for reproducible results, its
+program evaluates a `cgeneric` model’s mean before its precision, which
+alone sets the names of the other hyperparameters, and an assertion
+stops it, for R-INLA’s own example models too ([R-INLA bug
+132](https://github.com/ecorecipes/r-inla/tree/fix/132-cgeneric-mean-before-precision-abort)).
+The forked build, which fixes it, fits the compiled model, to five
+digits of the `rgeneric` model’s fit:
+
+``` r
+estimates <- function(fit) {
+    c(intercept = fit$summary.fixed[1, "mean"], theta = fit$summary.hyperpar[, "mean"],
+      log_mlik = unname(fit$mlik[1, 1]))
+}
+rbind(rgeneric = estimates(forked$fits$car), cgeneric = estimates(forked$fits$car_compiled))
+```
+
+              intercept   theta1   theta2  log_mlik
+    rgeneric 0.02853946 2.191400 2.279962 -241.3509
+    cgeneric 0.02853937 2.191397 2.279949 -241.3509
 
 ## Summary
 
