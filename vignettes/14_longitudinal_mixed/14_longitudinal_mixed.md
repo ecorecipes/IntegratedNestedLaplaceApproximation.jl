@@ -493,13 +493,13 @@ comparison_table(fit_reading, fit_reading_compat, "reading")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 31.224 (0.6977) | 31.224 (0.6979) | 31.224 (0.6979) | 31.224 (0.6979) |
+| (Intercept) | 31.224 (0.6977) | 31.224 (0.6978) | 31.224 (0.6979) | 31.224 (0.6978) |
 | cagegrp | 5.0305 (0.2924) | 5.0305 (0.2924) | 5.0305 (0.2924) | 5.0305 (0.2924) |
-| Precision for the Gaussian observations | 0.033228 (0.003705) | 0.033252 (0.003716) | 0.033253 (0.003716) | 0.033252 (0.003716) |
-| Precision for numid (component 1) | 0.031643 (0.006306) | 0.031654 (0.006324) | 0.031653 (0.006324) | 0.031654 (0.006324) |
-| Precision for numid (component 2) | 0.28798 (0.08132) | 0.28873 (0.08237) | 0.28873 (0.08237) | 0.28873 (0.08237) |
-| Rho1:2 for numid | 0.9457 (0.04803) | 0.9462 (0.04671) | 0.94619 (0.04671) | 0.9462 (0.04671) |
-| log marginal likelihood | -939.03 | -941.26 | -941.26 | -941.26 |
+| Precision for the Gaussian observations | 0.033228 (0.003705) | 0.033225 (0.003703) | 0.033253 (0.003716) | 0.033225 (0.003703) |
+| Precision for numid (component 1) | 0.031643 (0.006306) | 0.031639 (0.006308) | 0.031653 (0.006324) | 0.031639 (0.006308) |
+| Precision for numid (component 2) | 0.28798 (0.08132) | 0.28795 (0.08129) | 0.28873 (0.08237) | 0.28795 (0.08129) |
+| Rho1:2 for numid | 0.9457 (0.04803) | 0.94586 (0.04767) | 0.94619 (0.04671) | 0.94586 (0.04767) |
+| log marginal likelihood | -939.03 | -941.27 | -941.26 | -941.27 |
 
 ``` julia
 fit_both_compat = inla(@inlaformula(Reaction ~ 1 + Days + f(Subject, IID()) +
@@ -519,17 +519,17 @@ comparison_table(fit_both, fit_both_compat, "both")
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
 their DIC and WAIC. The official build differs from the forked one by up
-to 3.4e-4 posterior standard deviations, through a fix that the R
-vignette’s section “Official and forked R-INLA” names. The default
-numerics differ from R-INLA by up to 0.06 posterior standard deviations,
-in the quantiles of the hyperparameters, apart from the fit with the two
-new children: there R-INLA’s marginal of the correlation is lighter in
-its lower tail (its 2.5% quantile is 0.84, against 0.82 in the fit
-without them), whereas the default numerics give the two fits nearly the
-same marginal. Their log marginal likelihoods are 1.3 above R-INLA’s for
-the sleep data’s model, with three hyperparameters, and 2.2 above for
-the reading model, with four, as R-INLA’s estimate includes an offset
-that depends on its integration design (see [numerics and
+to 0.19 posterior standard deviations, through fixes that the R
+vignette’s section “Official and forked R-INLA” names, most in the fit
+with the two new children: there its marginal of the correlation is
+lighter in its lower tail, with a 2.5% quantile of 0.84 against the
+forked build’s 0.81, close to the 0.82 of the fit without them. The
+default numerics differ from the forked build by less than 0.04
+posterior standard deviations. Their log marginal likelihoods are 1.3
+above R-INLA’s for the sleep data’s model, with three hyperparameters,
+and 2.2 above for the reading model, with four, as R-INLA’s estimate
+includes an offset that depends on its integration design (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
