@@ -268,6 +268,12 @@ gates CI.
     settings that it drops.
   - Under `INLACompat`, `iid2d` to `iid5d` and `iidkd` with a prior other
     than their Wishart prior raise an `ArgumentError`, not a `FieldError`.
+  - `refit_cpo` works for the families that are densities of the predictor,
+    `loggammafrailty` and `iidlogitbeta`. Without the observation, the
+    refit's predictor can be far wider than that density, and the search
+    for the integrand's mode overshot. The integral, scaled at the wrong
+    point, overflowed, and `refit_cpo` threw a `DomainError`. The search
+    is now safeguarded, and the integral is scaled by its largest value.
 
 ### R-INLA's fixes under `INLACompat`
 
