@@ -387,9 +387,35 @@ elsewhere, and Linux now gates CI.
   a covariate, fitted through a stack. Without the companion, the
   package's optimiser reached the mode where the AR(1) effect is switched
   off.
-- **Vignettes (landing before 0.2.0).** 82 tutorials that follow published
-  tutorials and books, each with an R vignette that runs the same analysis
-  with R-INLA on the same data, and a documentation page that lists them.
+- **Vignettes.** 82 tutorials in 14 parts, from a first INLA fit to the
+  numerical strategies, each following a published tutorial or book. Each
+  is a pair of Quarto documents, with their rendered Markdown checked in: a
+  Julia vignette, and an R vignette that runs the same analysis with
+  R-INLA, inlabru and fmesher on the same data, under the same headings.
+  The documentation page [Vignettes](docs/src/vignettes.md) lists them by
+  part, and [`vignettes/README.md`](vignettes/README.md) explains how to
+  render them.
+
+  - **Official and forked R-INLA.** Each R vignette fits its models with
+    the official builds of R-INLA, fmesher and inlabru, and again with the
+    forked builds that carry the fixes of [Upstream bugs and
+    fixes](docs/src/upstream_fixes.md). Its section "Official and forked
+    R-INLA" names the fix behind each difference. The Julia vignette's
+    section "Comparison with R-INLA" sets its fits, with the default
+    numerics and with `INLACompat()`, beside both builds'. The renders
+    record each build: R-INLA 26.11.21, and its fork's `fixes` at 0a32e95
+    or 8a9f5a1, which differ only by fix 134.
+  - **Shared references.** The vignettes cite their sources from one
+    bibliography, `vignettes/references.bib`, whose 350 entries are checked
+    against Crossref or the publisher.
+  - **Data.** Both languages read the same CSV files: simulated data from
+    `vignettes/generate_data.jl`, with fixed seeds, and the data of R
+    packages and other sources from `vignettes/export_data.R`. Data under
+    the GNU General Public License, or without a licence for
+    redistribution, are not checked in: the R vignettes download or write
+    them when they are rendered. The rest are included for the vignettes
+    only, not in the package, and each vignette's README gives its data's
+    provenance and licence.
 
 ### Known issues
 
