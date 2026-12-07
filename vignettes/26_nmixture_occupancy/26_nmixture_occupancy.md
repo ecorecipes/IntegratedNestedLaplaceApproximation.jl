@@ -399,7 +399,7 @@ fit_mallard = inla(@inlaformula(Y ~ 1 + ivel + date + date2), mallard_data; fami
        5 │ overdispersion for NMixNB observ…   2.34044   0.856987    1.07681    2. ⋯
                                                                    3 columns omitted
 
-    log marginal likelihood: -262.19683986064297 (integration), -262.29834999319996 (Gaussian)
+    log marginal likelihood: -262.1968398468778 (integration), -262.2983499931973 (Gaussian)
 
 Mallards are fewer at higher elevations (`beta[3]`) and in more forested
 quadrats (`beta[4]`), while the route’s length (`beta[2]`) has no clear
