@@ -1,5 +1,7 @@
 # inlabru's own representation in the port, stage 2: LGCPs, aggregations, vignettes (2026-11-29)
 
+> Historical: the vignettes named here were replaced in the tutorial suite (06 by 67, 07 by 64, 19 by 66 and 68); the paths and line numbers are as they were then.
+
 Stage 1 (bru_stack_assessment.md, §6) fitted the core inlabru goldens as
 inlabru's stack, in R's arithmetic, bit for bit. Stage 2 extends that to the
 rest of inlabru under INLACompat:

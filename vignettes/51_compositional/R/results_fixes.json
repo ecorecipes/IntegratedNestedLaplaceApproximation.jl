@@ -1,0 +1,27 @@
+{
+  "build": {
+    "INLA": "26.11.21",
+    "program": "26.11.21+fixes-8a9f5a1",
+    "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
+    "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
+  },
+  "fits": {
+    "compositional": {
+      "fixed": null,
+      "hyperpar": {
+        "name": ["Precision for the Gaussian observations", "Precision for the Gaussian observations[2]", "Precision for unit"],
+        "mean": [2.0878525670125416, 2.609299457488794, 9.3998831171487502],
+        "sd": [0.11812827149089949, 0.16260613732341772, 1.5160549505099266],
+        "q025": [1.8631801611478778, 2.2996344729675093, 6.8736986247610545],
+        "q50": [2.0851297662696, 2.6056812475052085, 9.2463352387796807],
+        "q975": [2.3281235111400989, 2.9395699947260332, 12.823937442226782]
+      },
+      "mlik": {
+        "integration": -2238.5707599313942,
+        "gaussian": -2237.2869245105289
+      },
+      "dic": null,
+      "waic": null
+    }
+  }
+}

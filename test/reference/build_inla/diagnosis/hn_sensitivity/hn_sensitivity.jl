@@ -1,3 +1,4 @@
+# Historical: vignette 06 was replaced in the tutorial suite by 67; the paths are as they were then.
 # Is the gap between the plain-Julia detection function and inlabru in
 # vignette 06 explained by last-bit differences in exp/log, or is something
 # wrong? Not part of the test suite. Run with an environment that has the

@@ -1,0 +1,7 @@
+# Written by R/73_data_integration.qmd when it is rendered: the meshes that the Julia vignette reads.
+mesh_fine_vertices.csv
+mesh_fine_triangles.csv
+mesh_medium_vertices.csv
+mesh_medium_triangles.csv
+mesh_coarse_vertices.csv
+mesh_coarse_triangles.csv

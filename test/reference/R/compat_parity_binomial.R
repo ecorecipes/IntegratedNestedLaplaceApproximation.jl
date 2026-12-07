@@ -7,7 +7,7 @@
 ## both marginal likelihoods, DIC and WAIC.
 source(file.path("test", "reference", "R", "golden_io.R"))
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE, safe = FALSE)
-tokyo <- read.csv(file.path("vignettes", "02_time_series", "tokyo.csv"))
+tokyo <- read.csv(file.path("vignettes", "30_seasonal_time_series", "tokyo.csv"))
 pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
 fit <- function(formula) {
     r <- golden_inla(formula, family = "binomial", Ntrials = n, data = tokyo,

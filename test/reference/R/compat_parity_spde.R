@@ -10,7 +10,7 @@
 source(file.path("test", "reference", "R", "golden_io.R"))
 suppressPackageStartupMessages(library(fmesher))
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE, safe = FALSE)
-spdetoy <- read.csv(file.path("vignettes", "05_spde", "spdetoy.csv"))
+spdetoy <- read.csv(file.path("vignettes", "52_spde_intro", "spdetoy.csv"))
 coords <- as.matrix(spdetoy[, c("s1", "s2")])
 n <- nrow(spdetoy)
 domain <- cbind(c(0, 1, 1, 0.7, 0), c(0, 0, 0.7, 1, 1))

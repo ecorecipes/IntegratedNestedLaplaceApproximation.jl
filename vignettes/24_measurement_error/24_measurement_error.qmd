@@ -1,0 +1,521 @@
+---
+title: "Measurement error in covariates: classical and Berkson models"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A covariate is often measured with error. A blood pressure taken at one
+visit is not the long-term blood pressure that matters for heart disease,
+and the dust concentration recorded for a work place is not the dose that
+each worker breathes. Two models describe such errors
+[@carroll2006measurement]. In the **classical** model, the measurement
+$w_i$ scatters around the true value $x_i$,
+
+$$
+w_i = x_i + u_i ,
+$$
+
+and in the **Berkson** model [@berkson1950two] the true value scatters
+around an assigned one,
+
+$$
+x_i = w_i + u_i ,
+$$
+
+with errors $u_i \sim N(0, 1/\tau_u)$ independent of the value they
+perturb. Ignoring the error and regressing the response on $w$ (the
+**naive** analysis) has different effects in the two. Classical error
+**attenuates** a linear regression's slope towards zero by the reliability
+ratio $\lambda = \sigma_x^2 / (\sigma_x^2 + \sigma_u^2)$, the proportion of
+the variance of $w$ that is true variation, while Berkson error leaves it
+unbiased; in non-linear models, such as a logistic regression, both bias
+the estimates [@carroll2006measurement].
+
+A Bayesian analysis treats the true values $x_i$ as unknowns, with a
+hierarchical model of three parts [@muff2015bayesian]:
+
+| Part | Classical error | Berkson error |
+|:--|:--|:--|
+| outcome model | $y_i \mid x_i \sim$ a GLM with $\eta_i = \beta_0 + \beta_x x_i + \boldsymbol{\beta}_z^\top \mathbf{z}_i$ | the same |
+| error model | $w_i \mid x_i \sim N(x_i, 1/(\tau_u s_i))$ | $x_i \mid w_i \sim N(w_i, 1/(\tau_u s_i))$ |
+| exposure model | $x_i \mid \mathbf{z}_i \sim N(\alpha_0 + \boldsymbol{\alpha}_z^\top \mathbf{z}_i, 1/\tau_x)$ | none |
+
+Here $\mathbf{z}_i$ are covariates measured without error and $s_i$
+optional scales that make the error heteroscedastic. With $\beta_x$ as a
+hyperparameter, the $x_i$ form a latent Gaussian field, so the model can be
+fitted by integrated nested Laplace approximations. The package has two
+latent models for it, `MEC` (classical) and `MEB` (Berkson), R-INLA's
+`mec` and `meb`, and the general form is a joint model of several
+likelihoods that share the $x_i$ through `Copy` [@muff2015bayesian;
+@martins2013bayesian].
+
+The vignette follows the chapter on errors in variables of
+@wang2018bayesian [ch. 10], whose analyses of a simulated dataset and of two
+studies from @carroll2006measurement it repeats, and the models of
+@muff2015bayesian. The studies are the Framingham heart study, with
+repeated measurements of blood pressure, and a study of chronic bronchitis
+and dust exposure in a German factory, both as distributed with brinla
+[@faraway2023brinla]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the figure is drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/24_measurement_error.qmd) fits the
+same models with R-INLA [@rue2026inla; @rue2017bayesian;
+@vanniekerk2023new] in R [@rcoreteam2026r].
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots, Statistics
+```
+
+## Data
+
+The first dataset is simulated, as in @wang2018bayesian [ch. 10]: 100
+true covariates $x_i \sim N(0, 1)$, measurements $w_i = x_i + u_i$ with
+heteroscedastic errors $u_i \sim N(0, 1/d_i)$, where the scales $d_i$ are
+uniform on $[0.5, 1.5]$, and responses $y_i = 1 + 5 x_i + \varepsilon_i$
+with $\varepsilon_i \sim N(0, 1)$. The file `simulated.csv`, written by the
+vignettes' `generate_data.jl`, also keeps the true $x_i$, which the
+analysis treats as unknown.
+
+```{julia}
+simulated = CSV.read("simulated.csv", DataFrame)
+first(simulated, 3)
+```
+
+```{julia}
+(var_x = var(simulated.x), var_w = var(simulated.w), mean_error_variance = mean(1 ./ simulated.d))
+```
+
+The measurements vary about twice as much as the true values, so their
+reliability ratio is about one half.
+
+The other two datasets are distributed with brinla under the GNU General
+Public License, so they are not part of this repository: the
+[R vignette](R/24_measurement_error.qmd) reads them from brinla's
+repository, at a fixed commit, and writes the CSV files read here (render
+it first).
+
+```{julia}
+framingham = CSV.read("framingham.csv", DataFrame)
+bronch = CSV.read("bronch.csv", DataFrame);
+```
+
+The Framingham data [@carroll2006measurement] follow 1615 men aged 31 to
+65. `FIRSTCHD` records whether coronary heart disease appeared at one of
+the exams 3 to 6, `SMOKE` whether the man smoked, and `AGE` his age. His
+systolic blood pressure was measured twice at exam 2 (`SBP21`, `SBP22`)
+and twice at exam 3 (`SBP31`, `SBP32`). As @carroll2006measurement, we
+summarise each exam by $\log(\overline{\text{SBP}} - 50)$, the log of
+the exam's mean pressure less 50, so that each man has two replicate
+measurements $W_1$ and $W_2$ of his long-term blood pressure on that
+scale, and $W$ is their mean.
+
+```{julia}
+framingham.W1 = log.((framingham.SBP21 .+ framingham.SBP22) ./ 2 .- 50)
+framingham.W2 = log.((framingham.SBP31 .+ framingham.SBP32) ./ 2 .- 50)
+framingham.W = (framingham.W1 .+ framingham.W2) ./ 2
+(men = nrow(framingham), cases = sum(framingham.FIRSTCHD))
+```
+
+The difference of the two replicates is pure error, so half its variance
+estimates the error variance of one replicate, and a quarter of it that
+of their mean:
+
+```{julia}
+error_variance = var(framingham.W1 .- framingham.W2) / 2
+(error_variance = error_variance, var_W = var(framingham.W),
+ reliability_W = 1 - error_variance / 2 / var(framingham.W))
+```
+
+The error is small next to the variation between men: about 86% of the
+variance of $W$ is true variation.
+
+In the bronchitis study [@carroll2006measurement], `cbr` records whether
+each of 1246 workers of a plant in Munich had chronic bronchitis, `smoking`
+whether they smoked and `expo` the duration of their exposure. Each
+worker's dust exposure, `dust`, was not measured on the worker but
+assigned from measurements at the work place, the typical setting of a
+Berkson error. brinla's documentation gives it as a concentration in
+mg/m³, but its values are natural logarithms: they run from
+$\log 1.2$ to $\log 25$.
+
+```{julia}
+extrema(bronch.dust), exp.(extrema(bronch.dust))
+```
+
+As @wang2018bayesian, we analyse the 488 workers with `dust` of at least
+1.28, who share 215 distinct values of it:
+
+```{julia}
+dusty = filter(:dust => >=(1.28), bronch)
+(workers = nrow(dusty), cases = sum(dusty.cbr), distinct_dust = length(unique(dusty.dust)))
+```
+
+## The model
+
+For the simulated data, the outcome model is a linear regression,
+
+$$
+y_i \mid x_i \sim N(\beta_0 + \beta_x x_i, 1/\tau_y),
+$$
+
+the error model is classical and heteroscedastic,
+$w_i \mid x_i \sim N(x_i, 1/(\tau_u d_i))$, and the exposure model is
+$x_i \sim N(\mu_x, 1/\tau_x)$, with $\mu_x = 0$ known here.
+
+The model is not identified by the data alone. The pairs $(y_i, w_i)$
+determine the variances of $y$ and $w$ and their covariance, three
+quantities for the four parameters $\beta_x$, $\tau_y$, $\tau_u$ and
+$\tau_x$: a larger error variance with a steeper slope fits nearly as well
+as a smaller one with a flatter slope. Information about the error
+variance has to come from elsewhere: from replicate measurements, from
+validation data, or from the prior [@carroll2006measurement;
+@muff2015bayesian]. As @wang2018bayesian, we give the three precisions
+informative $\text{Gamma}(10, 10)$ priors, with mean 1 and standard
+deviation 0.32, around the values of the simulation, and $\beta_0$ and
+$\beta_x$ vague $N(0, 10^4)$ priors.
+
+`MEC` holds $\beta_x x_i$ as its latent field, with $\beta_x$, $\tau_u$,
+$\mu_x$ and $\tau_x$ as its hyperparameters, and its `scale` gives the
+$d_i$. Its covariate, here `w`, is both the measurement and the index of
+the latent values, and `values = w` keeps these in the order of the
+data, which is the order of `scale`. `LogGamma(a, b)` is the prior of a
+precision with a $\text{Gamma}(a, b)$ distribution (shape $a$, rate $b$),
+and `GaussianPrior(μ, τ)` a normal prior of mean μ and precision τ.
+
+## Fitting the model
+
+The naive model regresses $y$ on the measurements:
+
+```{julia}
+fit_naive = inla(@inlaformula(y ~ w), simulated)
+fit_naive.summary_fixed
+```
+
+The classical error model:
+
+```{julia}
+gamma_10 = (prior = LogGamma(10, 10), initial = 0.0)
+vague = GaussianPrior(0, 1e-4)
+mec = MEC(; scale = simulated.d, beta = vague, prec_u = (gamma_10..., fixed = false),
+          prec_x = (gamma_10..., fixed = false))
+fit_mec = inla(@inlaformula(y ~ 1 + f(w, mec; values = simulated.w)), simulated;
+               family = Likelihood(Normal; precision = gamma_10), control_fixed = (prec_intercept = 1e-4,))
+```
+
+## Results
+
+### The slope
+
+The naive slope is less than half the true slope of 5, while the classical
+error model recovers it. Its posterior is wider than the naive slope's,
+as it should be, since it accounts for the uncertainty about the true
+covariates:
+
+```{julia}
+columns = ["mean", "sd", "0.025quant", "0.5quant", "0.975quant"]
+summary_row(model, table, name) = (; model, NamedTuple(table[findfirst(==(name), table.name), columns])...)
+DataFrame([summary_row("naive", fit_naive.summary_fixed, "w"),
+           summary_row("classical", fit_mec.summary_hyperpar, "MEC beta for w")])
+```
+
+### The precisions
+
+The precision of the residuals, $\tau_y$, is close to 1 in the error
+model, but the naive model's residual variance absorbs the error and the
+lost slope:
+
+```{julia}
+DataFrame([summary_row("tau_y, naive", fit_naive.summary_hyperpar, "Precision for the Gaussian observations"),
+           summary_row("tau_y", fit_mec.summary_hyperpar, "Precision for the Gaussian observations"),
+           summary_row("tau_u", fit_mec.summary_hyperpar, "MEC prec_u for w"),
+           summary_row("tau_x", fit_mec.summary_hyperpar, "MEC prec_x for w")])
+```
+
+The posteriors of $\tau_u$ and $\tau_x$ lie within their priors, which
+supply much of the information about them.
+
+### Attenuation
+
+@fig-attenuation shows the data with the true line, the naive fit and
+the corrected one, whose slope is the posterior mean of $\beta_x$:
+
+```{julia}
+#| label: fig-attenuation
+#| fig-cap: "Responses against the measured covariate, with the true line (black), the naive fit (blue, dashed) and the classical error model (red)."
+grid = range(extrema(simulated.w)...; length = 2)
+β_naive = fit_naive.summary_fixed.mean
+β_mec = (fit_mec.summary_fixed.mean[1], summary_row("", fit_mec.summary_hyperpar, "MEC beta for w").mean)
+scatter(simulated.w, simulated.y; color = :grey50, markerstrokewidth = 0, label = nothing, xlabel = "w", ylabel = "y")
+plot!(grid, 1 .+ 5 .* grid; color = :black, label = "true")
+plot!(grid, β_naive[1] .+ β_naive[2] .* grid; color = :blue, linestyle = :dash, label = "naive")
+plot!(grid, β_mec[1] .+ β_mec[2] .* grid; color = :red, label = "classical error", legend = :topleft,
+      ylims = extrema(simulated.y) .+ (-1, 1))
+```
+
+The naive line is too flat: the points with large $|w|$ owe part of their
+distance from zero to their errors, and the naive fit takes their
+responses, which are closer to the mean, at face value.
+
+## The same model with copy
+
+The `MEC` model can also be written as a joint model of two likelihoods
+[@muff2015bayesian]. The latent field holds the true covariates $x_i$,
+with the exposure model as their prior, an `IID` effect of precision
+$\tau_x$. The measurements form a Gaussian likelihood of mean $x_i$ and
+precision $\tau_u d_i$, the error model, and the responses a second
+Gaussian likelihood whose predictor holds a copy of $x$ scaled by
+$\beta_x$ [@martins2013bayesian]. The response is a matrix with one
+column per likelihood and `missing` elsewhere; the indices of the latent
+effects are `missing`, and the fixed effects' covariates zero, in the
+rows of the other likelihood:
+
+```{julia}
+n = nrow(simulated)
+nas = fill(missing, n)
+joint = (Y = [simulated.y nas; nas simulated.w],
+         intercept = [ones(n); zeros(n)],
+         x_outcome = [1:n; nas],
+         x = [nas; 1:n],
+         d = [ones(n); simulated.d])
+gaussian_10 = Likelihood(Normal; precision = gamma_10)
+fit_copy = inla(@inlaformula(Y ~ 0 + intercept + f(x, IID(; precision = gamma_10); values = 1:n) +
+                             f(x_outcome, Copy(:x; fixed = false, beta = vague))),
+                joint; family = [gaussian_10, gaussian_10], scale = :d, control_fixed = (prec = 1e-4,))
+fit_copy.summary_hyperpar
+```
+
+The four hyperparameters are those of the `MEC` model, in another order
+and with other names, and their posteriors agree, as do the marginal
+likelihoods:
+
+```{julia}
+hyper_means(fit, names) = [summary_row("", fit.summary_hyperpar, name).mean for name in names]
+DataFrame(parameter = ["beta_x", "tau_y", "tau_u", "tau_x"],
+          mec = hyper_means(fit_mec, ["MEC beta for w", "Precision for the Gaussian observations",
+                                      "MEC prec_u for w", "MEC prec_x for w"]),
+          copy = hyper_means(fit_copy, ["Beta for x_outcome", "Precision for the Gaussian observations",
+                                        "Precision for the Gaussian observations[2]", "Precision for x"]))
+```
+
+```{julia}
+(mec = fit_mec.mlik.integration, copy = fit_copy.mlik.integration)
+```
+
+The joint form is longer to write, but it extends to what `MEC` cannot
+do: replicate measurements, covariates in the exposure model, and errors
+in a covariate of another likelihood.
+
+## Replicate measurements: the Framingham heart study
+
+The Framingham analysis of @wang2018bayesian, after
+@carroll2006measurement and @muff2015bayesian, has a logistic outcome
+model for coronary heart disease, an exposure model in which the long-term
+blood pressure $x_i$ depends on smoking and age, and a classical error
+model for the two replicates:
+
+$$
+\begin{aligned}
+\text{logit}\, P(\texttt{FIRSTCHD}_i = 1) &= \beta_0 + \beta_x x_i + \beta_s \texttt{SMOKE}_i + \beta_a \texttt{AGE}_i, \\
+x_i &= \alpha_0 + \alpha_s \texttt{SMOKE}_i + \alpha_a \texttt{AGE}_i + e_i, \quad e_i \sim N(0, 1/\tau_x), \\
+W_{ij} &= x_i + u_{ij}, \quad u_{ij} \sim N(0, 1/\tau_u), \quad j = 1, 2 .
+\end{aligned}
+$$
+
+The naive model uses the mean $W$ in place of $x$:
+
+```{julia}
+fit_fram_naive = inla(@inlaformula(FIRSTCHD ~ SMOKE + AGE + W), framingham; family = Binomial(), Ntrials = 1)
+fit_fram_naive.summary_fixed
+```
+
+In the joint model, the latent field holds the $x_i$ with a nearly flat
+`IID` prior (its precision fixed at $e^{-15}$), and the exposure model
+becomes a Gaussian likelihood of zeros,
+$0 = \alpha_0 + \alpha_s \texttt{SMOKE}_i + \alpha_a \texttt{AGE}_i - x_i + e_i$,
+where the weight $-1$ gives $x_i$ its sign. The replicates form a third
+likelihood, the outcome model's predictor holds a copy of $x$ scaled by
+$\beta_x$, with a $N(0, 100)$ prior, and the fixed effects of each part
+are covariates that are zero in the other parts' rows. The precisions keep
+their default priors: the replicates identify the error variance.
+
+```{julia}
+m = nrow(framingham)
+nas, zs, one = fill(missing, m), zeros(m), ones(m)
+Y = Matrix{Union{Missing, Float64}}(missing, 4m, 3)
+Y[1:m, 1] = framingham.FIRSTCHD
+Y[m+1:2m, 2] .= 0
+Y[2m+1:3m, 3] = framingham.W1
+Y[3m+1:4m, 3] = framingham.W2
+fram_joint = (Y = Y, beta0 = [one; zs; zs; zs], beta_smoke = [framingham.SMOKE; zs; zs; zs],
+              beta_age = [framingham.AGE; zs; zs; zs], alpha0 = [zs; one; zs; zs],
+              alpha_smoke = [zs; framingham.SMOKE; zs; zs], alpha_age = [zs; framingham.AGE; zs; zs],
+              x_outcome = [1:m; nas; nas; nas], x = [nas; 1:m; 1:m; 1:m], x_weight = [zs; -one; one; one])
+flat = IID(; precision = (initial = -15.0, fixed = true))
+beta_100 = Copy(:x; fixed = false, beta = GaussianPrior(0, 0.01))
+fram_formula = @inlaformula(Y ~ 0 + beta0 + beta_smoke + beta_age + alpha0 + alpha_smoke + alpha_age +
+                            f(x, flat; weights = x_weight, values = 1:m) + f(x_outcome, beta_100))
+fit_fram = inla(fram_formula, fram_joint; family = [Binomial(), Normal(), Normal()], Ntrials = 1)
+```
+
+The effect of blood pressure is larger once its error is accounted for,
+and less certain:
+
+```{julia}
+DataFrame([summary_row("naive", fit_fram_naive.summary_fixed, "W"),
+           summary_row("corrected", fit_fram.summary_hyperpar, "Beta for x_outcome")])
+```
+
+The ratio of the two posterior means is close to the reliability ratio
+of $W$, as it would be in a linear regression. The error precision of a
+replicate, `Precision for the Gaussian observations[3]`, agrees with the
+moment estimate above ($1/0.0126 \approx 79$), and smokers' blood
+pressure is slightly lower once age is allowed for ($\alpha_s < 0$).
+
+## Berkson error: the bronchitis study
+
+The naive logistic regression of bronchitis on dust exposure, smoking and
+the duration of exposure:
+
+```{julia}
+fit_bronch_naive = inla(@inlaformula(cbr ~ dust + smoking + expo), dusty; family = Binomial(), Ntrials = 1)
+fit_bronch_naive.summary_fixed
+```
+
+In the `MEB` model, the latent field holds $\beta_x x_j$, with
+$x_j \sim N(w_j, 1/\tau_u)$, for the distinct values $w_j$ of `dust`: as
+for `MEC`, the covariate is also the index of the latent values, so
+workers with the same assigned exposure share one true exposure. With 215
+values for 488 workers, this is a Berkson error per value, such as a work
+area, rather than per worker. As @wang2018bayesian, we give $\beta_x$ a
+$N(0, 100)$ prior, start $\tau_u$ at $1/1.3$, and give it a vague
+$\text{Gamma}(1/1.3, 0.01)$ prior:
+
+```{julia}
+berkson_vague = (prior = LogGamma(1 / 1.3, 0.01), initial = log(1 / 1.3))
+meb = MEB(; beta = GaussianPrior(0, 0.01), prec_u = berkson_vague)
+fit_meb = inla(@inlaformula(cbr ~ smoking + expo + f(dust, meb)), dusty; family = Binomial(), Ntrials = 1)
+```
+
+Several workers share each true exposure, so the data say something
+about $\tau_u$: workers with the same assigned exposure are more alike in
+their bronchitis than the covariates explain, and the model attributes
+this to their common error. The posterior of $\tau_u$ is far narrower
+than its prior, with a median below 1. The slope is larger than the
+naive one, and its posterior a little wider.
+
+A Berkson error per worker needs the joint form, with one latent $x_i$
+for each worker. The error model $x_i \sim N(w_i, 1/\tau_u)$ is, as a
+function of $x_i$ and $\tau_u$, the Gaussian likelihood of $w_i$ with
+mean $x_i$, so it is a second likelihood, and $x$ has a flat prior (no
+exposure model):
+
+```{julia}
+k = nrow(dusty)
+nas = fill(missing, k)
+berkson_joint = (Y = [dusty.cbr nas; nas dusty.dust], beta0 = [ones(k); zeros(k)],
+                 smoking = [dusty.smoking; zeros(k)], expo = [dusty.expo; zeros(k)],
+                 x_outcome = [1:k; nas], x = [nas; 1:k])
+fit_berkson = inla(@inlaformula(Y ~ 0 + beta0 + smoking + expo + f(x, flat; values = 1:k) + f(x_outcome, beta_100)),
+                   berkson_joint; family = [Binomial(), Likelihood(Normal; precision = berkson_vague)], Ntrials = 1)
+fit_berkson.summary_hyperpar
+```
+
+Now the posterior of $\tau_u$ is close to its prior, whose mean is
+$0.77/0.01 \approx 77$: with one binary response per worker, the data
+cannot tell a worker's error from the randomness of the response, and
+the error variance would have to come from outside the data, for example
+from repeated measurements of the workers' exposures. The vague prior
+puts most of its mass on small errors, so the slope is the naive one:
+
+```{julia}
+DataFrame([summary_row("naive", fit_bronch_naive.summary_fixed, "dust"),
+           summary_row("MEB, per value", fit_meb.summary_hyperpar, "MEB beta for dust"),
+           summary_row("Copy, per worker", fit_berkson.summary_hyperpar, "Beta for x_outcome")])
+```
+
+Larger errors per worker would steepen the slope, but only a little.
+Approximating the logistic function by a normal distribution function,
+a Berkson error of standard deviation $\sigma_u$ flattens the slope in
+$w$ by a factor of about $1/\sqrt{1 + \beta_x^2 \sigma_u^2 / 1.7^2}$,
+only 3% for $\sigma_u = 0.5$ and $\beta_x = 0.9$, whereas classical
+error flattens it by the reliability ratio. The two Berkson models
+differ in what shares an error, and only knowledge of how the exposures
+were assigned can decide between them.
+
+## Comparison with R-INLA
+
+The [R vignette](R/24_measurement_error.qmd) fits the same models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the classical error
+model of the simulated data and the Framingham joint model are also
+fitted with `INLACompat()`, which reproduces R-INLA's approximations and
+needs the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_mec_compat = inla(@inlaformula(y ~ 1 + f(w, mec; values = simulated.w)), simulated;
+                      family = Likelihood(Normal; precision = gamma_10), control_fixed = (prec_intercept = 1e-4,),
+                      numerics = INLACompat())
+comparison_table(fit_mec, fit_mec_compat, "mec")
+```
+
+```{julia}
+fit_fram_compat = inla(fram_formula, fram_joint; family = [Binomial(), Normal(), Normal()], Ntrials = 1,
+                       numerics = INLACompat())
+comparison_table(fit_fram, fit_fram_compat, "framingham")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, as it
+does for the vignette's other six models. The official build differs
+from them by at most $6 \times 10^{-4}$ posterior standard deviations,
+through the two fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics differ from R-INLA by up to
+$5 \times 10^{-2}$ posterior standard deviations, in the upper tail of
+$\beta_x$ in the Framingham model, and their log marginal likelihoods are
+2.2 and 1.3 above R-INLA's, whose estimates include an offset that
+depends on the integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Simulated a covariate with heteroscedastic classical measurement error,
+   and saw the naive regression attenuate its slope by about the
+   reliability ratio.
+2. Fitted the classical error model `MEC`, with informative priors on the
+   precisions, which the model needs to be identified, and recovered the
+   slope.
+3. Wrote the same model as a joint model of two likelihoods linked by
+   `Copy`, with the same posterior.
+4. Extended the joint model to the Framingham heart study, with replicate
+   measurements of blood pressure that identify the error variance and an
+   exposure model with covariates, and found a larger effect of blood
+   pressure on coronary heart disease than the naive analysis.
+5. Fitted the Berkson error model `MEB` to the bronchitis data, noted that
+   it shares the error among workers with the same assigned exposure, and
+   fitted errors per worker with `Copy`, whose variance the binary
+   responses cannot identify.
+6. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

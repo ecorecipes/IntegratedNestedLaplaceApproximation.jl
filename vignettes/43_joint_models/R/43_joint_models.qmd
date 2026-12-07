@@ -1,0 +1,536 @@
+---
+title: "Joint models of longitudinal and time-to-event data with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Studies often measure a **marker** repeatedly, a blood test at each
+visit, and record the time to an **event**, such as death. The two are
+linked: a patient whose marker worsens is more likely to die, and death
+ends the measurements, so that the patients still measured late in the
+study are the healthier ones. A **joint model** fits both together
+[@henderson2000joint; @rizopoulos2012joint]: a mixed model for the
+marker,
+
+$$
+Y_i(t) = \eta_i(t) + \varepsilon_i(t), \qquad
+\eta_i(t) = \mathbf{x}_i(t)^\top \boldsymbol\beta + \mathbf{z}_i(t)^\top \mathbf{b}_i,
+$$
+
+with Gaussian errors $\varepsilon_i(t)$ and random effects
+$\mathbf{b}_i \sim N(\mathbf{0}, \boldsymbol\Sigma)$, and a proportional
+hazards model for the event, whose hazard depends on the marker through
+an **association**:
+
+$$
+h_i(t) = h_0(t) \exp\bigl(\mathbf{w}_i^\top \boldsymbol\gamma + \alpha\, a_i(t)\bigr).
+$$
+
+| Association | $a_i(t)$ | INLAjoint's `assoc` |
+|:--|:--|:--|
+| shared random effects | each random effect, $b_{i0}$, $b_{i1}$, with its own $\alpha$ | `SRE_ind` |
+| current value | the marker's true value now, $\eta_i(t)$ | `CV` |
+| current slope | its rate of change now, $d\eta_i(t)/dt$ | `CS` |
+
+Fitting the two together corrects the marker's model for the dropout
+that the event causes, and lets the hazard depend on the marker's true
+value rather than on noisy measurements of it. It also gives **dynamic
+predictions**: as a patient's measurements accumulate, their posterior
+updates the patient's random effects, and with them the prediction of
+the marker and of the risk of the event.
+
+All these are latent Gaussian models [@rustand2024fast]: the Cox model
+becomes a Poisson model on a piecewise-constant baseline
+[@martino2011approximate], and the current value enters the hazard
+through copies of the marker's linear predictor at the middle of each
+interval. INLAjoint builds them [@rustand2024joint;
+@rustand2026inlajoint]. The vignette follows @rustand2026bayesian
+[secs 4.3–4.5] on data simulated as in the book, and on the Mayo Clinic
+trial of D-penicillamine in primary biliary cirrhosis
+[@murtaugh1994primary], as distributed with JMbayes2
+[@rizopoulos2026jmbayes2]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../43_joint_models.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+library(INLA)
+library(INLAjoint)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms. TAUCS also avoids the expired evaluation
+licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+INLAjoint's `joint()` switches the internal optimisations back on for its
+fits (its `control.compute` has `internal.opt = TRUE`), so the models are
+fitted through a small function that takes `joint()`'s arguments, builds
+INLAjoint's model with `run = FALSE` (from a call that INLAjoint's
+`predict()` can evaluate again), switches them off, and fits it with
+`joint.run()`:
+
+```{r}
+joint_fit <- function(...) {
+    call <- match.call()
+    call[[1]] <- quote(joint)
+    call$run <- FALSE
+    model <- eval(call, parent.frame())
+    model$.args$control.compute$internal.opt <- FALSE
+    joint.run(model)
+}
+```
+
+INLAjoint's `predict()` fits a model of the new subjects' random effects
+for each of 20 draws of the hyperparameters, all in one run of the inla
+program. With R-INLA 26.11.21, that run crashes in about one call of
+three, whatever the solver: the program reads each model's description
+past the end of a buffer (an R-INLA bug that the forked build of the
+section "Official and forked R-INLA" fixes). `predict()` then stops with
+an error, and the same call usually succeeds. A second small function
+runs `predict()` again if it fails, and silences a harmless warning of
+R-INLA's about the names of the data that INLAjoint gives it. Its draws
+take seeds of their own, which `set.seed()` does not set, so that its
+numbers vary a little from render to render:
+
+```{r}
+predict_joint <- function(...) {
+    for (attempt in 1:10) {
+        prediction <- tryCatch(withCallingHandlers(predict(...), warning = function(w) {
+            if (grepl("names in 'data'", conditionMessage(w))) invokeRestart("muffleWarning")
+        }), error = identity)
+        if (!inherits(prediction, "error")) return(prediction)
+    }
+    stop(prediction)
+}
+```
+
+## Data
+
+`generate_data.jl` simulates a marker and an event of 300 subjects, as
+@rustand2026bayesian [sec. 4.3] do, and writes them to two CSV files
+that both vignettes read:
+
+```{r}
+long <- read.csv("../long.csv")
+surv <- read.csv("../surv.csv")
+head(long)
+head(surv)
+c(subjects = nrow(surv), measurements = nrow(long), events = sum(surv$event))
+```
+
+Half of the subjects are treated (`trt` = 1). The marker is measured
+every year from 0 to 5; its true value is
+$\eta_i(t) = 1 + b_{i0} + (0.5 + b_{i1})\, t - 0.5\, \text{trt}_i\, t$,
+with random intercepts and slopes of standard deviations 1 and 0.7 and
+correlation 0.6, measured with Gaussian errors of standard deviation 0.5:
+the untreated's marker rises, the treated's less. The hazard of the
+event is $0.05\, e^{0.5\, \eta_i(t)}$, its current value's, and the
+subjects are followed for 5 years; their measurements stop at the event.
+
+```{r}
+#| label: fig-trajectories
+#| fig-cap: "The marker of 40 subjects, by whether they had the event."
+#| fig-height: 3
+some <- merge(long[long$id <= 40, ], surv[, c("id", "event")])
+some$status <- ifelse(some$event == 1, "event", "censored")
+ggplot(some, aes(time, y, group = id)) +
+    geom_line(alpha = 0.5) + facet_wrap(~status) +
+    labs(x = "time (years)", y = "marker") +
+    theme_minimal()
+```
+
+The subjects with the event have higher, rising markers, and fewer
+measurements.
+
+## The model
+
+The marker has the linear predictor of the simulation, a random intercept
+and slope correlated by an unstructured covariance (with INLAjoint's
+inverse Wishart prior), and the hazard is linked to its current value,
+
+$$
+h_i(t) = h_0(t) \exp\bigl(\alpha\, \eta_i(t)\bigr),
+$$
+
+whose log baseline is a first-order random walk over 15 intervals, with
+INLAjoint's PC prior on its precision, $P(\sigma > 0.5) = 0.01$
+[@simpson2017penalising]. The fixed effects have $N(0, 100)$ priors and
+$\alpha$ an $N(0, 100)$ prior. INLAjoint's `joint()` takes the marker's
+formula, in lme4's notation, and the event's, with an `inla.surv()`
+response and no covariates here (`-1`), their data, the subjects' and the
+times' columns, and the association:
+
+## Fitting the model
+
+```{r}
+M_cv <- joint_fit(formLong = y ~ time * trt + (1 + time | id), formSurv = inla.surv(time, event) ~ -1,
+                  dataLong = long, dataSurv = surv, id = "id", timeVar = "time", assoc = "CV")
+```
+
+## Results
+
+### The marker
+
+```{r}
+M_cv$summary.fixed[, 1:5]
+```
+
+The fixed effects are close to their true values, 1, 0.5, 0 and −0.5.
+
+```{r}
+set.seed(1)
+summary(M_cv, sdcor = TRUE)$ReffList
+```
+
+The random intercepts' and slopes' standard deviations and correlation are
+close to the simulated 1, 0.7 and 0.6.
+
+### The association
+
+```{r}
+M_cv$summary.hyperpar[, 1:5]
+```
+
+The association, `Beta for CV_L1_S1`, is 0.43, and its 95% credible
+interval holds its true value, 0.5: each unit of the marker's current
+value multiplies the hazard by about $e^{0.43} = 1.5$.
+
+### The baseline hazard
+
+```{r}
+#| label: fig-baseline
+#| fig-cap: "Posterior median and 95% credible interval of the baseline hazard, with its true value (dashed)."
+#| fig-height: 3
+s <- M_cv$summary.random$baseline1.hazard
+ggplot(data.frame(time = s$ID, median = exp(s$`0.5quant`), lower = exp(s$`0.025quant`), upper = exp(s$`0.975quant`)),
+       aes(time, median)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2) + geom_line() +
+    geom_hline(yintercept = 0.05, linetype = "dashed") +
+    labs(x = "time (years)", y = "baseline hazard") +
+    theme_minimal()
+```
+
+## Association structures
+
+The same data can be fitted with the other associations: the random
+effects shared and scaled each by its own $\alpha$ (`SRE_ind`), or the
+current slope (`CS`) [@rustand2026bayesian, secs 4.3.1, 4.3.4]:
+
+```{r}
+M_sre <- joint_fit(formLong = y ~ time * trt + (1 + time | id), formSurv = inla.surv(time, event) ~ -1,
+                   dataLong = long, dataSurv = surv, id = "id", timeVar = "time", assoc = "SRE_ind")
+M_cs <- joint_fit(formLong = y ~ time * trt + (1 + time | id), formSurv = inla.surv(time, event) ~ -1,
+                  dataLong = long, dataSurv = surv, id = "id", timeVar = "time", assoc = "CS")
+association <- function(fit) fit$summary.hyperpar[grep("^Beta for", rownames(fit$summary.hyperpar)), 1:2]
+rbind(association(M_sre), association(M_cs))
+criteria <- function(fit) c(mlik = fit$mlik[1, 1], DIC = fit$dic$dic, WAIC = fit$waic$waic)
+rbind(SRE_ind = criteria(M_sre), CV = criteria(M_cv), CS = criteria(M_cs))
+```
+
+Shared random effects describe the same link less directly: the hazard
+rises with the subject's intercept and slope, which raise the current
+value. DIC and WAIC prefer the current value, the association of the
+simulation. The current value and the current slope enter the hazard
+through pseudo-observations, Gaussian observations of zero with a large
+fixed precision, that tie copies of the marker's linear predictor to it.
+INLAjoint leaves their likelihood out of DIC and WAIC, but the marginal
+likelihoods include it, and the shared random effects' model lacks it,
+so they compare only the current value and the current slope; they
+prefer the current slope.
+
+## Dynamic predictions
+
+Two new untreated subjects have been measured at 0, 1, 2 and 3 years,
+one with a low, stable marker, the other with a high, rising one:
+
+```{r}
+new <- data.frame(id = rep(1:2, each = 4), time = rep(0:3, 2), trt = 0,
+                  y = c(0.2, 0.0, 0.4, 0.1, 1.8, 3.0, 3.9, 5.2))
+```
+
+INLAjoint's `predict()` draws their random effects from their posterior
+given their measurements, and their survival from the last measurement,
+the landmark, to the horizon [@rustand2026bayesian, sec. 4.3.1]:
+
+```{r}
+P <- predict_joint(M_cv, new, horizon = 5, timePoints = seq(0, 5, by = 0.25), survival = TRUE)
+P$PredL[P$PredL$time %in% c(3.25, 4.25), ]
+```
+
+::: {.callout-note}
+INLAjoint's `predict()` (version 26.6.2) draws the new subjects' random
+effects without regard to the draw of the fixed effects they are added
+to, so that the fixed effects' uncertainty counts twice, and its standard
+deviations of the marker are too large. The model's own posterior for a
+new subject comes from fitting the model again with the subject in its
+data, with missing measurements at the times of interest, the alternative
+to `predict()` that @rustand2026bayesian [sec. 1.5.5] mention:
+
+```{r}
+times <- c(3.25, 3.75, 4.25, 4.75)
+ids <- max(surv$id) + 1:2
+long_new <- rbind(long, data.frame(id = rep(ids, each = 4), time = new$time, trt = 0, y = new$y),
+                  data.frame(id = rep(ids, each = 4), time = rep(times, 2), trt = 0, y = NA))
+long_new <- long_new[order(long_new$id, long_new$time), ]
+surv_new <- rbind(surv, data.frame(id = ids, time = 3, event = 0, trt = 0))
+M_new <- joint_fit(formLong = y ~ time * trt + (1 + time | id), formSurv = inla.surv(time, event) ~ -1,
+                   dataLong = long_new, dataSurv = surv_new, id = "id", timeVar = "time", assoc = "CV")
+d <- M_new$.args$data
+rows <- which(d$IDIntercept_L1 %in% match(ids, sort(unique(long_new$id))) & d$time_L1 %in% times)
+posterior <- M_new$summary.linear.predictor[rows, c("mean", "sd")]
+predicted <- P$PredL[P$PredL$time %in% times, c("id", "time", "Mean", "Sd")]
+cbind(predicted, posterior = posterior)
+```
+
+INLAjoint's means are close to the posterior's, but its standard
+deviations are about a quarter larger.
+:::
+
+```{r}
+#| label: fig-dynamic
+#| fig-cap: "Dynamic predictions of two new subjects measured to year 3: the marker's true value (left) and the survival from year 3 (right), with INLAjoint's posterior medians and 95% intervals."
+#| fig-height: 3.5
+marker <- data.frame(P$PredL[, c("id", "time")], value = P$PredL$quant0.5, lower = P$PredL$quant0.025,
+                     upper = P$PredL$quant0.975, panel = "marker")
+survival <- data.frame(P$PredS[, c("id", "time")], value = P$PredS$Surv_quant0.5, lower = P$PredS$Surv_quant0.025,
+                       upper = P$PredS$Surv_quant0.975, panel = "survival")
+survival <- survival[survival$time >= 3, ]
+ggplot(rbind(marker, survival), aes(time, value, colour = factor(id), fill = factor(id))) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.15, colour = NA) + geom_line() +
+    geom_point(data = transform(new, value = y, panel = "marker"), aes(time, value)) +
+    facet_wrap(~panel, scales = "free_y") + labs(x = "time (years)", y = NULL, colour = "subject", fill = "subject") +
+    theme_minimal()
+```
+
+The first subject's marker stays low and its survival to year 5 is high;
+the second's keeps rising, and so does its risk.
+
+## The PBC trial
+
+The Mayo Clinic trial randomised 312 patients with primary biliary
+cirrhosis to D-penicillamine or placebo, and measured their serum
+bilirubin, among other markers, at repeated visits until death,
+transplantation or the end of follow-up [@murtaugh1994primary]. The data
+are distributed with JMbayes2 under the GNU General Public License, so
+they are not part of this repository: this vignette reads them from
+JMbayes2's repository on CRAN's GitHub mirror, at a fixed commit
+(version 0.6-6), and writes the CSV files that the Julia vignette reads
+(render this vignette first). The models are fitted to the data as
+written, to 15 significant digits, so that both vignettes fit the same
+numbers.
+
+```{r}
+jmbayes2 <- "https://raw.githubusercontent.com/cran/JMbayes2/87b2545e7ddc36b6cce1e7f988712d74079c6db1"
+read_rda <- function(name) {
+    connection <- url(paste0(jmbayes2, "/data/", name, ".rda"), "rb")
+    compressed <- readBin(connection, "raw", 1e7)
+    close(connection)
+    packaged <- new.env()
+    load(rawConnection(memDecompress(compressed, "unknown")), envir = packaged)
+    packaged[[name]]
+}
+pbc2 <- read_rda("pbc2")
+pbc2.id <- read_rda("pbc2.id")
+pbc_long <- data.frame(id = as.integer(as.character(pbc2$id)), year = pbc2$year, drug = as.numeric(pbc2$drug == "D-penicil"),
+                       serBilir = pbc2$serBilir)
+pbc_surv <- data.frame(id = as.integer(as.character(pbc2.id$id)), years = pbc2.id$years,
+                       death = as.numeric(pbc2.id$status == "dead"),
+                       transplant = as.numeric(pbc2.id$status == "transplanted"),
+                       drug = as.numeric(pbc2.id$drug == "D-penicil"))
+write.csv(pbc_long, "../pbc_long.csv", row.names = FALSE)
+write.csv(pbc_surv, "../pbc_surv.csv", row.names = FALSE)
+pbc_long <- read.csv("../pbc_long.csv")
+pbc_surv <- read.csv("../pbc_surv.csv")
+c(patients = nrow(pbc_surv), measurements = nrow(pbc_long), deaths = sum(pbc_surv$death),
+  transplants = sum(pbc_surv$transplant))
+```
+
+The model follows @rustand2026bayesian [sec. 4.5.1], reduced to one
+marker: serum bilirubin, log-normal, with a linear trend in time that
+depends on the treatment, and a random intercept and slope; and two
+competing events, death and transplantation, each with its own baseline,
+a second-order random walk, and each linked to the current value of log
+bilirubin:
+
+$$
+\log \text{bilirubin}_i(t) = \eta_i(t) + \varepsilon_i(t), \qquad
+h_{ki}(t) = h_{k0}(t) \exp\bigl(\alpha_k\, \eta_i(t)\bigr), \quad k = \text{death}, \text{transplantation}.
+$$
+
+```{r}
+M_pbc <- joint_fit(formLong = serBilir ~ year * drug + (1 + year | id),
+                   formSurv = list(inla.surv(years, death) ~ -1, inla.surv(years, transplant) ~ -1),
+                   dataLong = pbc_long, dataSurv = pbc_surv, id = "id", timeVar = "year", family = "lognormal",
+                   basRisk = "rw2", assoc = c("CV", "CV"))
+M_pbc$summary.fixed[, 1:5]
+M_pbc$summary.hyperpar[, 1:5]
+```
+
+Bilirubin rises by about 0.2 on the log scale per year, and
+D-penicillamine changes neither its level nor its rise. Its current value
+is strongly associated with both events: each unit of log bilirubin, a
+factor of $e$ in bilirubin, multiplies the hazards of death and of
+transplantation by about $e^{1.2} = 3.3$.
+
+The predictions of a patient's cumulative incidences of death and
+transplantation update with the patient's measurements. Patient 32, on
+placebo and alive after 14 years, had bilirubin measured 16 times,
+falling from 1.8 to under 1 mg/dl. The predictions start from the
+measurements to year 3, and from those to year 8:
+
+```{r}
+patient <- pbc_long[pbc_long$id == 32, ]
+landmarks <- rbind(transform(patient[patient$year <= 3, ], id = 1), transform(patient[patient$year <= 8, ], id = 2))
+P_pbc <- predict_joint(M_pbc, landmarks, horizon = 14, CIF = TRUE)
+P_pbc$PredS[P_pbc$PredS$year == 14, c("id", "Outcome", "CIF_quant0.5", "CIF_quant0.025", "CIF_quant0.975")]
+```
+
+```{r}
+#| label: fig-pbc
+#| fig-cap: "Predicted cumulative incidences of death and transplantation of patient 32, from the measurements to year 3 (left) and to year 8 (right), with INLAjoint's posterior medians and 95% intervals."
+#| fig-height: 3
+cif <- P_pbc$PredS
+cif$landmark <- ifelse(cif$id == 1, "measurements to year 3", "measurements to year 8")
+cif$event <- ifelse(cif$Outcome == "S_1", "death", "transplantation")
+ggplot(cif, aes(year, CIF_quant0.5, colour = event, fill = event, linetype = event)) +
+    geom_ribbon(aes(ymin = CIF_quant0.025, ymax = CIF_quant0.975), alpha = 0.15, colour = NA) + geom_line() +
+    facet_wrap(~landmark) + labs(x = "time (years)", y = "cumulative incidence") +
+    theme_minimal()
+```
+
+From year 3, the predicted risk of death by year 14 is about a third,
+with a wide interval; from year 8, after five more years of low
+bilirubin, it is under a tenth. The intervals count the fixed effects'
+uncertainty twice, as for the simulated subjects above, but here they
+are close to the model's posterior, which the Julia vignette computes.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(cv = M_cv, sre = M_sre, cs = M_cs, augmented = M_new, pbc = M_pbc)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(long, surv, long_new, surv_new, pbc_long, pbc_surv) {
+    suppressPackageStartupMessages(library(INLAjoint))
+    joint_fit <- function(...) {
+        call <- match.call()
+        call[[1]] <- quote(joint)
+        call$run <- FALSE
+        model <- eval(call, parent.frame())
+        model$.args$control.compute$internal.opt <- FALSE
+        joint.run(model)
+    }
+    model <- function(assoc, long, surv) {
+        joint_fit(formLong = y ~ time * trt + (1 + time | id), formSurv = inla.surv(time, event) ~ -1,
+                  dataLong = long, dataSurv = surv, id = "id", timeVar = "time", assoc = assoc)
+    }
+    fits <- list(cv = model("CV", long, surv), sre = model("SRE_ind", long, surv), cs = model("CS", long, surv),
+                 augmented = model("CV", long_new, surv_new),
+                 pbc = joint_fit(formLong = serBilir ~ year * drug + (1 + year | id),
+                                 formSurv = list(inla.surv(years, death) ~ -1, inla.surv(years, transplant) ~ -1),
+                                 dataLong = pbc_long, dataSurv = pbc_surv, id = "id", timeVar = "year",
+                                 family = "lognormal", basRisk = "rw2", assoc = c("CV", "CV")))
+    list(fits = fits, build = rinla_build())
+}, long = long, surv = surv, long_new = long_new, surv_new = surv_new, pbc_long = pbc_long, pbc_surv = pbc_surv)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and hyperparameters, in units of the
+forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The fits differ by up to 2e-4 posterior standard deviations, in the
+hyperparameters' standard deviations, through their skewness correction
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
+a refit with the official program plus that fix alone gives the forked
+build's fits to within 2e-7 posterior standard deviations, with the same
+log marginal likelihoods.
+
+## Summary
+
+In this vignette we:
+
+1. Simulated a marker and an event linked by the marker's current value,
+   as in @rustand2026bayesian.
+2. Fitted a joint model with the current value association, and recovered
+   the marker's trajectory, its random effects and the association.
+3. Compared the shared random effects, current value and current slope
+   associations by their marginal likelihoods, DIC and WAIC.
+4. Predicted the marker and the survival of two new subjects from their
+   measurements, and compared the predictions with the model's posterior.
+5. Fitted a joint model of bilirubin and two competing events, death and
+   transplantation, to the PBC trial, and predicted a patient's risks at
+   two landmarks.
+6. Refitted the models with R-INLA's forked build, and named the fixes
+   behind the differences.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,10 @@
+# inlabru's mexdolphin_sf data (GPL >= 2), and the simulated survey: written by
+# R/67_distance_sampling.qmd when it is rendered.
+dolphins.csv
+transects.csv
+region.csv
+mesh_vertices.csv
+mesh_triangles.csv
+simulated.csv
+box_vertices.csv
+box_triangles.csv

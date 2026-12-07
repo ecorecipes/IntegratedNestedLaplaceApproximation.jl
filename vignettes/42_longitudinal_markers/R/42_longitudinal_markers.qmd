@@ -1,0 +1,467 @@
+---
+title: "Longitudinal models for non-Gaussian markers with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A **longitudinal marker** is a quantity measured repeatedly on the same
+subjects: a blood test at each visit, a symptom score, the size of a
+tumour. Measurements of one subject are alike, and a **mixed model**
+describes them by the subject's random effects $\mathbf{b}_i$, which
+shift the subject's trajectory away from the population's
+[@laird1982random]. Many markers are not Gaussian: counts, binary
+outcomes, zeros mixed with positive values, values below a limit of
+detection, ordered categories. A **generalised linear mixed model** links
+the mean of the marker of subject $i$ at time $t$ to a linear predictor,
+
+$$
+g\left(\mathrm{E}[Y_i(t) \mid \mathbf{b}_i]\right) = \eta_i(t) =
+\mathbf{x}_i(t)^\top \boldsymbol\beta + \mathbf{z}_i(t)^\top \mathbf{b}_i, \qquad
+\mathbf{b}_i \sim N(\mathbf{0}, \boldsymbol\Sigma),
+$$
+
+with a link function $g$ and a likelihood suited to the marker. The
+random effects of several markers of a subject can be correlated, which
+links the markers. All of these are latent Gaussian models, which INLA
+fits as easily as a linear mixed model.
+
+| Marker | Model | R-INLA's family |
+|:--|:--|:--|
+| Gaussian, count and binary, together | three GLMMs with correlated random intercepts | `gaussian`, `poisson`, `binomial` |
+| count with excess zeros | zero-inflated (hurdle) Poisson | `zeroinflatedpoisson0` |
+| zero or positive | two-part model: binary and log-normal parts, correlated | `binomial`, `lognormal` |
+| positive, censored below a limit | left-censored log-normal (Tobit) | `lognormalsurv` |
+| ordered categories | proportional odds | `pom` |
+
+The vignette follows chapter 3 of @rustand2026bayesian [secs 3.4–3.8],
+whose models INLAjoint fits [@rustand2024fast; @rustand2024joint;
+@rustand2026inlajoint], on data simulated as in the book. The models are
+fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @vanniekerk2023new;
+@rue2026inla] and R [@rcoreteam2026r], through INLAjoint's `joint()`,
+with figures drawn by ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../42_longitudinal_markers.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia], whose `JointModel` builds the model that INLAjoint
+builds.
+
+## Setup
+
+```{r}
+library(INLA)
+library(INLAjoint)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms. TAUCS also avoids the expired evaluation
+licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+INLAjoint's `joint()` switches the internal optimisations back on for its
+fits (its `control.compute` has `internal.opt = TRUE`), so the models are
+fitted through a small function that builds INLAjoint's model with
+`run = FALSE`, switches them off, and fits it with `joint.run()`; it
+takes `joint()`'s arguments:
+
+```{r}
+joint_fit <- function(...) {
+    model <- joint(..., run = FALSE)
+    model$.args$control.compute$internal.opt <- FALSE
+    joint.run(model)
+}
+```
+
+## Data
+
+`generate_data.jl` simulates the markers, as @rustand2026bayesian [ch. 3]
+do, and writes them to a CSV file that both vignettes read:
+
+```{r}
+markers <- read.csv("../markers.csv")
+head(markers)
+```
+
+The 200 subjects are measured at times 0, 1, …, 5, and half of them are
+treated (`trt` = 1). Each marker has its own random intercepts, and,
+but for the ordinal marker and the semicontinuous marker's binary part,
+the fixed effects of the book's linear mixed model,
+$2 - t - 2\,\text{trt} + \text{trt}\, t$, on the scale of its linear
+predictor: the untreated decline, the treated start lower and stay level.
+
+| Column | Marker |
+|:--|:--|
+| `y_gauss`, `y_count`, `y_binary` | Gaussian (residual sd 1), Poisson and Bernoulli markers, whose random intercepts have sds 1, 0.5 and 0.5 and correlations 0.8, −0.5 and −0.3 |
+| `y_zip` | a count that is 0 with probability 0.4, and otherwise zero-truncated Poisson |
+| `positive`, `level` | whether a semicontinuous marker is positive (log odds $-1 - t + 0.5\,\text{trt} + \text{trt}\,t$), and its value when it is (log-normal, residual sd 1); the two parts' random intercepts have sds 1 and 0.5 and correlation 0.8 |
+| `y_cens`, `censored` | a log-normal marker (residual sd 1) left-censored at its 10% quantile: `censored` = 1 where it was below that limit of detection, and `y_cens` holds the limit |
+| `y_ord` | an ordinal marker in five classes, of proportional odds with linear predictor $0.1\,t + \text{trt}$ and cut-points 0.25, 0.75, 1.25 and 1.75 |
+
+The random intercepts of the zero-inflated and the censored markers have
+sd 0.5, and the ordinal marker's 1.
+
+```{r}
+#| label: fig-counts
+#| fig-cap: "The count marker of 20 subjects, by treatment group."
+#| fig-height: 3.5
+some <- markers[markers$id <= 20, ]
+ggplot(some, aes(time, y_count, group = id, colour = factor(trt))) +
+    geom_line(alpha = 0.6) + geom_point(size = 0.8) +
+    labs(x = "time", y = "count", colour = "trt") +
+    theme_minimal()
+```
+
+## The model
+
+Each marker has the linear predictor of the book's model, a random
+intercept $b_i$ of the subject added to the fixed effects of time,
+treatment and their interaction,
+
+$$
+\eta_i(t) = \beta_0 + b_i + \beta_1 t + \beta_2\, \text{trt}_i + \beta_3\, \text{trt}_i\, t,
+$$
+
+and the first model links three markers, Gaussian, Poisson (log link)
+and Bernoulli (logit link), through their random intercepts
+$(b_{1i}, b_{2i}, b_{3i}) \sim N(\mathbf{0}, \boldsymbol\Sigma)$ with an
+unstructured $3 \times 3$ covariance $\boldsymbol\Sigma$ [@rustand2026bayesian,
+sec. 3.4]. The priors are INLAjoint's defaults: $N(0, 100)$ for the fixed
+effects, and an inverse Wishart prior for $\boldsymbol\Sigma$, R-INLA's
+`iidkd` model, which parameterises $\boldsymbol\Sigma^{-1}$ by its Cholesky
+factor [@rustand2026bayesian, sec. 3.10].
+
+INLAjoint's `joint()` takes the markers' formulas in lme4's notation, with
+`(1 | id)` for a random intercept of the subject, and builds the
+model that R-INLA fits, with one likelihood per marker; `corLong = TRUE`
+correlates the random effects of different markers.
+
+## Fitting the model
+
+```{r}
+M_multi <- joint_fit(formLong = list(y_gauss ~ time * trt + (1 | id), y_count ~ time * trt + (1 | id),
+                                     y_binary ~ time * trt + (1 | id)),
+                     family = c("gaussian", "poisson", "binomial"), corLong = TRUE,
+                     dataLong = markers, id = "id", timeVar = "time")
+```
+
+## Results
+
+### Fixed effects
+
+R-INLA's summaries of the fixed effects name them by their marker, `_L1`
+to `_L3`:
+
+```{r}
+M_multi$summary.fixed[, 1:5]
+```
+
+The true values are 2, −1, −2 and 1 in every marker, and the posteriors
+are centred close to them. The binary marker, which carries the least
+information, has the widest: its intercept's posterior sd is 0.22,
+against the Gaussian marker's 0.13 and the Poisson marker's 0.07.
+
+### Random effects
+
+R-INLA's hyperparameters are the precision of the Gaussian marker's
+errors and the six parameters of the Cholesky factor of
+$\boldsymbol\Sigma^{-1}$, which are not interpretable as they stand:
+
+```{r}
+M_multi$summary.hyperpar[, 1:5]
+```
+
+Draws of the hyperparameters give draws of $\boldsymbol\Sigma$, and hence
+of the standard deviations and correlations of the random intercepts.
+INLAjoint's `summary()` shows their summaries, from 10,000 draws:
+
+```{r}
+set.seed(1)
+summary(M_multi, sdcor = TRUE)
+```
+
+The standard deviations, 1.08, 0.54 and 0.66, and the correlations, 0.76,
+−0.50 and −0.27, are close to their true values (1, 0.5 and 0.5; 0.8, −0.5
+and −0.3); the binary marker's random intercept is the least well
+determined.
+
+## Zero-inflated counts
+
+A count with more zeros than a Poisson distribution allows is a mixture
+of structural zeros, with probability $\pi$, and counts from a
+distribution [@lambert1992zero]. In R-INLA's `zeroinflatedpoisson0`, the
+counts are from a zero-truncated Poisson distribution, so that every zero
+is structural, a hurdle model [@rustand2026bayesian, sec. 3.5]:
+
+$$
+P(Y_i(t) = 0) = \pi, \qquad
+P(Y_i(t) = y) = (1 - \pi) \frac{\lambda_i(t)^y e^{-\lambda_i(t)}}{y!\,(1 - e^{-\lambda_i(t)})}, \quad y > 0,
+$$
+
+with $\log \lambda_i(t) = \eta_i(t)$:
+
+```{r}
+M_zip <- joint_fit(formLong = y_zip ~ time * trt + (1 | id), family = "zeroinflatedpoisson0",
+                   dataLong = markers, id = "id", timeVar = "time")
+M_zip$summary.fixed[, 1:5]
+M_zip$summary.hyperpar[, 1:5]
+```
+
+The probability of a structural zero is estimated at 0.39 (true value
+0.4), the random intercepts' precision at 4.1 (true value 4, a standard
+deviation of 0.5), and the fixed effects are close to theirs.
+
+## Semicontinuous markers: the two-part model
+
+A **semicontinuous** marker is zero or positive: the size of a tumour
+that may disappear, a cost, a consumption. The **two-part model**
+[@olsen2001two] models the probability that the marker is positive with
+a logistic mixed model, and its value when positive with a log-normal
+one, and correlates the two parts' random effects [@rustand2026bayesian,
+sec. 3.6]:
+
+$$
+\operatorname{logit} P(Y_i(t) > 0) = \mathbf{x}_i(t)^\top \boldsymbol\alpha + a_i, \qquad
+\mathrm{E}[\log Y_i(t) \mid Y_i(t) > 0] = \mathbf{x}_i(t)^\top \boldsymbol\beta + c_i,
+$$
+
+with $(a_i, c_i)$ bivariate normal. The binary part is the column
+`positive`, and the log-normal part the column `level`, missing where
+the marker is zero:
+
+```{r}
+M_tpm <- joint_fit(formLong = list(positive ~ time * trt + (1 | id), level ~ time * trt + (1 | id)),
+                   family = c("binomial", "lognormal"), corLong = TRUE,
+                   dataLong = markers, id = "id", timeVar = "time")
+M_tpm$summary.fixed[, 1:5]
+set.seed(1)
+summary(M_tpm, sdcor = TRUE)
+```
+
+The binary part's coefficients are close to the true −1, −1, 0.5 and 1,
+and the log-normal part's to 2, −1, −2 and 1, given their uncertainty: a
+quarter of the measurements are positive, so the log-normal part has few
+data. The two random intercepts are positively correlated, 0.53, with a
+wide 95% interval, from 0.14 to 0.81, that contains the simulated 0.8.
+The two parts describe
+different aspects: the odds that the marker is positive, and its level
+when it is. Their product, $P(Y > 0)\, \mathrm{E}[Y \mid Y > 0]$, is the
+marker's mean.
+
+## A marker below a limit of detection
+
+A measurement below an assay's limit of detection is known only to be
+below it: it is **left-censored**. A Tobit model [@tobin1958estimation]
+keeps such measurements, with the probability of being below the limit in
+place of the density. R-INLA's survival families take censored responses,
+`inla.surv(y, event)` with `event` = 2 for left censoring, so the
+log-normal marker censored at the limit is the family `lognormalsurv`.
+INLAjoint has no such option, so, as @rustand2026bayesian [sec. 3.7] do,
+we build the model with `run = FALSE`, change its family and response
+(and switch the internal optimisations off, as `joint_fit()` does), and
+fit it with `joint.run()`:
+
+```{r}
+M_lc0 <- joint(formLong = y_cens ~ time * trt + (1 | id), family = "lognormal",
+               dataLong = markers, id = "id", timeVar = "time", run = FALSE)
+M_lc0$.args$family <- "lognormalsurv"
+M_lc0$.args$data$Yjoint <- inla.surv(markers$y_cens, ifelse(markers$censored == 1, 2, 1))
+M_lc0$.args$control.compute$internal.opt <- FALSE
+M_lc <- joint.run(M_lc0)
+M_lc$summary.fixed[, 1:5]
+M_lc$summary.hyperpar[, 1:5]
+```
+
+The fixed effects are close to their true values and the residual
+precision, 0.94, to 1, although a tenth of the measurements are known only
+to be below the limit. A model that took the limit as the value of those
+measurements would flatten the decline and shrink the effect of
+treatment, and the residual variance:
+
+```{r}
+M_naive <- joint_fit(formLong = y_cens ~ time * trt + (1 | id), family = "lognormal",
+                     dataLong = markers, id = "id", timeVar = "time")
+data.frame(censored = c(M_lc$summary.fixed$mean, M_lc$summary.hyperpar$mean[1]),
+           naive = c(M_naive$summary.fixed$mean, M_naive$summary.hyperpar$mean[1]),
+           row.names = c(rownames(M_lc$summary.fixed), "residual precision"))
+```
+
+## An ordinal marker
+
+An ordinal marker takes ordered categories $1, \dots, K$, such as the
+grades of a symptom. The **proportional odds model** [@mccullagh1980regression]
+gives the probability of category $k$ or below through cut-points
+$\alpha_1 < \dots < \alpha_{K-1}$ and the linear predictor,
+
+$$
+P(Y_i(t) \le k) = \frac{e^{\alpha_k - \eta_i(t)}}{1 + e^{\alpha_k - \eta_i(t)}},
+$$
+
+so that a larger $\eta_i(t)$ makes the higher categories more likely
+[@rustand2026bayesian, sec. 3.8]. The linear predictor has no intercept,
+which the cut-points replace:
+
+```{r}
+table(markers$y_ord)
+M_pom <- joint_fit(formLong = y_ord ~ -1 + time * trt + (1 | id), family = "pom",
+                   dataLong = markers, id = "id", timeVar = "time")
+M_pom$summary.fixed[, 1:5]
+M_pom$summary.hyperpar[, 1:5]
+```
+
+R-INLA parameterises the cut-points by the first, $\theta_1 = \alpha_1$,
+and the logarithms of the gaps between the next, $\theta_k =
+\log(\alpha_k - \alpha_{k-1})$. Draws of the hyperparameters give the
+cut-points' posteriors:
+
+```{r}
+set.seed(1)
+theta <- inla.hyperpar.sample(10000, M_pom, intern = TRUE)[, 1:4]
+alpha <- t(apply(theta, 1, function(th) cumsum(c(th[1], exp(th[-1])))))
+data.frame(true = c(0.25, 0.75, 1.25, 1.75), mean = colMeans(alpha), sd = apply(alpha, 2, sd),
+           row.names = paste0("alpha", 1:4))
+```
+
+The cut-points are a little below their true values, and the effect of
+treatment, 0.68, below its true value, 1, within their uncertainty; the
+effect of time, 0.11, is close to its true 0.1. The treated subjects'
+odds of being in a higher category are $e^{0.68} \approx 2.0$ times the
+untreated's. The random intercepts' precision, 1.29, is a standard
+deviation of about 0.88, close to the simulated 1.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(multi = M_multi, zip = M_zip, two_part = M_tpm, censored = M_lc, naive = M_naive, pom = M_pom)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(markers) {
+    suppressPackageStartupMessages(library(INLAjoint))
+    model <- function(formLong, family, ...) {
+        M <- joint(formLong = formLong, family = family, dataLong = markers, id = "id", timeVar = "time", run = FALSE,
+                   ...)
+        M$.args$control.compute$internal.opt <- FALSE
+        M
+    }
+    fit <- function(formLong, family, ...) joint.run(model(formLong, family, ...))
+    M_lc0 <- model(y_cens ~ time * trt + (1 | id), "lognormal")
+    M_lc0$.args$family <- "lognormalsurv"
+    M_lc0$.args$data$Yjoint <- inla.surv(markers$y_cens, ifelse(markers$censored == 1, 2, 1))
+    fits <- list(
+        multi = fit(list(y_gauss ~ time * trt + (1 | id), y_count ~ time * trt + (1 | id),
+                         y_binary ~ time * trt + (1 | id)), c("gaussian", "poisson", "binomial"), corLong = TRUE),
+        zip = fit(y_zip ~ time * trt + (1 | id), "zeroinflatedpoisson0"),
+        two_part = fit(list(positive ~ time * trt + (1 | id), level ~ time * trt + (1 | id)),
+                       c("binomial", "lognormal"), corLong = TRUE),
+        censored = joint.run(M_lc0),
+        naive = fit(y_cens ~ time * trt + (1 | id), "lognormal"),
+        pom = fit(y_ord ~ -1 + time * trt + (1 | id), "pom"))
+    list(fits = fits, build = rinla_build())
+}, markers = markers)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and hyperparameters, in units of the
+forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
+```
+
+The models differ little, and three fixes account for the differences,
+as refits with the official program plus one fix, or with the forked
+program without one, show:
+
+* The censored marker's model differs by up to 0.11 posterior standard
+  deviations, and its log marginal likelihood is 1.5 lower: the official
+  build's `lognormalsurv` takes the probability of a censored measurement
+  from an approximation of the normal distribution function whose tails
+  are wrong
+  ([R-INLA bug 127](https://github.com/ecorecipes/r-inla/tree/fix/127-lognormalsurv-approximate-normal-cdf)).
+  The forked program without that fix gives the official build's fit.
+* The other models' hyperparameters and log marginal likelihoods differ
+  in the last digits, through the skewness correction of the
+  hyperparameters' standard deviations
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+  and their fixed effects through the units of the variational Bayes
+  correction of the means [@vanniekerk2024low]
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+
+## Summary
+
+In this vignette we:
+
+1. Simulated seven longitudinal markers of 200 subjects, as in chapter 3
+   of @rustand2026bayesian.
+2. Fitted Gaussian, Poisson and binary markers together, with correlated
+   random intercepts, and drew the intercepts' standard deviations and
+   correlations.
+3. Fitted a zero-inflated count with a hurdle Poisson model.
+4. Fitted a semicontinuous marker with a two-part model, whose binary and
+   log-normal parts have correlated random effects.
+5. Kept the measurements below a limit of detection as left-censored, and
+   saw that taking the limit as their value biases the fit.
+6. Fitted an ordinal marker with a proportional odds model, and drew its
+   cut-points.
+7. Refitted the models with R-INLA's forked build, and named the fixes
+   behind the differences.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,323 @@
+---
+title: "Poisson and binary GLMMs, and replicated AR(1) effects"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A **generalised linear mixed model** (GLMM) adds random effects to the
+linear predictor of a generalised linear model, to describe responses
+that are counts or binary, and grouped [@fong2010bayesian]. For response
+$j$ of unit $i$,
+
+$$
+y_{ij} \sim F(\mu_{ij}), \qquad g(\mu_{ij}) = \eta_{ij} = x_{ij}^\top \beta + u_i,
+$$
+
+where $F$ is a Poisson or Bernoulli distribution, $g$ its link (log or
+logit) and $u_i$ a random effect of unit $i$. An effect for each
+observation, $\eta_{ij} = x_{ij}^\top \beta + u_i + \varepsilon_{ij}$,
+describes variation beyond the Poisson's (overdispersion). For a unit
+observed repeatedly in time, the random effect can change from one
+observation to the next, as a first-order autoregressive (AR(1)) process
+of each unit, $u_{it} = \rho\, u_{i,t-1} + e_{it}$.
+
+| Term | Meaning |
+|:--|:--|
+| $y_{ij}$ | a count or a binary response |
+| $\beta$ | the fixed effects, on the scale of the link |
+| $u_i$ | the random effect of unit $i$ (a flea, a child) |
+| $\varepsilon_{ij}$ | an observation-level random effect |
+| $u_{it}$, $\rho$ | an AR(1) process for each unit, and its correlation |
+
+The vignette follows the nitrofen and Ohio examples of
+@wang2018bayesian [ch. 5], and of @faraway2024worked: the live offspring
+of water fleas exposed to a herbicide [@davison1997bootstrap], and the
+wheezing of children followed from age 7 to 10
+[@fitzmaurice1993likelihood]. The models are fitted with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+with figures drawn by Plots.jl [@christ2023plots]. The
+[R vignette](R/15_glmm_counts_binary.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, Plots
+```
+
+## Data
+
+Fifty water fleas (*Ceriodaphnia dubia*) were kept, ten each, at five
+concentrations `conc` of the herbicide nitrofen, and their live offspring
+`live` were counted in each of three broods [@davison1997bootstrap]. The
+data come from R's boot package, and are exported, one row per flea and
+brood, by the vignettes' `export_data.R`. As R's `factor(brood)`, the
+brood is a factor through its contrasts, R's treatment contrasts
+(`RContrasts`), below.
+
+```{julia}
+nitrofen = CSV.read("nitrofen.csv", DataFrame)
+nitrofen.sconc = nitrofen.conc ./ 300
+first(nitrofen, 3)
+```
+
+```{julia}
+#| label: fig-nitrofen
+#| fig-cap: "Live offspring of the water fleas against the concentration of nitrofen, by brood."
+p = plot(; xlabel = "nitrofen concentration (micrograms per litre)", ylabel = "live offspring", legend = :topright,
+         size = (650, 350))
+for (brood, shift, shape) in ((1, -12, :circle), (2, 0, :utriangle), (3, 12, :rect))
+    rows = nitrofen.brood .== brood
+    scatter!(p, nitrofen.conc[rows] .+ shift, nitrofen.live[rows]; color = :black, markershape = shape,
+             markersize = 3, label = "brood $brood")
+end
+p
+```
+
+## The model
+
+The counts are Poisson, with a log rate that depends on the scaled
+concentration (`sconc`, `conc`/300), the brood and their interaction,
+and a random effect for each flea, with R-INLA's default priors
+[@wang2018bayesian, ch. 5]:
+
+$$
+\text{live}_{ij} \sim \text{Poisson}(\lambda_{ij}), \qquad
+\log\lambda_{ij} = \beta_j + \gamma_j\,\text{sconc}_i + u_i, \qquad u_i \sim N(0, \sigma_u^2),
+$$
+
+for flea $i$ and brood $j$.
+
+```{julia}
+formula_flea = @inlaformula(live ~ sconc * brood + f(id, IID()))
+factors = Dict(:brood => RContrasts("contr.treatment"))
+```
+
+## Fitting the model
+
+`dic`, `waic` and `cpo` ask for DIC, WAIC and the conditional predictive
+ordinates (CPO) and probability integral transforms (PIT) of the
+observations [@held2010posterior]:
+
+```{julia}
+fit_flea = inla(formula_flea, nitrofen; family = Poisson(), contrasts = factors, dic = true, waic = true,
+                cpo = true)
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit_flea.summary_fixed
+```
+
+On the scale of the counts, the exponentials of the effects are
+multiplicative:
+
+```{julia}
+select(fit_flea.summary_fixed[2:end, :], :name, ["0.025quant", "0.5quant", "0.975quant"] .=> ByRow(exp);
+       renamecols = false)
+```
+
+In the first brood the concentration has no clear effect: the
+multiplicative effect of 300 µg/l has a 95% credible interval from 0.62
+to 1.47. At concentration 0 the second and third broods are three to four
+times as large as the first, but the herbicide reduces them sharply: the
+interactions multiply the effect of 300 µg/l by about 0.19 in the second
+brood and 0.16 in the third, relative to the first.
+
+### The fleas' random effects
+
+```{julia}
+fit_flea.summary_hyperpar
+```
+
+```{julia}
+expectation(x -> 1 / sqrt(x), fit_flea.marginals_hyperpar["Precision for id"])
+```
+
+The fleas differ: the posterior mean of the standard deviation of their
+effects is about 0.29, so that a flea one standard deviation above the
+average has about a third more offspring.
+
+### Model checking
+
+The CPO of an observation is its predictive density given all the others;
+the observations with the smallest CPO are those the model predicts
+worst:
+
+```{julia}
+#| label: fig-cpo
+#| fig-cap: "Logarithms of the conditional predictive ordinates of the counts."
+scatter(log.(fit_flea.cpo.cpo); color = :black, markersize = 3, legend = false, xlabel = "observation",
+        ylabel = "log CPO", size = (650, 300))
+```
+
+```{julia}
+nitrofen[argmin(fit_flea.cpo.cpo), :]
+```
+
+The count the model predicts worst is flea 45's 10 offspring in its
+second brood, at the highest concentration, 310 µg/l, at which the other
+nine fleas had none in their second brood.
+
+## Overdispersion
+
+An observation-level random effect, `f(obs, IID())` with one level for
+each count, allows for more variation than the Poisson's, beyond the
+fleas' own:
+
+```{julia}
+nitrofen.obs = 1:nrow(nitrofen)
+fit_overdispersed = inla(@inlaformula(live ~ sconc * brood + f(id, IID()) + f(obs, IID())), nitrofen;
+                         family = Poisson(), contrasts = factors, dic = true, waic = true, cpo = true)
+fit_overdispersed.summary_hyperpar
+```
+
+```{julia}
+counts_fits = ["flea effects" => fit_flea, "flea and observation effects" => fit_overdispersed]
+DataFrame(model = first.(counts_fits), DIC = [last(f).dic.dic for f in counts_fits],
+          WAIC = [last(f).waic.waic for f in counts_fits])
+```
+
+The observation-level effects are negligible: their precision is large,
+with a posterior median of about 15,000, so that their standard deviation
+is about 0.01, and DIC and WAIC hardly change. Given the fleas' effects,
+the counts show no overdispersion.
+
+## A binary GLMM with AR(1) effects
+
+The Ohio data record whether each of 537 children wheezed (`resp`) at
+ages 7, 8, 9 and 10 (`age`, from -2 to 1), and whether their mother
+smoked in the first year of the study (`smoke`) [@fitzmaurice1993likelihood].
+They are distributed with brinla under the GNU General Public License, so
+they are not part of this repository: the
+[R vignette](R/15_glmm_counts_binary.qmd) writes them to the CSV file read
+here (render it first).
+
+```{julia}
+ohio = CSV.read("ohio.csv", DataFrame)
+(children = length(unique(ohio.id)), wheezes = sum(ohio.resp), smoking_mothers = sum(ohio.smoke) ÷ 4)
+```
+
+The log odds of wheezing depend on the age, as a factor (`agef`, in
+years), and on the mother's smoking. Each child has a random effect: a
+random intercept, the same at every visit, or an AR(1) process over the
+four visits (`visit`), with `replicate` giving each child (`child`) an
+independent copy of the process, all sharing its hyperparameters
+[@wang2018bayesian, ch. 5]:
+
+```{julia}
+ohio.agef = ohio.age .+ 9
+ohio.visit = ohio.age .+ 3
+ohio.child = ohio.id .+ 1
+ages = Dict(:agef => RContrasts("contr.treatment"))
+fit_intercept = inla(@inlaformula(resp ~ agef + smoke + f(child, IID())), ohio; family = Binomial(),
+                     contrasts = ages, dic = true, waic = true)
+fit_ar1 = inla(@inlaformula(resp ~ agef + smoke + f(visit, AR1(); replicate = child)), ohio; family = Binomial(),
+               contrasts = ages, dic = true, waic = true)
+fit_intercept.summary_hyperpar
+```
+
+```{julia}
+fit_ar1.summary_fixed
+```
+
+```{julia}
+fit_ar1.summary_hyperpar
+```
+
+The odds ratios of the ages, against age 7, and of the mother's smoking:
+
+```{julia}
+select(fit_ar1.summary_fixed[2:end, :], :name, ["0.025quant", "0.5quant", "0.975quant"] .=> ByRow(exp);
+       renamecols = false)
+```
+
+Wheezing is less likely at age 10 than at 7, with an odds ratio of about
+0.57 (95% credible interval 0.38 to 0.86), and more likely for the
+children of smoking mothers, with an odds ratio of about 1.5, whose 95%
+interval, from 0.92 to 2.37, includes 1.
+
+```{julia}
+binary_fits = ["random intercepts" => fit_intercept, "AR(1)" => fit_ar1]
+DataFrame(model = first.(binary_fits), DIC = [last(f).dic.dic for f in binary_fits],
+          WAIC = [last(f).waic.waic for f in binary_fits])
+```
+
+DIC and WAIC prefer the AR(1) process to the random intercepts, by about
+110 and 85. Its correlation between successive visits is high, about
+0.98, so that a child's effect changes slowly from visit to visit; the
+random intercept, which cannot change at all, fits the data worse.
+
+## Comparison with R-INLA
+
+The [R vignette](R/15_glmm_counts_binary.qmd) fits the models with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+fit_flea_compat = inla(formula_flea, nitrofen; family = Poisson(), contrasts = factors, dic = true, waic = true,
+                       cpo = true, numerics = compat)
+comparison_table(fit_flea, fit_flea_compat, "flea")
+```
+
+```{julia}
+fit_ar1_compat = inla(@inlaformula(resp ~ agef + smoke + f(visit, AR1(); replicate = child)), ohio;
+                      family = Binomial(), contrasts = ages, dic = true, waic = true, numerics = compat)
+comparison_table(fit_ar1, fit_ar1_compat, "ar1")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, with their
+DIC and WAIC. The official build differs from the forked one by less than
+1e-4 posterior standard deviations, through fixes that the R vignette's
+section "Official and forked R-INLA" names. The default numerics differ
+from R-INLA by up to 0.04 posterior standard deviations for the Poisson
+models, and by 0.12 for the AR(1) model, in the lower tail of the
+correlation's marginal, which is skewed towards 1. Their log marginal
+likelihoods are 0.38 to 0.39 below R-INLA's for the models with one
+hyperparameter, and 0.48 above for those with two, as R-INLA's estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read the offspring counts of 50 water fleas, and the wheezing of 537
+   children.
+2. Fitted a Poisson GLMM with a random effect for each flea, read its
+   effects as multiplicative, and checked it with its conditional
+   predictive ordinates.
+3. Added an observation-level random effect for overdispersion, and
+   compared the two models by DIC and WAIC.
+4. Fitted binary GLMMs with a random intercept for each child, or an
+   AR(1) process over its visits replicated for each child, and compared
+   them by DIC and WAIC.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

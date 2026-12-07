@@ -1,0 +1,433 @@
+---
+title: "Generalised additive models in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+An **additive model** replaces the linear terms of a regression by smooth
+functions of the covariates, one per covariate, added on the scale of the
+linear predictor [@wood2017generalized; @fahrmeir2013regression]:
+
+$$
+g(\mu_i) = \mathbf{z}_i^\top \boldsymbol\beta + f_1(x_{1i}) + f_2(x_{2i}) + \dots + s(r_i),
+$$
+
+where $g$ is the link function of a generalised linear model, $\mathbf{z}_i$
+are covariates with linear effects, and each $f_k$ is a smooth function.
+A **geoadditive** model adds a spatial effect $s(r_i)$ of the region $r_i$
+of observation $i$. In a Bayesian additive model, each $f_k$ is a latent
+Gaussian field with a prior that penalises roughness, such as a
+second-order random walk on the values of the covariate, and the spatial
+effect is an intrinsic conditional autoregression on the regions'
+neighbourhood graph [@besag1974spatial]: a Gaussian Markov random field
+[@rue2005gaussian]. @fahrmeir2001bayesian developed these models with
+Markov random field priors, and with integrated nested Laplace
+approximations they are latent Gaussian models like any other.
+
+| Term | Prior | R-INLA |
+|:--|:--|:--|
+| linear effect $\beta_k z_k$ | $N(0, 1000)$ | `z` in the formula |
+| smooth effect $f_k(x_k)$ | second-order random walk | `f(x, model = "rw2")` |
+| spatial effect $s(r)$ | intrinsic CAR (Besag) on a graph | `f(r, model = "besag", graph = g)` |
+
+The vignette follows the chapter on additive models of
+@wang2018bayesian [ch. 9]: the Munich rent data of
+@fahrmeir2013regression, as distributed with R-INLA [@rue2005gaussian,
+ch. 4], and the binary responses of the kyphosis data of
+@chambers2017statistical, from brinla [@faraway2023brinla]. The models
+are fitted with integrated nested Laplace approximations [INLA,
+@rue2009approximate] in R-INLA [@rue2017bayesian; @vanniekerk2023new;
+@rue2026inla] and R [@rcoreteam2026r], with mgcv
+[@wood2017generalized] for comparison and figures drawn by ggplot2
+[@wickham2016ggplot2]. The [Julia vignette](../28_additive_models.qmd)
+fits the same models with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The Munich rent data, R-INLA's `Munich` exported by the vignettes'
+`export_data.R` (with `_` in place of the `.` in the variables' names),
+give the net rent per square metre of 2035 flats in Munich, with the
+flat's size, the year of construction of its building, its subquarter,
+and dummies for its location, equipment and number of rooms
+[@fahrmeir2013regression; @rue2005gaussian, ch. 4]:
+
+```{r}
+munich <- read.csv("../munich.csv")
+head(munich[, 1:8], 3)
+c(flats = nrow(munich), subquarters_with_flats = length(unique(munich$location)))
+```
+
+The 380 subquarters and their neighbours are in R-INLA's graph file
+`munich.graph`; 312 of them have flats in the data.
+
+```{r}
+graph <- inla.read.graph("../munich.graph")
+c(subquarters = graph$n, mean_neighbours = mean(graph$nnbs))
+```
+
+The kyphosis data are distributed with brinla under the GNU General
+Public License, so they are not part of this repository: this vignette
+downloads them from brinla's repository, at a fixed commit, and writes
+the CSV file that the Julia vignette reads (render this vignette first).
+
+```{r}
+brinla <- "https://raw.githubusercontent.com/julianfaraway/brinla/80c4ea33c4319f194d9212e8b9dfde34396be662"
+if (!file.exists("../kyphosis.rda")) {
+    download.file(paste0(brinla, "/data/kyphosis.rda"), "../kyphosis.rda", mode = "wb", quiet = TRUE)
+}
+load("../kyphosis.rda")
+write.csv(kyphosis, "../kyphosis.csv", row.names = FALSE)
+head(kyphosis, 3)
+```
+
+For each of 83 children who had corrective spinal surgery, `Kyphosis` is
+1 if a forward curvature of the spine, kyphosis, was present after the
+operation, `Age` is the child's age in months, `NumVert` the number of
+vertebrae involved and `StartVert` the topmost vertebra operated on
+[@chambers2017statistical].
+
+```{r}
+table(kyphosis = kyphosis$Kyphosis)
+```
+
+## The model
+
+For the rents, as @wang2018bayesian, the linear effects are those of the
+location and equipment dummies and of the number of rooms, with one
+level for each number of rooms and no intercept; the year of construction
+and the floor size have RW2 effects, defined at every year from 1918 to
+2001 and every size from 17 to 185 square metres (`values`), and the
+subquarter a Besag effect on the graph:
+
+$$
+\text{rent}_i = \mathbf{z}_i^\top \boldsymbol\beta + f_1(\text{year}_i) + f_2(\text{size}_i) + s(\text{location}_i) + \varepsilon_i .
+$$
+
+The smooth and spatial effects are constrained to sum to zero (R-INLA's
+default), so that the rooms' levels carry the mean rent, and scaled
+(`scale.model = TRUE`), so that their precisions' default priors mean
+the same for each [@sorbye2014scaling].
+
+## Fitting the model
+
+```{r}
+formula <- rent ~ -1 + Gute_Wohnlage + Beste_Wohnlage + Keine_Wwv + Keine_Zh + Kein_Badkach + Besond_Bad +
+    Gehobene_Kueche + zim1 + zim2 + zim3 + zim4 + zim5 + zim6 +
+    f(year, model = "rw2", values = 1918:2001, scale.model = TRUE) +
+    f(floor_size, model = "rw2", values = 17:185, scale.model = TRUE) +
+    f(location, model = "besag", graph = "../munich.graph", scale.model = TRUE)
+fit_munich <- inla(formula, data = munich, control.predictor = list(compute = TRUE),
+                   control.compute = list(dic = TRUE, waic = TRUE))
+summary(fit_munich)
+```
+
+## Results
+
+### Linear effects
+
+```{r}
+fit_munich$summary.fixed[, 1:5]
+```
+
+A flat in a good location rents for about 0.62 more per square metre
+than one in an average location, and one in a very good location for
+about 1.8 more. The lack of warm water or of central heating lowers the
+rent by about 1.9 and 1.4, and a bathroom without tiles by about 0.55,
+while special bathroom features and a refined kitchen raise it by about
+0.49 and 1.1. With no intercept, `zim1` to `zim6` are the levels of flats
+with one to six rooms, from about 7.5 to 8.2, which differ little once
+the floor size is allowed for.
+
+### Smooth effects
+
+The posterior means and pointwise 95% credible intervals of the effects
+of the year of construction and of the floor size (@fig-smooths):
+
+```{r}
+#| label: fig-smooths
+#| fig-cap: "Posterior means (lines) and pointwise 95% credible intervals (bands) of the effects of the year of construction and of the floor size on the rent per square metre."
+smooth_of <- function(name, label) {
+    s <- fit_munich$summary.random[[name]]
+    data.frame(effect = label, x = s$ID, mean = s$mean, lower = s$"0.025quant", upper = s$"0.975quant")
+}
+smooths <- rbind(smooth_of("year", "year of construction"), smooth_of("floor_size", "floor size (square metres)"))
+ggplot(smooths, aes(x)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+    geom_line(aes(y = mean), colour = "steelblue4") +
+    facet_wrap(~ effect, scales = "free_x") +
+    labs(x = NULL, y = "effect on rent per square metre") +
+    theme_minimal()
+```
+
+The rent per square metre falls steeply with the floor size up to about
+50 square metres and changes little beyond: small flats are dearer per
+square metre. It is lowest for buildings of the 1930s and rises steadily
+for newer ones. The bands widen at large floor sizes, where there are
+few flats.
+
+### Spatial effects
+
+The Besag effect has a value for each of the 380 subquarters, including
+the 68 without flats in the data, whose values come from their
+neighbours. @fig-subquarters orders them by their posterior means:
+
+```{r}
+#| label: fig-subquarters
+#| dev: ragg_png
+#| fig-dpi: 150
+#| fig-cap: "Posterior means and 95% credible intervals of the effects of the 380 subquarters, in increasing order, for subquarters with and without flats in the data."
+s <- fit_munich$summary.random$location
+s$observed <- ifelse(s$ID %in% munich$location, "with flats", "without flats")
+s$rank <- rank(s$mean, ties.method = "first")
+ggplot(s, aes(rank, mean, colour = observed)) +
+    geom_linerange(aes(ymin = `0.025quant`, ymax = `0.975quant`), alpha = 0.5) +
+    geom_point(size = 0.6) +
+    scale_colour_manual(values = c("with flats" = "steelblue4", "without flats" = "darkorange")) +
+    labs(x = "subquarter, ordered by its posterior mean", y = "effect on rent per square metre", colour = NULL) +
+    theme_minimal()
+```
+
+The subquarters' effects spread over about two units of rent per square
+metre, but their intervals overlap widely. The subquarters without flats
+take their means from their neighbours and have wider intervals.
+
+### Hyperparameters
+
+The posterior medians of the standard deviations of the noise and of the
+three effects' increments:
+
+```{r}
+1 / sqrt(fit_munich$summary.hyperpar[, "0.5quant"])
+```
+
+The noise's standard deviation, about 1.9 per square metre, is large
+next to the effects: most of the variation of the rents is between
+flats. With scaled random walks and a scaled Besag effect, the others
+are typical marginal standard deviations of each effect: about 0.4 for
+the year, 1.3 for the floor size and 0.6 for the subquarter.
+
+## A binary additive model
+
+For the kyphosis data, @wang2018bayesian fit a logistic additive model
+with RW2 effects of the three covariates, at their distinct values:
+
+$$
+\text{logit}\, P(\text{Kyphosis}_i = 1) = \beta_0 + f_1(\text{Age}_i) + f_2(\text{StartVert}_i) + f_3(\text{NumVert}_i) .
+$$
+
+```{r}
+fit_gam <- inla(Kyphosis ~ 1 + f(Age, model = "rw2") + f(StartVert, model = "rw2") + f(NumVert, model = "rw2"),
+                family = "binomial", data = kyphosis, control.predictor = list(compute = TRUE),
+                control.compute = list(waic = TRUE))
+fit_gam$summary.hyperpar[, 1:5]
+```
+
+The effect of age (@fig-age) rises and then falls, which suggests a
+quadratic term in a parametric model:
+
+```{r}
+#| label: fig-age
+#| fig-cap: "Posterior mean (line) and pointwise 95% credible intervals (band) of the effect of age on the log odds of kyphosis."
+age <- fit_gam$summary.random$Age
+ggplot(age, aes(ID)) +
+    geom_ribbon(aes(ymin = `0.025quant`, ymax = `0.975quant`), fill = "steelblue", alpha = 0.3) +
+    geom_line(aes(y = mean), colour = "steelblue4") +
+    labs(x = "age (months)", y = "effect on the log odds") +
+    theme_minimal()
+```
+
+```{r}
+kyphosis$Age2 <- kyphosis$Age^2
+fit_quadratic <- inla(Kyphosis ~ 1 + StartVert + NumVert + Age + Age2, family = "binomial", data = kyphosis,
+                      control.predictor = list(compute = TRUE), control.compute = list(waic = TRUE))
+fit_quadratic$summary.fixed[, 1:5]
+c(additive = fit_gam$waic$waic, quadratic = fit_quadratic$waic$waic)
+```
+
+The two models fit about equally well by WAIC: the smooth effect of age
+is close to a quadratic, and with 83 children and 18 cases the data
+cannot tell the two apart.
+
+## The link to mgcv
+
+The random walks are discrete versions of the roughness penalties of
+penalised regression splines, and a Gaussian Markov random field on a
+graph is the Bayesian form of mgcv's Markov random field smooth
+[@wood2017generalized; @fahrmeir2013regression]. mgcv fits the same
+kind of model by penalised likelihood, with its smoothing parameters
+estimated by restricted maximum likelihood:
+
+```{r}
+fit_mgcv <- mgcv::gam(Kyphosis ~ s(Age) + s(StartVert) + s(NumVert, k = 5), family = binomial, data = kyphosis,
+                      method = "REML")
+summary(fit_mgcv)$s.table
+```
+
+mgcv's effective degrees of freedom describe the same shapes: a curve of
+about three degrees of freedom for age, two for the topmost vertebra,
+and a straight line for the number of vertebrae.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(munich = fit_munich, gam = fit_gam, quadratic = fit_quadratic)
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(munich, kyphosis) {
+    formula <- rent ~ -1 + Gute_Wohnlage + Beste_Wohnlage + Keine_Wwv + Keine_Zh + Kein_Badkach + Besond_Bad +
+        Gehobene_Kueche + zim1 + zim2 + zim3 + zim4 + zim5 + zim6 +
+        f(year, model = "rw2", values = 1918:2001, scale.model = TRUE) +
+        f(floor_size, model = "rw2", values = 17:185, scale.model = TRUE) +
+        f(location, model = "besag", graph = "../munich.graph", scale.model = TRUE)
+    fits <- list(
+        munich = inla(formula, data = munich, control.predictor = list(compute = TRUE),
+                      control.compute = list(dic = TRUE, waic = TRUE)),
+        gam = inla(Kyphosis ~ 1 + f(Age, model = "rw2") + f(StartVert, model = "rw2") + f(NumVert, model = "rw2"),
+                   family = "binomial", data = kyphosis, control.predictor = list(compute = TRUE),
+                   control.compute = list(waic = TRUE)),
+        quadratic = inla(Kyphosis ~ 1 + StartVert + NumVert + Age + Age2, family = "binomial", data = kyphosis,
+                         control.predictor = list(compute = TRUE), control.compute = list(waic = TRUE)))
+    list(fits = fits, build = rinla_build())
+}, munich = munich, kyphosis = kyphosis)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(b) || nrow(b) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", sprintf("%.1e", differences)))),
+             align = "r")
+```
+
+Refits with the official program plus one fix name the fixes behind the
+differences:
+
+* The rents model's differences, 0.1 posterior standard deviations in
+  the precision of the floor size's effect, 0.02 in the fixed effects
+  and 0.04 in the log marginal likelihood, come mostly from the fix of
+  the log posterior of the hyperparameters for all-Gaussian data, which
+  R-INLA took from an expansion of the likelihood whose terms cancel
+  ([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+  Here the fix changes the log posterior only in its last digits, but
+  enough to change the path of the search for its mode, which stops
+  elsewhere in the flat posterior of the precisions of the year's and
+  the floor size's effects, where the log posterior is 0.06 lower
+  (below). The integration design and the hyperparameters' marginals
+  are built around that point.
+* Where its optimiser stalls, R-INLA's search for the mode takes a
+  "stupid search", which steps away from the current point with a step
+  that should grow at each attempt, but in the official build grows
+  only once
+  ([R-INLA bug 111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
+  This moves the precision of the year's effect by 4e-2 posterior
+  standard deviations.
+* The fixed effects of the quadratic logistic model differ by up to 3e-2
+  posterior standard deviations, and its fitted probabilities by up to
+  0.3, through the units of R-INLA's variational Bayes correction of the
+  means [@vanniekerk2024low]
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)):
+  the squared age, up to 59,049, has a coefficient of tiny variance,
+  whose correction the official build damps.
+* The differences of the logistic additive model, about 3e-6, come from
+  the skewness correction of the hyperparameters' standard deviations
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+The two builds' modes of the rents model's hyperparameters, on R-INLA's
+internal scale, and the log posterior there:
+
+```{r}
+#| eval: !expr fork_available
+modes <- sapply(list(official = fit_munich, forked = forked$fits$munich),
+                function(fit) c(fit$mode$theta, "log posterior" = fit$misc$log.posterior.mode))
+knitr::kable(modes, digits = 4)
+```
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a geoadditive model of the Munich rents, with linear effects of
+   the flats' location and equipment, RW2 effects of the year of
+   construction and the floor size on grids of `values`, and a Besag
+   effect of the subquarter on its neighbourhood graph.
+2. Drew the smooth effects with pointwise credible bands, and the
+   subquarters' effects, including those of subquarters without flats.
+3. Fitted a logistic additive model of kyphosis, and compared it by WAIC
+   with a parametric model that the smooth effect of age suggested.
+4. Related the random walks and the Besag effect to the penalised
+   regression splines and Markov random field smooths of mgcv.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

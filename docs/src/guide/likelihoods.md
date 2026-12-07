@@ -20,7 +20,7 @@ checks and the names in the summaries. There are two ways to define one:
 R-INLA, by contrast, adds a family by editing its R tables of models, its
 parser and its C code; users write `cloglike` C code, compile it and
 register it with `inla.cloglike.define` (see the vignette
-`21_custom_likelihood`, which defines the same distribution both ways).
+`77_custom_likelihood`, which defines the same distribution both ways).
 
 ## A family from a distribution
 

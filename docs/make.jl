@@ -29,6 +29,7 @@ makedocs(;
             "Family parity with R-INLA" => "guide/family_parity.md",
             "R-INLA coverage" => "guide/rinla_coverage.md",
         ],
+        "Vignettes" => "vignettes.md",
         "API reference" => [
             "Front end" => "api/front_end.md",
             "inlabru" => "api/inlabru.md",

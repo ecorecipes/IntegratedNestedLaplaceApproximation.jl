@@ -1,0 +1,405 @@
+---
+title: "Areal and lattice models compared"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+Data on areas, such as census tracts or the plots of a field trial, are
+often more alike in neighbouring areas than in distant ones. A latent
+Gaussian model takes this up with a random effect $u_i$ for each area
+$i$, whose precision matrix $Q$ is built from the graph of neighbours:
+with $n_i$ the number of neighbours of area $i$, $W$ the adjacency matrix
+($W_{ij} = 1$ if $i$ and $j$ are neighbours) and $R = \operatorname{diag}(n_i) - W$
+the graph's Laplacian,
+
+| Model | Precision of $u$ | This package |
+|:--|:--|:--|
+| independent | $\tau I$ | `f(i, IID())` |
+| intrinsic CAR [@besag1974spatial] | $\tau R$ (improper, sum to zero) | `f(i, Besag(W))` |
+| proper CAR | $\tau (R + d I)$, $d > 0$ | `f(i, BesagProper(W))` |
+| Leroux [@leroux2000estimation] | $\tau ((1 - \lambda) I + \lambda R)$, $0 \le \lambda < 1$ | `f(i, Generic1(I - R))` |
+| BYM [@besag1991bayesian] | intrinsic CAR plus independent effects | `f(i, BYM(W))` |
+| BYM2 [@riebler2016intuitive] | BYM with a scaled CAR, a precision and a mixing parameter | `f(i, BYM2(W))` |
+| RW2 on a lattice [@rue2005gaussian] | second differences in rows and columns | `f(i, RW2D(nrow, ncol))` |
+| Matérn on a lattice | a Gaussian Markov approximation to a Matérn field | `f(i, Matern2D(nrow, ncol))` |
+
+Given its neighbours, the intrinsic CAR's $u_i$ is normal with the mean
+of their values and precision $\tau n_i$. The proper CAR adds $d$ to the
+diagonal, which makes the field proper; Leroux's model mixes independent
+and CAR effects through $\lambda$; BYM adds independent effects to a
+CAR, and BYM2 reparametrises the sum so that its precision $\tau$ is that
+of the whole effect and $\phi$ the share of its variance that is spatial
+[@riebler2016intuitive]. The last two models are for regular lattices.
+
+The vignette follows @gomezrubio2020bayesianinference [sec. 7.2], who
+compares these models on the values of houses in the census tracts of
+Boston [@harrison1978hedonic; @gilley1996harrison], and
+@moraga2023spatial [ch. 9], who fits the BYM2 model to the same data.
+For the regular lattice, it uses the yields of wheat on the 500 plots of
+@mercer1911experimental, a classic of spatial statistics
+[@cressie1993statistics]. Both datasets come from spData
+[@bivand2026spdata]. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the figures are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/45_areal_models.qmd) fits the
+same models with R-INLA [@rue2026inla; @rue2017bayesian;
+@vanniekerk2023new] in R [@rcoreteam2026r].
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps use it, as their hundreds of polygons and cells
+would make large SVG files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, LinearAlgebra, Plots, SparseArrays, Statistics
+include("../figures.jl")
+```
+
+## Data
+
+The vignettes' `export_data.R` writes spData's corrected Boston housing
+data: for each of the 506 census tracts, the median value of
+owner-occupied houses in thousands of dollars of 1970 (`CMEDV`) and the
+13 variables of the hedonic model of @harrison1978hedonic, such as the
+crime rate (`CRIM`), the concentration of nitric oxides (`NOX`), the
+average number of rooms (`RM`) and the share of the population of lower
+status (`LSTAT`); the tracts' neighbours, two tracts being neighbours if
+their boundaries share a point; and the tracts' boundaries. Values were
+censored at 50, so that, as @gomezrubio2020bayesianinference does, we set
+these 16 values missing and predict them. The response is the log value,
+and the covariates are transformed as in the hedonic model:
+
+```{julia}
+boston = CSV.read("boston.csv", DataFrame)
+edges = CSV.read("boston_graph.csv", DataFrame)
+n = nrow(boston)
+W = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
+boston.price = [v == 50 ? missing : log(v) for v in boston.CMEDV]
+boston.NOX2 = boston.NOX .^ 2
+boston.RM2 = boston.RM .^ 2
+boston.log_DIS = log.(boston.DIS)
+boston.log_RAD = log.(boston.RAD)
+boston.log_LSTAT = log.(boston.LSTAT)
+(tracts = n, neighbours = sum(W) / n, censored = count(ismissing, boston.price))
+```
+
+```{julia}
+#| label: fig-prices
+#| fig-cap: "Logarithm of the median value of owner-occupied houses in the census tracts of Boston, in thousands of dollars of 1970; tracts with the censored value 50 are grey."
+boundaries = CSV.read("boston_map.csv", DataFrame)
+rings = collect(groupby(boundaries, [:tract, :ring]))
+shapes = [Shape(r.x, r.y) for r in rings]
+owner = [first(r.tract) for r in rings]
+function tract_map(values)
+    v = [ismissing(x) ? NaN : x for x in values]
+    p = plot(shapes; fill_z = permutedims(v[owner]), color = :viridis, linecolor = :white, linewidth = 0.1,
+             aspect_ratio = 1 / cosd(42.3), axis = false, ticks = false, legend = false, colorbar = true,
+             size = (560, 600), right_margin = 8Plots.mm)
+    plot!(p, shapes[isnan.(v[owner])]; color = :grey80, linecolor = :white, linewidth = 0.1)
+    return png_figure(p)
+end
+tract_map(boston.price)
+```
+
+Values are highest in the western suburbs and lowest in the centre and
+along the harbour (@fig-prices).
+
+## The model
+
+The log value of tract $i$ is
+
+$$
+y_i = \mathbf{x}_i^\top \boldsymbol\beta + b_i + \varepsilon_i, \qquad \varepsilon_i \sim N(0, \sigma_\varepsilon^2),
+$$
+
+with the hedonic model's covariates $\mathbf{x}_i$ and, first, the BYM2
+effect $b$ of @moraga2023spatial [ch. 9]. Its precision has the default
+PC prior with $P(\sigma_b > 1) = 0.01$ and its mixing parameter $\phi$
+the PC prior with $P(\phi < 0.5) = 2/3$, R-INLA's
+[@riebler2016intuitive; @simpson2017penalising]. The other models'
+precisions, and that of the Gaussian noise, get the same PC prior,
+$P(\sigma > 1) = 0.01$. R-INLA's default for them, which the package
+shares, a gamma prior with shape 1 and rate $5 \times 10^{-5}$, has its
+mode, on the scale of the log precision, at a precision of
+$2 \times 10^4$: where the data cannot tell the noise from a tract's own
+effect, as here, it drives the noise there, and the effects then
+reproduce the data.
+
+```{julia}
+pc = PCPrecision(1.0, 0.01)
+noise = Likelihood(Normal; precision = (prior = pc,))
+criteria = (dic = true, waic = true, cpo = true)
+hedonic_fit() =
+    inla(@inlaformula(price ~ CRIM + ZN + INDUS + CHAS + NOX2 + RM2 + AGE + log_DIS + log_RAD + TAX + PTRATIO + B +
+                              log_LSTAT), boston; family = noise, criteria...)
+spatial_fit(model; options...) =
+    inla(@inlaformula(price ~ CRIM + ZN + INDUS + CHAS + NOX2 + RM2 + AGE + log_DIS + log_RAD + TAX + PTRATIO + B +
+                              log_LSTAT + f(tract, model)), boston; family = noise, criteria..., options...)
+```
+
+## Fitting the model
+
+```{julia}
+fit_bym2 = spatial_fit(BYM2(W))
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit_bym2.summary_fixed
+```
+
+Values fall with crime, the share of lower status residents (a 10%
+increase of `LSTAT` lowers the value by about 2%), the pupil-teacher
+ratio and the age of the houses, and rise with the number of rooms. The
+coefficient of $\text{NOX}^2$, the effect of air pollution that
+@harrison1978hedonic set out to measure, has a 95% credible interval
+from $-0.45$ to $0.07$.
+
+### Hyperparameters
+
+```{julia}
+fit_bym2.summary_hyperpar
+```
+
+The BYM2 effect has a standard deviation of about $1/\sqrt{31} = 0.18$
+on the log scale, and $\phi \approx 0.9$: most of its variance is
+spatial. The precision of the Gaussian noise is poorly determined, with
+a 95% credible interval from about 170 to tens of thousands: the noise
+and the BYM2 effect's unstructured part, both independent for each
+tract, are hard to tell apart. Its posterior keeps the long tail of its
+PC prior, under which the precision has no finite mean, so that its
+posterior mean and standard deviation tell little.
+
+### The spatial effect
+
+The posterior means of the BYM2 effect show the part of the values that
+the covariates do not explain (@fig-bym2):
+
+```{julia}
+#| label: fig-bym2
+#| fig-cap: "Posterior means of the BYM2 effects of the tracts, on the scale of the log value."
+tract_map(fit_bym2.summary_random["tract"].mean[1:n])
+```
+
+Tracts in the centre and along the harbour are worth less than their
+covariates predict, and those west of the centre more.
+
+## Comparing areal models
+
+@gomezrubio2020bayesianinference [sec. 7.2] compares independent
+effects, the intrinsic and proper CAR models, Leroux's model and BYM on
+these data. Leroux's model is a `Generic1` model, whose precision is
+$\tau (I - \frac{\beta}{\lambda_{\max}} C)$, with $\lambda_{\max}$ the largest
+eigenvalue of $C$; with $C = I - R$, whose largest eigenvalue is 1, it
+is $\tau ((1 - \beta) I + \beta R)$, Leroux's model with
+$\lambda = \beta$ [@ugarte2014fitting; @bivand2015spatial]. We add the regression without
+an effect, and BYM2, and compare them by the log marginal likelihood,
+DIC, WAIC and the log pseudo marginal likelihood (LPML), with the
+number of CPOs flagged as failures:
+
+```{julia}
+C = I - (spdiagm(vec(sum(W; dims = 2))) - W)
+boston_fits = ["no effect" => hedonic_fit(),
+               "independent" => spatial_fit(IID(; precision = (prior = pc,))),
+               "intrinsic CAR" => spatial_fit(Besag(W; scale_model = true, precision = (prior = pc,))),
+               "proper CAR" => spatial_fit(BesagProper(W; precision = (prior = pc,))),
+               "Leroux" => spatial_fit(Generic1(C; precision = (prior = pc,))),
+               "BYM" => spatial_fit(BYM(W; scale_model = true, unstructured = (prior = pc,), spatial = (prior = pc,))),
+               "BYM2" => fit_bym2]
+function model_criteria(fits)
+    DataFrame([(model = name, log_marginal_likelihood = round(fit.mlik.integration; digits = 1),
+                DIC = round(fit.dic.dic; digits = 1), effective_parameters = round(fit.dic.p_eff; digits = 1),
+                WAIC = round(fit.waic.waic; digits = 1), LPML = round(sum(log, skipmissing(fit.cpo.cpo)); digits = 1),
+                CPO_failures = count(>(0), skipmissing(fit.cpo.failure)))
+               for (name, fit) in fits])
+end
+model_criteria(boston_fits)
+```
+
+```{julia}
+Dict(name => round(fit.summary_fixed.mean[findfirst(==("NOX2"), fit.summary_fixed.name)]; digits = 3)
+     for (name, fit) in boston_fits)
+```
+
+Independent effects add nothing to the regression: with a Gaussian
+response, they are a second noise, and the two precisions share the same
+posterior. Every spatial model improves on the regression by far, LPML
+by 168 to 174. DIC and WAIC favour BYM and BYM2, LPML the CAR models a
+little, and the marginal likelihood the proper CAR and Leroux's model,
+by 195 to 200 over the three models with an intrinsic CAR. Many of the
+spatial models' CPOs, and all of BYM's and BYM2's, are flagged as
+failures: with noise so small against the tracts' own effects, the
+compact CPO, which divides the predictor's marginal by the likelihood,
+is unreliable, and they are the Gaussian approximation's without the
+observation (see
+[model criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)),
+which refits without the observation (`refit_cpo`) confirm. R-INLA does
+not flag them, and its LPMLs of the spatial models are 30 to 110 larger
+(see the R vignette). (R-INLA's official build gives BYM and BYM2
+marginal likelihoods too large by about 464, through a constant that it
+leaves out; see the R vignette.) With the spatial effects, the
+coefficient of $\text{NOX}^2$ shrinks from $-0.54$ to about $-0.19$:
+pollution is itself spatial, and part of its effect goes to the spatial
+effect, an instance of spatial confounding (see the
+[spatial confounding vignette](../47_spatial_confounding/47_spatial_confounding.qmd)).
+
+```{julia}
+Dict(boston_fits)["proper CAR"].summary_hyperpar
+```
+
+```{julia}
+Dict(boston_fits)["Leroux"].summary_hyperpar
+```
+
+The proper CAR's $d$, about 0.05, and Leroux's $\lambda$ (`Beta`), about 0.98,
+are close to the intrinsic CAR's 0 and 1: the Gaussian noise takes the
+unstructured variation, and leaves the spatial models little to add to
+the intrinsic CAR.
+
+## Predicting the censored tracts
+
+The 16 censored tracts have missing responses, and so the posterior of
+their linear predictor is a prediction of their log value from their
+covariates and their neighbours. Under the BYM2 model:
+
+```{julia}
+censored = findall(ismissing, boston.price)
+lp = fit_bym2.summary_linear_predictor[censored, :]
+DataFrame(tract = censored, mean = exp.(lp.mean), lower = exp.(lp[!, "0.025quant"]), upper = exp.(lp[!, "0.975quant"]),
+          above_50 = [1 - cdf(fit_bym2.marginals_linear_predictor[i], log(50)) for i in censored])
+```
+
+Eleven of the tracts are predicted in the 40s, with probabilities of up
+to 0.4 that their mean value is above 50. Five, tracts 13 to 17, are
+predicted at 17 to 30, far below the 50 recorded: values that the model
+finds hard to believe.
+
+## A regular lattice
+
+On a regular lattice, the neighbours of a plot are its rows' and
+columns' neighbours, and there are models of their own: a second-order
+random walk in two dimensions (`RW2D`), and a Gaussian Markov
+approximation to a Matérn field (`Matern2D`), with a range in units of
+plots [@rue2005gaussian]. Both index the plots by columns, as R-INLA's
+`inla.lattice2node` does, which `export_data.R` used to write the `node`
+of each plot of the wheat trial of @mercer1911experimental: the grain
+yields of 500 plots in 20 rows and 25 columns. The RW2 is scaled, and
+the precisions have the same PC priors as above:
+
+```{julia}
+wheat = CSV.read("wheat.csv", DataFrame)
+fit_wheat(formula) = inla(formula, wheat; family = noise, criteria...)
+rw2d = RW2D(20, 25; scale_model = true, precision = (prior = pc,))
+matern2d = Matern2D(20, 25; precision = (prior = pc,))
+wheat_fits = ["no spatial effect" => fit_wheat(@inlaformula(yield ~ 1)),
+              "RW2 on the lattice" => fit_wheat(@inlaformula(yield ~ 1 + f(node, rw2d))),
+              "Matern on the lattice" => fit_wheat(@inlaformula(yield ~ 1 + f(node, matern2d)))]
+model_criteria(wheat_fits)
+```
+
+```{julia}
+Dict(wheat_fits)["Matern on the lattice"].summary_hyperpar
+```
+
+The Matérn model has much the best DIC, WAIC and LPML: its field, with a
+range of about 2.4 plots and a standard deviation of
+$1/\sqrt{5.9} = 0.41$, takes most of the variation between plots, and
+leaves noise with a standard deviation of about $1/\sqrt{38} = 0.16$
+(posterior median). The RW2, a smooth surface, takes only the trends
+across the field. Its marginal likelihood is not comparable with the
+others': its prior is flat along the planes, two directions of which its
+sum-to-zero constraint leaves free, and the marginal likelihood of a model
+with an improper prior is defined only up to a constant.
+
+```{julia}
+#| label: fig-wheat
+#| fig-cap: "Yields of wheat on the 500 plots, minus their mean, and the posterior means of the spatial effects of the RW2 and Matern models."
+function lattice(values)
+    grid = fill(NaN, 20, 25)
+    for (k, r) in enumerate(eachrow(wheat))
+        grid[r.row, r.column] = values[k]
+    end
+    return grid
+end
+effect(fit) = fit.summary_random["node"].mean[wheat.node]
+panels = [heatmap(lattice(v); color = :viridis, aspect_ratio = 1, axis = false, ticks = false, title,
+                  titlefontsize = 9) for (v, title) in ((wheat.yield .- mean(wheat.yield), "yield minus its mean"),
+                                                        (effect(wheat_fits[2][2]), "RW2 effect"),
+                                                        (effect(wheat_fits[3][2]), "Matern effect"))]
+png_figure(plot(panels...; layout = (1, 3), size = (900, 340)))
+```
+
+The field of the Matérn model follows the yields closely, with bands of
+high yield along some columns, while the RW2's surface keeps only the
+broad pattern: lower yields on one side of the field (@fig-wheat).
+
+## Comparison with R-INLA
+
+The [R vignette](R/45_areal_models.qmd) fits the same models with
+R-INLA's official build and with the forked build that carries the
+fixes of the R-INLA bugs that this package fixes. Here the BYM2 model is
+also fitted with `INLACompat()`, which reproduces R-INLA's
+approximations and needs the companion package INLACompatGPL
+[@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_bym2_compat = spatial_fit(BYM2(W); numerics = INLACompat())
+comparison_table(fit_bym2, fit_bym2_compat, "bym2")
+```
+
+`INLACompat()` reproduces the forked build's fit bit for bit, as it
+does for the other nine models. The official build's marginal likelihood
+of BYM2 is about 464 larger, through a constant that it leaves out, and
+its hyperparameters differ by up to 0.9 posterior standard deviations,
+in the noise precision, whose mean and standard deviation, infinite in
+theory, depend on where R-INLA's search for the mode stops (see the R
+vignette's section "Official and forked R-INLA"). The default numerics
+differ more than usual from R-INLA in these models: by up to 0.95
+posterior standard deviations in that precision, and up to 0.6 in the
+other models' hyperparameters, whose posteriors, with their long tails,
+are far from the shapes that R-INLA's approximations of the
+hyperparameters' marginals assume, and by up to 165 in DIC, BYM2's;
+their log marginal likelihoods are 1.0 above R-INLA's here, and between
+$-0.4$ and 1.5 from them in the other models (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a hedonic regression of house values in Boston's census tracts
+   with a BYM2 spatial effect, mapped the effect, and predicted the
+   values of the censored tracts.
+2. Compared independent, intrinsic and proper CAR, Leroux, BYM and BYM2
+   effects by the marginal likelihood, DIC, WAIC and LPML, with PC priors
+   on all the precisions.
+3. Saw the coefficient of air pollution shrink once a spatial effect is
+   added.
+4. Fitted second-order random walk and Matérn models on the regular
+   lattice of a field trial.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

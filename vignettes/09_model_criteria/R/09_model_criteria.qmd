@@ -1,0 +1,464 @@
+---
+title: "Marginal likelihood, DIC, WAIC, CPO and PIT in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+A fitted model should be checked, and compared with other candidate
+models. INLA computes the usual Bayesian criteria for both as by-products
+of the fit [@held2010posterior; @gomezrubio2020bayesianinference, §2.4]:
+
+| Criterion | Definition | Use |
+|:--|:--|:--|
+| marginal likelihood | $\pi(y)$, the probability of the data under the model | Bayes factors, posterior model probabilities |
+| DIC | $D(\bar x, \hat\theta) + 2 p_D$, with $p_D = \overline{D} - D(\bar x, \hat\theta)$ | model choice: fit penalised by the effective number of parameters [@spiegelhalter2002bayesian] |
+| WAIC | $-2 \sum_i \log E[\pi(y_i \mid x, \theta)] + 2 p_W$ | model choice, an approximation to leave-one-out cross-validation [@watanabe2010asymptotic; @gelman2014understanding] |
+| CPO | $\pi(y_i \mid y_{-i})$, the predictive density of $y_i$ given the other data | outliers, and the logarithmic score $-\sum_i \log \text{CPO}_i$ [@gneiting2007strictly] |
+| PIT | $P(Y_i \le y_i \mid y_{-i})$ | calibration: uniform for a well-calibrated model [@czado2009predictive] |
+
+Here $D = -2 \sum_i \log \pi(y_i \mid x, \theta)$ is the deviance, a bar
+denotes a posterior mean, $\hat\theta$ is the posterior mode of the
+hyperparameters, and $p_W$ is the sum over the observations of the
+posterior variances of $\log \pi(y_i \mid x, \theta)$. DIC, WAIC and
+the logarithmic score are smaller for better models.
+
+The vignette follows @gomezrubio2020bayesianinference [§2.4], whose
+example is the sudden infant deaths in the counties of North Carolina
+[@symons1983clustering], and the "Epil" example of the BUGS examples
+[@lunn2000winbugs]: counts of epileptic seizures [@thall1990some], with
+the checks of @held2010posterior. It fits the models with integrated
+nested Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2026inla], an R [@rcoreteam2026r] package, and draws the figures
+with ggplot2 [@wickham2016ggplot2]. The
+[Julia vignette](../09_model_criteria.qmd) fits the same models with
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation] in Julia
+[@bezanson2017julia].
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The epilepsy data have a row for each of 59 patients at each of 4
+visits: the number of seizures `y` in the two weeks before the visit, the
+treatment, the baseline count, the age, the visit, the patient `Ind` and
+the observation `rand`, with the centred covariates of R-INLA's version of
+the example (`ClBase4`, `CTrt`, `CBT`, `ClAge`, `CV4`; see the
+[posterior marginals vignette](../../04_posterior_marginals/R/04_posterior_marginals.qmd)):
+
+```{r}
+epil <- read.csv("../epil.csv")
+head(epil, 5)
+```
+
+The SIDS data have a row for each of North Carolina's 100 counties: the
+births in 1974–78, the sudden infant deaths among them, the non-white
+births, their proportion `nonwhite_prop`, and the expected deaths, the
+births times the state's rate [@symons1983clustering;
+@cressie1989spatial; @bivand2026spdata]:
+
+```{r}
+sids <- read.csv("../sids.csv")
+head(sids, 5)
+```
+
+## The model
+
+The seizure counts are Poisson with a log-linear rate, a random effect of
+the patient $b_j$ and, for overdispersion, one of the observation
+$e_{jk}$:
+
+$$
+y_{jk} \sim \text{Poisson}(\mu_{jk}), \qquad
+\log \mu_{jk} = x_{jk}^\top \beta + b_j + e_{jk},
+$$
+
+both iid with PC priors on their standard deviations,
+$P(\sigma > 1) = 0.01$ [@simpson2017penalising]. The criteria compare it
+with two simpler models: without the observation effect, and with a
+negative binomial likelihood in its place, whose overdispersion is a
+parameter of the likelihood. `control.compute` asks for the criteria;
+`po` gives the predictive ordinates $\pi(y_i \mid y)$:
+
+```{r}
+pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+fixed <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc)
+full <- update(fixed, . ~ . + f(rand, model = "iid", hyper = pc))
+criteria <- list(dic = TRUE, waic = TRUE, cpo = TRUE, po = TRUE)
+```
+
+## Fitting the model
+
+```{r}
+fit <- inla(full, family = "poisson", data = epil, control.predictor = list(compute = TRUE),
+            control.compute = criteria)
+summary(fit)
+```
+
+## Results
+
+### Fixed effects
+
+```{r}
+fit$summary.fixed
+```
+
+### Hyperparameters
+
+```{r}
+fit$summary.hyperpar
+```
+
+### Random effects
+
+The patient effects have a larger standard deviation than the observation
+effects; the first patients':
+
+```{r}
+head(fit$summary.random$Ind, 5)
+```
+
+### Fitted values
+
+```{r}
+head(fit$summary.fitted.values, 4)
+```
+
+## The criteria
+
+The log marginal likelihood, DIC with its effective number of parameters
+$p_D$, and WAIC with its $p_W$:
+
+```{r}
+c(mlik = fit$mlik[1, 1], DIC = fit$dic$dic, p_D = fit$dic$p.eff, WAIC = fit$waic$waic,
+  p_W = fit$waic$p.eff)
+```
+
+The model has 6 fixed effects, 59 patient effects and 236 observation
+effects, but the data determine far fewer: $p_D$ is about 122 and $p_W$
+about 87. On their own the criteria say little; they compare models of
+the same data (below).
+
+The CPO of each observation is its predictive density given the others.
+The smallest flag observations that the model predicts badly, and the
+logarithmic score sums them:
+
+```{r}
+epil$cpo <- fit$cpo$cpo
+epil$pit <- fit$cpo$pit
+c(log_score = -sum(log(fit$cpo$cpo)), failures = sum(fit$cpo$failure > 0))
+```
+
+```{r}
+head(epil[order(epil$cpo), c("Ind", "y", "Base", "cpo", "pit")], 5)
+```
+
+The fit flags 160 of the 236 CPOs as failures, values that it could not
+compute reliably, so neither these small CPOs nor the logarithmic score
+can be trusted.
+
+## Refitting the CPOs
+
+INLA computes the CPOs from the fit to all the data, by dividing each
+observation's likelihood out of the posterior of its linear predictor
+[@held2010posterior]. That works when an observation has little
+influence on its own predictor. Here each count has an effect of its own,
+$e_{jk}$, which it dominates: leaving the count out returns the effect to
+its prior, and the result depends on the tails of the approximation,
+where it is least accurate.
+
+`inla.cpo()` refits the model without each flagged observation, and
+computes its CPO and PIT from the refit. With `force = TRUE` it refits
+the model without each of the 236 observations in turn. In R-INLA's
+official build, `inla.cpo()` does not work in the default compact mode:
+its program ignores the request to leave the observation out, so each
+refit is another fit to all the data (a bug fixed in the forked build;
+see the last section). Its classic mode refits correctly, so here the
+refits start from a fit in classic mode:
+
+```{r}
+fit_classic <- inla(full, family = "poisson", data = epil, control.predictor = list(compute = TRUE),
+                    control.compute = criteria, inla.mode = "classic")
+refit <- inla.cpo(fit_classic, force = TRUE, verbose = FALSE)
+c(log_score = -sum(log(refit$cpo$cpo)), failures = sum(refit$cpo$failure > 0))
+```
+
+The refitted CPOs of the five observations above are hundreds to
+thousands of times larger:
+
+```{r}
+epil$cpo_refit <- refit$cpo$cpo
+head(epil[order(epil$cpo), c("Ind", "y", "Base", "cpo", "cpo_refit")], 5)
+```
+
+The flags do not catch every poor value: the CPOs that were not flagged
+change too, by the factors in this range:
+
+```{r}
+flagged <- fit$cpo$failure > 0
+range(refit$cpo$cpo[!flagged] / fit$cpo$cpo[!flagged])
+```
+
+Some of the CPOs that were not flagged fall by a factor of up to about
+36, and others rise by a factor of up to about 3000. The refits remove
+the failures, and the logarithmic score falls from 1359 to 615. From
+here on, the CPO and PIT values of this model are the refitted ones.
+
+## Calibration
+
+For a well-calibrated model of a continuous response the PIT values are
+uniform. For a count, the predictive distribution function jumps at the
+observed value, from $P(Y_i < y_i \mid y_{-i})$, which is
+$\text{PIT}_i - \text{CPO}_i$, to $\text{PIT}_i$. The non-randomised PIT
+histogram of @czado2009predictive spreads each observation uniformly
+over its jump; for a well-calibrated model it is flat, at height 1. For
+the model with the observation effect the histogram uses the refitted
+values:
+
+```{r}
+#| label: fig-pit
+#| fig-cap: "Non-randomised PIT histograms of the Poisson models without and with the observation effect."
+fit_patient <- inla(fixed, family = "poisson", data = epil, control.predictor = list(compute = TRUE),
+                    control.compute = criteria)
+pit_histogram <- function(f, model, bins = 10) {
+    below <- f$cpo$pit - f$cpo$cpo
+    mean_pit <- sapply(seq(0, 1, length.out = bins + 1),
+                       function(u) mean(pmin(pmax((u - below) / f$cpo$cpo, 0), 1)))
+    data.frame(model = model, pit = (seq_len(bins) - 0.5) / bins, height = bins * diff(mean_pit))
+}
+pits <- rbind(pit_histogram(fit_patient, "patient effect"),
+              pit_histogram(refit, "patient and observation effects"))
+pits$model <- factor(pits$model, levels = unique(pits$model))
+ggplot(pits, aes(pit, height)) +
+    geom_col(width = 0.1, colour = "white") +
+    geom_hline(yintercept = 1, linetype = "dashed") +
+    facet_wrap(~model) +
+    labs(x = "PIT", y = "relative frequency") +
+    theme_minimal()
+```
+
+Without the observation effect, the histogram is highest at its ends,
+above all at the lower: too many counts fall in the tails of their
+predictive distributions, the mark of overdispersion. With the
+observation effect, the ends are no longer overfull, and the histogram
+is closer to flat.
+
+## Comparing models
+
+The three models of the seizure counts, by their criteria, with the
+refitted CPOs of the model with the observation effect:
+
+```{r}
+fit_nb <- inla(fixed, family = "nbinomial", data = epil, control.predictor = list(compute = TRUE),
+               control.compute = criteria)
+fit_refit <- fit
+fit_refit$cpo <- refit$cpo
+compare <- function(fits) data.frame(mlik = sapply(fits, function(f) f$mlik[1, 1]),
+                                     DIC = sapply(fits, function(f) f$dic$dic),
+                                     WAIC = sapply(fits, function(f) f$waic$waic),
+                                     log_score = sapply(fits, function(f) -sum(log(f$cpo$cpo))))
+cbind(model = c("Poisson, patient effect", "Poisson, patient and observation effects",
+                "negative binomial, patient effect"),
+      compare(list(fit_patient, fit_refit, fit_nb)))
+```
+
+Every criterion ranks the Poisson model with the patient effect alone
+last. The other two are close by their marginal likelihoods, which differ
+by 0.4 (a Bayes factor of about 1.4), and by their logarithmic scores,
+which differ by less than 0.2, but DIC and WAIC favour the observation
+effect by about 60 and 70. These two do not compare like with like. The
+observation effects are part of the Poisson model's latent field, so its
+DIC and WAIC measure how well it predicts each count given that count's
+own effect, while the negative binomial likelihood averages over the
+overdispersion [@millar2009comparison]. The refitted CPOs integrate each
+count's own effect out, as the negative binomial likelihood does, and so
+compare the two fairly.
+
+@gomezrubio2020bayesianinference [§2.4.5] compares two models of the
+SIDS counts in the same way: a Poisson model with the expected deaths as
+offset and the proportion of non-white births as covariate, without and
+with an iid effect of the county:
+
+```{r}
+sids_fits <- list(inla(deaths ~ nonwhite_prop, family = "poisson", data = sids, E = expected,
+                       control.predictor = list(compute = TRUE), control.compute = criteria),
+                  inla(deaths ~ nonwhite_prop + f(id, model = "iid"), family = "poisson", data = sids,
+                       E = expected, control.predictor = list(compute = TRUE), control.compute = criteria))
+cbind(model = c("Poisson", "Poisson, county effect"), compare(sids_fits))
+```
+
+Here the criteria disagree. DIC and WAIC favour the county effect, as
+they favoured the observation effect of the seizure counts; with one
+count per county, it too is an effect per observation. The marginal
+likelihood favours the model without it, by a Bayes factor of about 3,
+and so does the logarithmic score. @gomezrubio2020bayesianinference,
+with an earlier version of R-INLA, finds smaller differences in DIC and
+WAIC, and prefers the simpler model.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the five models with the forked build,
+in a separate R process, and names the fix behind each difference. The
+helper `rinla_builds.R` finds the forked build through the environment
+variables `INLA_FORK_LIB` and `INLA_FORK_CALL` (see the vignettes'
+README), and writes the summaries of both builds' fits for the Julia
+vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(epil_patient = fit_patient, epil_full = fit, epil_nb = fit_nb,
+                      sids = sids_fits[[1]], sids_county = sids_fits[[2]])
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(epil, sids) {
+    pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
+    criteria <- list(dic = TRUE, waic = TRUE, cpo = TRUE, po = TRUE)
+    fixed <- y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, model = "iid", hyper = pc)
+    full <- update(fixed, . ~ . + f(rand, model = "iid", hyper = pc))
+    fit_model <- function(formula, family, data, ...) {
+        inla(formula, family = family, data = data, ..., control.predictor = list(compute = TRUE),
+             control.compute = criteria)
+    }
+    fits <- list(epil_patient = fit_model(fixed, "poisson", epil),
+                 epil_full = fit_model(full, "poisson", epil),
+                 epil_nb = fit_model(fixed, "nbinomial", epil),
+                 sids = fit_model(deaths ~ nonwhite_prop, "poisson", sids, E = expected),
+                 sids_county = fit_model(deaths ~ nonwhite_prop + f(id, model = "iid"), "poisson", sids,
+                                         E = expected))
+    patient_refit <- inla.cpo(fits$epil_patient, verbose = FALSE)
+    list(fits = fits, patient_cpo = patient_refit$cpo$cpo, build = rinla_build())
+}, epil = epil, sids = sids)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood,
+DIC and WAIC, the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations, and the largest relative
+difference in the CPO values:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "DIC" = a$dic$dic - b$dic$dic, "WAIC" = a$waic$waic - b$waic$waic,
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = if (NROW(b$summary.hyperpar) > 0)
+          largest(a$summary.hyperpar, b$summary.hyperpar) else NA,
+      "CPO (relative)" = max(abs(a$cpo$cpo / b$cpo$cpo - 1)))
+})
+knitr::kable(ifelse(is.na(differences), "", ifelse(abs(differences) >= 1, sprintf("%.0f", differences),
+                                                     sprintf("%.1e", differences))), align = "r")
+```
+
+The two builds agree to within $7 \times 10^{-6}$ posterior standard
+deviations, their DIC and WAIC to within $1.1 \times 10^{-5}$, and their
+CPOs to within a relative $2.5 \times 10^{-5}$. Fits with the
+official program plus a single fix show which fixes explain the
+differences:
+
+* the fix of the skewness correction of the hyperparameters' standard
+  deviations
+  ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+  explains all but about $6 \times 10^{-8}$ of the differences of the
+  Poisson model with both effects and of the negative binomial model: it
+  moves their hyperparameters and log marginal likelihoods, and through
+  them the rest, the criteria included. In the models with the patient
+  or the county effect alone it moves only the hyperparameter and the log
+  marginal likelihood;
+* the fix of the units of the variational Bayes correction of the means
+  [@vanniekerk2024low]
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+  explains the rest: the fixed effects, fitted values and criteria of
+  the models with the patient or the county effect alone, and all the
+  differences of the Poisson model of the SIDS counts.
+
+The forked build also fixes `inla.cpo()` in compact mode
+([R-INLA bug 095](https://github.com/ecorecipes/r-inla/tree/fix/095-inla-cpo-compact-mode)).
+The model with the patient effect alone has three CPO failures. Their
+CPOs from the official build's fit, after its `inla.cpo()`, and after
+the forked build's:
+
+```{r}
+#| eval: !expr fork_available
+patient_refit <- inla.cpo(fit_patient, verbose = FALSE)
+failed <- which(fit_patient$cpo$failure > 0)
+data.frame(observation = failed, fit = fit_patient$cpo$cpo[failed],
+           official = patient_refit$cpo$cpo[failed], forked = forked$patient_cpo[failed])
+```
+
+The official build's values come from another fit to all the data, and
+differ from the fit's only in the fifth digit; the forked build's come
+from fits without each observation.
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a Poisson model with patient and observation effects to counts
+   of epileptic seizures, with the marginal likelihood, DIC, WAIC, CPO and
+   PIT.
+2. Read the effective numbers of parameters of DIC and WAIC, the
+   logarithmic score and the CPO failures.
+3. Refitted the model without each observation in turn, with
+   `inla.cpo()` in classic mode, as its CPOs from the fit were
+   unreliable.
+4. Checked the calibration of two models with non-randomised PIT
+   histograms.
+5. Compared three models of the seizure counts, and two of the SIDS
+   counts, by their criteria.
+6. Refitted the five models with the forked build of R-INLA, and named
+   the fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

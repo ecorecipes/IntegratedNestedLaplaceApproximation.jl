@@ -1,0 +1,377 @@
+---
+title: "Disease mapping with the BYM2 model"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+**Disease mapping** estimates how the risk of a disease varies over a set
+of areas, such as districts, from the counts of cases or deaths in each.
+The simplest estimate, the ratio of observed to expected counts, is noisy
+where the expected counts are small, and a map of it mostly shows that
+noise. A Bayesian hierarchical model instead lets each area borrow
+strength from its neighbours [@moraga2019geospatial, ch. 5].
+
+With $Y_i$ deaths and $E_i$ expected deaths in area $i$, the standard
+model has Poisson counts, a log-linear relative risk $\theta_i$ and a
+spatial random effect $b_i$:
+
+$$
+Y_i \sim \text{Poisson}(E_i \theta_i), \qquad
+\log \theta_i = \beta_0 + \beta_1 x_i + b_i .
+$$
+
+In the **BYM** model [@besag1991bayesian], $b_i$ is the sum of a
+spatially structured effect, an intrinsic conditional autoregression
+[@besag1974spatial], and an unstructured one. The **BYM2** model
+[@riebler2016intuitive] writes the same sum with a single standard
+deviation $\sigma$ and a mixing parameter $\phi$, the proportion of the
+variance that is spatial:
+
+$$
+b_i = \sigma \left( \sqrt{\phi}\, u_{\star i} + \sqrt{1 - \phi}\, v_i \right),
+$$
+
+where $u_\star$ is the structured effect scaled to unit variance
+[@sorbye2014scaling] and $v_i \sim N(0, 1)$. Both parameters have a clear
+meaning, so they take penalised complexity (PC) priors
+[@simpson2017penalising].
+
+| Term | Meaning |
+|:--|:--|
+| $\theta_i$ | relative risk of area $i$ against the whole country |
+| $\beta_0$, $\beta_1$ | overall log risk, and the effect of a covariate $x_i$ |
+| $\sigma$ | standard deviation of the area effects $b_i$ |
+| $\phi$ | proportion of the variance of $b_i$ that is spatially structured |
+
+This vignette follows the steps of Moraga's tutorial on areal data
+[@moraga2019geospatial, chs 5 and 6]: standardised ratios, a BYM2 model
+with PC priors, maps of the relative risks, and exceedance probabilities.
+@gomezrubio2020bayesianinference [sec. 7.2] fits the BYM model and other models
+for areal data in the same way. The data are the deaths from oral cavity
+cancer in Germany of @knorrheld2000bayesiandetection, also analysed by
+@rue2005gaussian. The model is fitted with integrated nested Laplace
+approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] package, and the maps are drawn with Plots.jl
+[@christ2023plots]. The [R vignette](R/44_disease_mapping.qmd) fits the
+same models with R-INLA [@rue2026inla; @rue2017bayesian;
+@vanniekerk2023new] in R [@rcoreteam2026r].
+
+## Setup
+
+The vignettes' `figures.jl` defines `png_figure`, which shows a plot as a
+PNG image: the maps and a scatter plot use it, as their hundreds of
+polygons and points would make large SVG files.
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using CSV, DataFrames, SparseArrays, Statistics, Plots
+include("../figures.jl")
+```
+
+## Data
+
+The data have one row for each of the 544 districts of Germany: the
+number of deaths from oral cavity cancer in 1986–1990, `Y`, the expected
+number `E`, computed from the district's population so that the expected
+counts add up to the observed total, and `x`, an index of smoking
+consumption (from 3 to 97) [@knorrheld2000bayesiandetection; @rue2005gaussian].
+Smoking is rarely measured directly in such studies, and a proxy takes
+its place; @natario2003nonparametric, for example, used lung cancer
+mortality.
+
+```{julia}
+germany = CSV.read("germany.csv", DataFrame)
+first(germany, 5)
+```
+
+Two districts are **neighbours** if they share a border. The graph of
+neighbours is stored as its edges $i < j$, from which we build its
+adjacency matrix:
+
+```{julia}
+edges = CSV.read("germany_graph.csv", DataFrame)
+n = nrow(germany)
+W = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
+neighbours = vec(sum(W; dims = 2))
+(districts = n, pairs = nrow(edges), fewest_neighbours = minimum(neighbours),
+ most_neighbours = maximum(neighbours))
+```
+
+The **standardised mortality ratio** (SMR), $Y_i / E_i$, is the simplest
+estimate of the relative risk. It ranges from 0 to 2.6:
+
+```{julia}
+germany.SMR = germany.Y ./ germany.E
+describe(germany[:, [:Y, :E, :x, :SMR]], :min, :median, :max)
+```
+
+To map it we read the districts' boundaries, one row per vertex, and
+make a polygon of each ring. Some districts surround a city, so the map
+draws the districts in reverse order, which puts the cities on top.
+
+```{julia}
+boundaries = CSV.read("germany_map.csv", DataFrame)
+rings = reverse(collect(groupby(boundaries, [:region, :ring])))
+shapes = [Shape(r.x, r.y) for r in rings]
+owner = [first(r.region) for r in rings]
+district_map(values; kwargs...) =
+    png_figure(plot(shapes; fill_z = permutedims(values[owner]), color = :viridis, linecolor = :white,
+                    linewidth = 0.1, aspect_ratio = :equal, axis = false, ticks = false, legend = false,
+                    colorbar = true, size = (560, 600), right_margin = 6Plots.mm, kwargs...))
+```
+
+```{julia}
+#| label: fig-smr
+#| fig-cap: "Standardised mortality ratios of oral cavity cancer in the districts of Germany, 1986–1990."
+district_map(germany.SMR; title = "SMR")
+```
+
+The map is patchy: neighbouring districts often have very different
+ratios, many of them based on a handful of deaths.
+
+## The model
+
+The deaths in district $i$ are Poisson with mean $E_i \theta_i$, and the
+log relative risk has an intercept, a linear effect of smoking and a BYM2
+effect:
+
+$$
+\log \theta_i = \beta_0 + \beta_1 x_i + b_i, \qquad
+b_i = \sigma \left( \sqrt{\phi}\, u_{\star i} + \sqrt{1 - \phi}\, v_i \right).
+$$
+
+The structured effect $u$ is an intrinsic conditional autoregression on
+the graph of neighbours [@besag1974spatial; @besag1991bayesian]: given
+the others, $u_i$ is normal with the mean of its $n_i$ neighbours and
+variance $1/n_i$, and $\sum_i u_i = 0$. Scaling it so that the geometric
+mean of its marginal variances is 1 gives $u_\star$, so that $\sigma$ is
+the standard deviation of $b$ whatever the graph [@sorbye2014scaling;
+@riebler2016intuitive].
+
+The PC priors shrink the model towards a simpler one
+[@simpson2017penalising]: $\sigma$ towards 0, no area effect, with
+$P(\sigma > 1) = 0.01$; and $\phi$ towards 0, unstructured noise only,
+with $P(\phi < 0.5) = 2/3$, the choice of @riebler2016intuitive. In the
+package the prior on $\sigma$ is given for the precision $\tau = 1/\sigma^2$
+of the effect. The intercept has a flat prior, and $\beta_1$ a vague
+normal one.
+
+```{julia}
+bym2 = BYM2(W; precision = PCPrecision(1, 0.01), phi = PCBYM2Phi(0.5, 2 / 3))
+formula = @inlaformula(Y ~ 1 + x + f(region, bym2))
+```
+
+## Fitting the model
+
+`inla` takes the formula, the data, the likelihood and the expected
+counts, and computes DIC and WAIC as well:
+
+```{julia}
+fit = inla(formula, germany; family = Poisson(), E = :E, dic = true, waic = true)
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit.summary_fixed
+```
+
+Smoking increases the risk. The relative risk for 10 more points of the
+index is $\exp(10 \beta_1)$, about 1.07, with its 95% credible interval:
+
+```{julia}
+β1 = fit.summary_fixed[fit.summary_fixed.name .== "x", :]
+round.(exp.(10 .* (β1.mean[1], β1[1, "0.025quant"], β1[1, "0.975quant"])); digits = 3)
+```
+
+### Hyperparameters
+
+```{julia}
+fit.summary_hyperpar
+```
+
+The precision $\tau$ corresponds to a standard deviation of the area
+effects of about $1/\sqrt{\tau}$:
+
+```{julia}
+round(1 / sqrt(fit.summary_hyperpar.mean[1]); digits = 3)
+```
+
+Most of their variance is spatially structured. The posterior of $\phi$
+is well away from its prior, which put two thirds of its mass below 0.5:
+
+```{julia}
+#| label: fig-phi
+#| fig-cap: 'Posterior density of the proportion of spatially structured variance, $\phi$.'
+phi = fit.marginals_hyperpar["Phi for region"]
+grid = range(quantile(phi, 0.001), quantile(phi, 0.999); length = 200)
+plot(grid, pdf.(phi, grid); xlabel = "φ", ylabel = "density", legend = false, linewidth = 2)
+```
+
+### Random effects
+
+The summaries of the BYM2 effect have $2n$ rows: first the area effects
+$b_i$, then the scaled structured effects $u_{\star i}$.
+
+```{julia}
+effects = fit.summary_random["region"]
+b = effects[1:n, :]
+first(b, 5)
+```
+
+```{julia}
+#| label: fig-b
+#| fig-cap: "Posterior means of the area effects b of the BYM2 model."
+district_map(b.mean; title = "b")
+```
+
+### Fitted values
+
+With the expected counts as an offset, the fitted values are the
+relative risks $\theta_i$:
+
+```{julia}
+rr = fit.summary_fitted_values
+germany.RR = rr.mean
+germany.RR_width = rr[!, "0.975quant"] .- rr[!, "0.025quant"]
+describe(germany[:, [:SMR, :RR, :RR_width]], :min, :median, :max)
+```
+
+```{julia}
+#| label: fig-rr
+#| fig-cap: "Posterior means of the relative risks."
+district_map(germany.RR; title = "relative risk")
+```
+
+The model shrinks the SMRs towards the risk of the neighbouring
+districts, and most where the expected counts are small:
+
+```{julia}
+#| label: fig-shrinkage
+#| fig-cap: "Posterior mean relative risk against the SMR, with points sized by the expected number of deaths."
+p = scatter(germany.SMR, germany.RR; markersize = 1 .+ sqrt.(germany.E) ./ 2, alpha = 0.5,
+            xlabel = "SMR", ylabel = "posterior mean relative risk", legend = false)
+plot!(p, identity, 0, 2.6; linestyle = :dash, color = :grey)
+png_figure(p)
+```
+
+## Exceedance probabilities
+
+A map of posterior means does not show how sure we are that a district's
+risk is high. The **exceedance probability** $P(\theta_i > c \mid y)$
+does [@richardson2004interpreting; @moraga2019geospatial, ch. 6]. From the
+posterior marginals of the relative risks, with $c = 1.2$, a risk 20%
+above the country's:
+
+```{julia}
+germany.exceedance = [1 - cdf(m, 1.2) for m in fit.marginals_fitted_values]
+(above_0_8 = count(>(0.8), germany.exceedance), below_0_2 = count(<(0.2), germany.exceedance))
+```
+
+```{julia}
+#| label: fig-exceedance
+#| fig-cap: "Posterior probabilities that the relative risk exceeds 1.2."
+district_map(germany.exceedance; title = "P(θ > 1.2)", clims = (0, 1))
+```
+
+Districts with probabilities near 1 very likely have a risk above 1.2,
+and those near 0 very likely do not; those near 0.5 are uncertain.
+
+## A smooth effect of smoking
+
+The effect of smoking need not be linear. A second-order random walk on
+the values of the index [@rue2005gaussian], scaled as the structured
+effect is and with the same PC prior on its standard deviation, lets the
+data choose its shape:
+
+```{julia}
+rw2 = RW2(; scale_model = true, precision = PCPrecision(1, 0.01))
+fit_rw2 = inla(@inlaformula(Y ~ 1 + f(region, bym2) + f(x, rw2)), germany;
+               family = Poisson(), E = :E, dic = true, waic = true)
+fit_rw2.summary_hyperpar
+```
+
+```{julia}
+#| label: fig-smooth
+#| fig-cap: "Smooth effect of the smoking index on the log relative risk: posterior mean and 95% credible interval."
+s = fit_rw2.summary_random["x"]
+plot(s.ID, s.mean; ribbon = (s.mean .- s[!, "0.025quant"], s[!, "0.975quant"] .- s.mean),
+     fillalpha = 0.25, xlabel = "smoking index x", ylabel = "effect on log θ", legend = false, linewidth = 2)
+```
+
+The deviance information criterion [DIC, @spiegelhalter2002bayesian] and
+the widely applicable information criterion [WAIC, @watanabe2010asymptotic]
+compare the two models; smaller is better:
+
+```{julia}
+DataFrame(model = ["linear effect of smoking", "smooth effect of smoking"],
+          DIC = [fit.dic.dic, fit_rw2.dic.dic], WAIC = [fit.waic.waic, fit_rw2.waic.waic])
+```
+
+The smooth effect is close to linear, and the linear model has slightly
+smaller DIC and WAIC: a linear effect of smoking is enough here.
+
+## Comparison with R-INLA
+
+The [R vignette](R/44_disease_mapping.qmd) fits the linear model with
+R-INLA's official build and with the forked build that carries the fixes
+of the R-INLA bugs that this package fixes. Here the same model is also
+fitted with `INLACompat()`, which reproduces R-INLA's approximations and
+needs the companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+fit_compat = inla(formula, germany; family = Poisson(), E = :E, numerics = INLACompat())
+comparison_table(fit, fit_compat, "bym2")
+```
+
+`INLACompat()` reproduces the forked build's results, and all four fits
+give nearly the same posterior summaries. The official build differs from
+the forked one through two of the bugs that the R vignette's section
+"Official and forked R-INLA" names: its coefficient of `x` by about a
+hundredth of a posterior standard deviation, and its log marginal
+likelihood by a constant that its BYM2 model omits. The default numerics'
+estimate differs from R-INLA's by about 0.3, mostly because the two
+integrate over the hyperparameters differently: R-INLA's estimate
+includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Computed standardised mortality ratios of oral cavity cancer in the 544
+   districts of Germany, and mapped them.
+2. Specified a Poisson model with a linear effect of smoking and a BYM2
+   spatial effect with PC priors on its standard deviation and mixing
+   parameter.
+3. Fitted it with `inla`, and interpreted the effect of smoking, the
+   standard deviation of the area effects and the proportion of their
+   variance that is spatial.
+4. Mapped the area effects, the relative risks and the probabilities that
+   the relative risks exceed 1.2, and showed how the model shrinks the
+   SMRs.
+5. Replaced the linear effect of smoking with a second-order random walk,
+   and compared the two models with DIC and WAIC.
+6. Compared the fit with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

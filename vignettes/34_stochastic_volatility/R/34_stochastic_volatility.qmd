@@ -1,0 +1,379 @@
+---
+title: "Stochastic volatility in R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+The returns of a financial asset vary around zero with a variance that
+changes over time: calm periods alternate with volatile ones. A
+**stochastic volatility** (SV) model describes the log variance as a
+latent process [@jacquier1994bayesian]: the return $r_t$ on day $t$ is
+
+$$
+\begin{aligned}
+r_t &= \exp(h_t / 2)\, \varepsilon_t, \\
+h_t - \mu &= \phi\, (h_{t-1} - \mu) + \sigma_w w_t,
+\end{aligned}
+$$
+
+where the log variance $h_t$ is a stationary AR(1) process with mean
+$\mu$, coefficient $|\phi| < 1$ and innovation standard deviation
+$\sigma_w$, and the errors $\varepsilon_t$ and $w_t$ are independent,
+with mean 0 and variance 1. The log variance is the linear predictor of
+a latent Gaussian model, $\eta_t = h_t$, whose likelihood gives the
+distribution of $\varepsilon_t$, so that R-INLA fits SV models directly
+[@martino2011estimating]:
+
+| Errors $\varepsilon_t$ | R-INLA family | Extra hyperparameters |
+|:--|:--|:--|
+| standard normal | `"stochvol"` | none |
+| Student-$t$, scaled to variance 1 | `"stochvol_t"` | degrees of freedom $\nu$ |
+| normal inverse Gaussian, standardised | `"stochvol_nig"` | skewness and shape |
+
+The heavier tails of the Student-$t$ and normal inverse Gaussian
+[@barndorffnielsen1997normal] errors allow for single large returns that
+a change of volatility does not explain.
+
+The vignette follows @ravishanker2022dynamic [secs 10.2.1, 10.2.2 and
+10.2.4], who fit SV models to simulated returns and to the returns of
+the New York Stock Exchange of @shumway2017time, after
+@martino2011estimating. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2026inla; @rue2017bayesian; @vanniekerk2023new], in R
+[@rcoreteam2026r], and the figures are drawn with ggplot2
+[@wickham2016ggplot2]. The
+[Julia vignette](../34_stochastic_volatility.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+The vignettes' `generate_data.jl` simulates 1,000 days of returns from
+the SV model with the design of @ravishanker2022dynamic [sec. 10.2.1],
+$\mu = -2$, $\phi = 0.9$ and $\sigma_w^2 = 0.25$, keeping the log
+variance `h`: with standard normal errors (`normal`), and with
+Student-$t$ errors with 5 degrees of freedom, scaled to variance 1
+(`student`), on the same log variance.
+
+```{r}
+simulated <- read.csv("../simulated.csv")
+head(simulated, 3)
+```
+
+The daily returns of the New York Stock Exchange from February 1984 to
+December 1991, 2,000 trading days [@shumway2017time], come with the R
+package astsa, which is licensed under the GPL, so they are not part of
+this repository: this vignette downloads them from astsa's repository,
+at a fixed commit, and writes the CSV file that the Julia vignette reads
+(render this vignette first). We model the returns in percent.
+
+```{r}
+astsa <- "https://raw.githubusercontent.com/cran/astsa/403cf3625969b84393368bc1629567b26f0dcc2e"
+if (!file.exists("../nyse.rda")) {
+    download.file(paste0(astsa, "/data/nyse.rda"), "../nyse.rda", mode = "wb", quiet = TRUE)
+}
+returns <- local({
+    load("../nyse.rda")
+    as.numeric(nyse)
+})
+writeLines(c("return", sprintf("%.17g", returns)), "../nyse.csv")
+nyse <- data.frame(t = seq_along(returns), r = 100 * returns)
+summary(nyse$r)
+```
+
+```{r}
+#| label: fig-nyse
+#| fig-cap: "Daily returns of the New York Stock Exchange, in percent, from February 1984 to December 1991."
+ggplot(nyse, aes(t, r)) +
+    geom_line(linewidth = 0.3) +
+    labs(x = "trading day", y = "return (%)") +
+    theme_minimal()
+```
+
+Quiet periods alternate with volatile ones; the largest fall, 18% on
+day 938, is the crash of October 1987.
+
+## The model
+
+The log variance $h_t$ is the linear predictor, without an intercept:
+an AR(1) effect `f(t, model = "ar1")` whose mean $\mu$ is a
+hyperparameter, freed with `mean = list(fixed = FALSE)`
+[@ravishanker2022dynamic, sec. 10.2]. R-INLA's AR(1) has the marginal
+precision $\tau = (1 - \phi^2)/\sigma_w^2$ and the lag-one correlation
+$\rho = \phi$ as hyperparameters. As @ravishanker2022dynamic, we give
+$\tau$ a log-gamma(1, 1e-4) prior, and the mean a normal prior with
+precision 0.01 instead of the default 1, as the mean of a log variance
+can be far from zero; $\rho$ keeps its default prior, normal on
+$\log((1 + \rho)/(1 - \rho))$. The degrees of freedom of the
+Student-$t$ errors have R-INLA's default PC prior
+[@simpson2017penalising].
+
+```{r}
+hyper <- list(prec = list(param = c(1, 1e-4)), mean = list(fixed = FALSE, param = c(0, 0.01)))
+```
+
+## Fitting the model
+
+```{r}
+criteria <- list(dic = TRUE, waic = TRUE)
+fit_normal <- inla(normal ~ 0 + f(t, model = "ar1", hyper = hyper), family = "stochvol", data = simulated,
+                   control.compute = criteria, control.predictor = list(compute = TRUE))
+summary(fit_normal)
+```
+
+## Results
+
+### Hyperparameters
+
+```{r}
+fit_normal$summary.hyperpar[, 1:5]
+```
+
+The posteriors recover the simulation's values: $\phi = 0.9$ (posterior
+mean 0.918), $\mu = -2$ ($-1.86$, with a 95% credible interval from
+$-2.23$ to $-1.49$), and the marginal precision
+$(1 - 0.9^2)/0.25 = 0.76$ (0.71). The innovation variance
+$\sigma_w^2 = (1 - \rho^2)/\tau$ is a function of two hyperparameters,
+whose joint posterior samples (`inla.hyperpar.sample`) give its
+posterior:
+
+```{r}
+innovation_variance <- function(fit) {
+    set.seed(34)
+    s <- inla.hyperpar.sample(10000, fit)
+    v <- (1 - s[, "Rho for t"]^2) / s[, "Precision for t"]
+    c(mean = mean(v), quantile(v, c(0.025, 0.5, 0.975)))
+}
+innovation_variance(fit_normal)
+```
+
+Its posterior mean, about 0.23, with a 95% interval from 0.14 to 0.34,
+is close to the simulation's 0.25.
+
+### The volatility path
+
+The posterior of the linear predictor is that of the log variance
+$h_t$ on each day (@fig-recovery):
+
+```{r}
+#| label: fig-recovery
+#| fig-cap: "The simulated log variance (dashed) and its posterior mean with a 95% credible interval, over the first 300 days."
+first <- 1:300
+lp <- fit_normal$summary.linear.predictor[first, ]
+recovery <- data.frame(t = first, true = simulated$h[first], mean = lp$mean, lower = lp[["0.025quant"]],
+                       upper = lp[["0.975quant"]])
+ggplot(recovery, aes(t)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+    geom_line(aes(y = mean), colour = "steelblue") +
+    geom_line(aes(y = true), linetype = "dashed") +
+    labs(x = "day", y = expression(h[t])) +
+    theme_minimal()
+```
+
+The posterior follows the simulated log variance, smoothed: a single
+return says little about its day's variance, and the AR(1) process
+borrows strength from the days around it.
+
+## Heavy tails
+
+The second simulated series has Student-$t$ errors with 5 degrees of
+freedom. Its model has the family `"stochvol_t"`, whose errors are
+scaled to variance 1, so that $\exp(h_t)$ remains the variance of the
+return:
+
+```{r}
+fit_t <- inla(student ~ 0 + f(t, model = "ar1", hyper = hyper), family = "stochvol_t", data = simulated,
+              control.compute = criteria, control.predictor = list(compute = TRUE))
+fit_t$summary.hyperpar[, 1:5]
+```
+
+```{r}
+fit_t_normal <- inla(student ~ 0 + f(t, model = "ar1", hyper = hyper), family = "stochvol", data = simulated,
+                     control.compute = criteria, control.predictor = list(compute = TRUE))
+model_criteria <- function(fits) {
+    t(sapply(fits, function(fit) {
+        c("log marginal likelihood" = unname(fit$mlik[1, 1]), DIC = fit$dic$dic,
+          "effective parameters" = fit$dic$p.eff, WAIC = fit$waic$waic)
+    }))
+}
+knitr::kable(model_criteria(list("normal errors" = fit_t_normal, "Student-t errors" = fit_t)), digits = 1)
+```
+
+The degrees of freedom are recovered (posterior mean 5.6, with a 95%
+interval from 3.8 to 8.4). With normal errors, the same returns need a
+log variance that jumps with each large return, with twice as many
+effective parameters. The marginal likelihood favours the Student-$t$
+errors by 6.5 and WAIC by 36, while DIC favours the model whose latent
+field follows the data, as in the
+[count time series vignette](../../33_count_time_series/R/33_count_time_series.qmd).
+
+## Returns of the New York Stock Exchange
+
+@ravishanker2022dynamic [sec. 10.2.4] fit the Student-$t$ model to the
+New York returns; we fit all three error distributions:
+
+```{r}
+fit_nyse <- function(family) {
+    inla(r ~ 0 + f(t, model = "ar1", hyper = hyper), family = family, data = nyse,
+         control.compute = criteria, control.predictor = list(compute = TRUE))
+}
+nyse_fits <- list("normal" = fit_nyse("stochvol"), "Student-t" = fit_nyse("stochvol_t"),
+                  "normal inverse Gaussian" = fit_nyse("stochvol_nig"))
+knitr::kable(model_criteria(nyse_fits), digits = 1)
+```
+
+Both heavy-tailed models are far better than normal errors, by about 31
+in the log marginal likelihood and 89 in WAIC, and the Student-$t$ and
+normal inverse Gaussian errors are about equally good.
+
+```{r}
+nyse_fits[["Student-t"]]$summary.hyperpar[, 1:5]
+nyse_fits[["normal inverse Gaussian"]]$summary.hyperpar[, 1:5]
+```
+
+The Student-$t$ errors have about 5.4 degrees of freedom (95% interval
+4.2 to 6.9). The log variance is very persistent, $\rho = 0.985$, and
+its mean, $-0.41$, gives a typical daily volatility of
+$\exp(-0.41/2) = 0.81\%$. The normal inverse Gaussian errors are skewed
+to the left (skewness parameter $-0.12$, with a 95% interval from
+$-0.22$ to $-0.02$): large falls are more frequent than large rises.
+
+```{r}
+#| label: fig-volatility
+#| dev: ragg_png
+#| fig-dpi: 150
+#| fig-cap: "Absolute daily returns of the New York Stock Exchange (grey) and the posterior median of the volatility $\\exp(h_t/2)$, in percent, with a 95% credible interval, from the model with Student-$t$ errors."
+lp <- nyse_fits[["Student-t"]]$summary.linear.predictor
+volatility <- data.frame(t = nyse$t, absolute = abs(nyse$r), median = exp(lp[["0.5quant"]] / 2),
+                         lower = exp(lp[["0.025quant"]] / 2), upper = exp(lp[["0.975quant"]] / 2))
+ggplot(volatility, aes(t)) +
+    geom_point(aes(y = absolute), colour = "grey60", size = 0.3) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+    geom_line(aes(y = median), colour = "steelblue") +
+    coord_cartesian(ylim = c(0, 6)) +
+    labs(x = "trading day", y = "absolute return and volatility (%)") +
+    theme_minimal()
+```
+
+The volatility rises around the crash of October 1987 and decays over
+the following months (@fig-volatility). The Student-$t$ errors take up
+part of the crash itself: the volatility rises to about 2%, against a
+fall of 18%.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that
+carries those fixes. This section refits the models with the forked
+build, in a separate R process, and names the fix behind each
+difference. The helper `rinla_builds.R` finds the forked build through
+the environment variable `INLA_FORK_LIB` (see the vignettes' README),
+and writes the summaries of both builds' fits for the Julia vignette's
+comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- list(sim_normal = fit_normal, sim_t = fit_t, sim_t_normal = fit_t_normal,
+                      nyse_normal = nyse_fits[["normal"]], nyse_t = nyse_fits[["Student-t"]],
+                      nyse_nig = nyse_fits[["normal inverse Gaussian"]])
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(simulated, nyse, hyper) {
+    fit <- function(response, family, data) {
+        inla(as.formula(paste(response, '~ 0 + f(t, model = "ar1", hyper = hyper)')), family = family,
+             data = data, control.compute = list(dic = TRUE, waic = TRUE), control.predictor = list(compute = TRUE))
+    }
+    fits <- list(sim_normal = fit("normal", "stochvol", simulated), sim_t = fit("student", "stochvol_t", simulated),
+                 sim_t_normal = fit("student", "stochvol", simulated), nyse_normal = fit("r", "stochvol", nyse),
+                 nyse_t = fit("r", "stochvol_t", nyse), nyse_nig = fit("r", "stochvol_nig", nyse))
+    list(fits = fits, build = rinla_build())
+}, simulated = simulated, nyse = nyse, hyper = hyper)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the hyperparameters, in units of the forked build's
+posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+})
+knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), align = "r")
+```
+
+The differences are small, apart from those of the normal inverse
+Gaussian model, 1.6e-2 posterior standard deviations and 9.3e-3 in the
+log marginal likelihood. Refits with the official program plus one fix
+name the fix behind them: with R-INLA's default `cmin = -Inf`, no bound
+on the curvature of the likelihood, the official build for macOS takes
+the adaptive steps of the likelihood's finite differences that other
+builds take only for `cmin = Inf`
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)).
+With that fix alone, the official program comes within 5e-6 posterior
+standard deviations of the forked one. The other differences, below
+3e-5, come from the same fix and from the skewness correction of the
+hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+## Summary
+
+In this vignette we:
+
+1. Fitted a stochastic volatility model to simulated returns, with the
+   log variance an AR(1) process with a free mean, and recovered its
+   parameters and the path of the log variance.
+2. Fitted Student-$t$ errors to returns with heavy tails, and compared
+   them with normal errors by the marginal likelihood, DIC and WAIC.
+3. Fitted normal, Student-$t$ and normal inverse Gaussian errors to the
+   returns of the New York Stock Exchange, and drew the posterior of
+   the volatility.
+4. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

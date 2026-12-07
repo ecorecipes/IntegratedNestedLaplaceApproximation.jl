@@ -1,0 +1,382 @@
+---
+title: "Linear mixed models for designed experiments"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+engine: julia
+bibliography: ../references.bib
+---
+
+## Overview
+
+A **linear mixed model** adds random effects to a linear model, one for
+each level of a factor whose levels are a sample from a larger
+population, such as the operators of a machine, the blends of a raw
+material or the fields of a farm:
+
+$$
+y_i = \mathbf{x}_i^\top \boldsymbol\beta + \sum_{k} u_{k, g_k(i)} + \varepsilon_i, \qquad
+u_{k, l} \sim N(0, \sigma_k^2), \qquad \varepsilon_i \sim N(0, \sigma_\varepsilon^2),
+$$
+
+where $g_k(i)$ is the level of factor $k$ of observation $i$. The
+**variance components** $\sigma_k^2$ say how much of the variation each
+factor carries. Designed experiments arrange the factors in typical
+ways: a single random factor, randomised blocks, split plots, nested
+factors and crossed factors. In a Bayesian fit each $\sigma_k$ has a
+prior, here a penalised complexity (PC) prior [@simpson2017penalising],
+and the posteriors of the standard deviations are the results of
+interest.
+
+| Term | Meaning |
+|:--|:--|
+| $y_i$ | a response |
+| $\boldsymbol\beta$ | the fixed effects (treatments) |
+| $u_{k,l}$, $\sigma_k$ | the random effect of level $l$ of factor $k$, and its standard deviation |
+| $\varepsilon_i$, $\sigma_\varepsilon$ | the residual, and its standard deviation |
+| $U$ | the upper limit of a PC prior, $P(\sigma_k > U) = 0.01$ |
+
+The vignette follows Faraway's worked examples of designed experiments
+with INLA [@faraway2024worked], from his book [@faraway2016extending],
+whose data are in R's faraway package [@faraway2025faraway], and
+@gomezrubio2020bayesianinference [ch. 4]. The models are fitted with
+integrated nested Laplace approximations [INLA, @rue2009approximate] in
+IntegratedNestedLaplaceApproximation.jl
+[@frost2026integratednestedlaplaceapproximation], a Julia
+[@bezanson2017julia] port of R-INLA [@rue2017bayesian; @rue2026inla],
+and compared with restricted maximum likelihood fits of R's lme4
+[@bates2015fitting], with figures drawn by Plots.jl [@christ2023plots].
+The [R vignette](R/13_lmm_designs.qmd) fits the same models with
+R-INLA.
+
+## Setup
+
+```{julia}
+using IntegratedNestedLaplaceApproximation
+using IntegratedNestedLaplaceApproximation: StatsModels
+using CSV, DataFrames, JSON, Plots, Statistics
+```
+
+StatsModels, which the package uses for its formulas and whose
+`@formula` it exports, builds the design matrices of the models without
+random effects below (with an explicit intercept, `1 +`, which a bare
+StatsModels formula does not add).
+
+## Data
+
+The five experiments are datasets of R's faraway package
+[@faraway2025faraway], distributed under the GNU General Public License,
+so they are not part of this repository: the
+[R vignette](R/13_lmm_designs.qmd) writes them to the CSV files read
+here (render it first). They are described as they are used below.
+
+```{julia}
+datasets = ["pulp", "penicillin", "irrigation", "eggs", "abrasion"]
+pulp, penicillin, irrigation, eggs, abrasion = (CSV.read("$name.csv", DataFrame) for name in datasets)
+[name => size(df) for (name, df) in zip(datasets, (pulp, penicillin, irrigation, eggs, abrasion))]
+```
+
+## The model
+
+The brightness of paper pulp (`bright`) was measured five times under
+each of four operators (`operator`, a to d) of the machinery
+[@faraway2016extending]. The operators are a sample of all who might
+run the machine, so their effects are random:
+
+$$
+\text{bright}_{ij} = \mu + \alpha_i + \varepsilon_{ij}, \qquad
+\alpha_i \sim N(0, \sigma_\alpha^2), \qquad \varepsilon_{ij} \sim N(0, \sigma_\varepsilon^2).
+$$
+
+As @faraway2024worked does, the operators' standard deviation gets a PC
+prior with $P(\sigma_\alpha > U) = 0.01$, where $U$ is three times the
+residual standard deviation of the model without random effects; here,
+with only an intercept, three times the standard deviation of the data.
+$U$ is rounded to two significant digits. The residual precision has
+R-INLA's default prior.
+
+```{julia}
+function pc_prior(formula, data)
+    f = StatsModels.apply_schema(formula, StatsModels.schema(formula, data))
+    y, X = StatsModels.modelcols(f, data)
+    U = round(3 * std(y .- X * (X \ y)); sigdigits = 2)
+    return PCPrecision(U, 0.01)
+end
+pulp_prior = pc_prior(@formula(bright ~ 1), pulp)
+```
+
+## Fitting the model
+
+```{julia}
+fit_pulp = inla(@inlaformula(bright ~ 1 + f(operator, IID(; precision = pulp_prior))), pulp; family = Normal())
+```
+
+## Results
+
+### Fixed effects
+
+```{julia}
+fit_pulp.summary_fixed
+```
+
+### Variance components
+
+The posteriors of the standard deviations are those of $1/\sqrt{\tau}$
+for each precision $\tau$:
+
+```{julia}
+sd_marginal(fit, name) = transform_marginal(t -> 1 / sqrt(t), fit.marginals_hyperpar[name])
+function sd_summary(fit)
+    rows = map(fit.summary_hyperpar.name) do name
+        s = sd_marginal(fit, name)
+        (name = replace(name, "Precision for" => "SD of"), mean = mean(s), lower = quantile(s, 0.025),
+         upper = quantile(s, 0.975))
+    end
+    return DataFrame(rows)
+end
+sd_summary(fit_pulp)
+```
+
+```{julia}
+#| label: fig-pulp
+#| fig-cap: "Posterior densities of the standard deviations of the operators' effects and of the residuals of the pulp brightness."
+σ = range(0.005, 1.5; length = 400)
+plot(σ, pdf.(Ref(sd_marginal(fit_pulp, "Precision for operator")), σ); label = "operator", color = :black,
+     xlabel = "standard deviation", ylabel = "posterior density", size = (650, 300))
+plot!(σ, pdf.(Ref(sd_marginal(fit_pulp, "Precision for the Gaussian observations")), σ); label = "residual",
+      color = :black, linestyle = :dash)
+```
+
+The operators' standard deviation, with a posterior mean of about 0.29,
+is about as large as the residual one, about 0.32, but much less certain:
+its 95% credible interval runs from about 0.1 to 0.6, as four operators
+say little about it.
+
+### Comparison with lme4
+
+R's lme4 fits the same model by restricted maximum likelihood (REML); the
+[R vignette](R/13_lmm_designs.qmd) writes its estimates of the standard
+deviations to `R/results_lme4.json`:
+
+```{julia}
+lme4 = JSON.parsefile("R/results_lme4.json")
+lme4["pulp"]
+```
+
+lme4's estimates, 0.26 and 0.33, are close to the posterior means; the
+posterior of the operators' standard deviation adds the uncertainty that
+REML's point estimate leaves out.
+
+### The operators' effects
+
+```{julia}
+fit_pulp.summary_random["operator"]
+```
+
+## Randomised blocks
+
+The yield of penicillin (`yield`) was measured under four treatments
+(`treat`, A to D) in each of five blends of corn steep liquor (`blend`),
+the blocks, a raw material that varies [@faraway2016extending]. The
+treatments are fixed effects and the blends random:
+
+$$
+\text{yield}_{ij} = \mu + \tau_i + b_j + \varepsilon_{ij}, \qquad b_j \sim N(0, \sigma_b^2).
+$$
+
+```{julia}
+penicillin_prior = pc_prior(@formula(yield ~ 1 + treat), penicillin)
+fit_penicillin = inla(@inlaformula(yield ~ treat + f(blend, IID(; precision = penicillin_prior))), penicillin;
+                      family = Normal())
+fit_penicillin.summary_fixed
+```
+
+```{julia}
+sd_summary(fit_penicillin)
+```
+
+```{julia}
+lme4["penicillin"]
+```
+
+The treatments' effects are small against their uncertainty: the 95%
+intervals of all three include 0. The blends' standard deviation, about
+3.7, is comparable to the residual one, about 4.2; lme4's estimates are
+3.4 and 4.3.
+
+## Split plots
+
+Four irrigation methods (`irrigation`) were applied to eight fields
+(`field`), two each, and two varieties (`variety`) were sown in two
+plots of each field [@faraway2016extending]. The irrigation varies only
+between fields, the whole plots, and the variety within them, the split
+plots. The fields are random:
+
+$$
+\text{yield}_{ijk} = \mu + \iota_i + v_j + f_k + \varepsilon_{ijk}, \qquad f_k \sim N(0, \sigma_f^2).
+$$
+
+```{julia}
+irrigation_prior = pc_prior(@formula(yield ~ 1 + irrigation + variety), irrigation)
+fit_irrigation = inla(@inlaformula(yield ~ irrigation + variety + f(field, IID(; precision = irrigation_prior))),
+                      irrigation; family = Normal())
+fit_irrigation.summary_fixed
+```
+
+```{julia}
+sd_summary(fit_irrigation)
+```
+
+```{julia}
+lme4["irrigation"]
+```
+
+The fields vary much more than the plots within them, with standard
+deviations of about 4.0 against 1.1, close to lme4's 4.1 and 1.2. The
+irrigation methods, compared between only eight fields, have effects
+whose intervals all include 0, while the varieties, compared within
+fields, differ by about 0.75, give or take 1.2.
+
+## Nested effects
+
+A homogeneous dried egg powder was divided into samples, sent to six
+laboratories (`Lab`), each of which gave two samples, labelled G and H
+(`Sample`), to each of two technicians (`Technician`), who each measured
+the fat content (`Fat`) twice [@faraway2016extending]. The technicians
+are nested within laboratories and the samples within technicians: a
+technician "one" of laboratory I is not that of laboratory II. Indices of
+the technicians and samples within their laboratories make the nesting
+explicit:
+
+$$
+\text{Fat}_{ijkl} = \mu + L_i + T_{ij} + S_{ijk} + \varepsilon_{ijkl}.
+$$
+
+```{julia}
+eggs.labtech = eggs.Lab .* " " .* eggs.Technician
+eggs.labtechsamp = eggs.labtech .* " " .* eggs.Sample
+eggs_prior = pc_prior(@formula(Fat ~ 1), eggs)
+fit_eggs = inla(@inlaformula(Fat ~ 1 + f(Lab, IID(; precision = eggs_prior)) + f(labtech, IID(; precision = eggs_prior)) +
+                                 f(labtechsamp, IID(; precision = eggs_prior))), eggs; family = Normal())
+sd_summary(fit_eggs)
+```
+
+```{julia}
+lme4["eggs"]
+```
+
+Each level adds variation of a similar size, standard deviations of
+about 0.06 to 0.09: the laboratories, the technicians within them and
+even the samples labelled G and H, which were identical. lme4's
+estimates agree, apart from the samples', 0.055.
+
+## Crossed effects
+
+Four materials (`material`, A to D) were tested for wear (`wear`) in
+four runs (`run`) of a machine with four positions (`position`), in a
+Latin square: each material once in each run and each position
+[@faraway2016extending]. Runs and positions are crossed random effects:
+
+$$
+\text{wear}_{ijk} = \mu + m_i + r_j + p_k + \varepsilon_{ijk}.
+$$
+
+```{julia}
+abrasion_prior = pc_prior(@formula(wear ~ 1 + material), abrasion)
+fit_abrasion = inla(@inlaformula(wear ~ material + f(run, IID(; precision = abrasion_prior)) +
+                                     f(position, IID(; precision = abrasion_prior))), abrasion; family = Normal())
+fit_abrasion.summary_fixed
+```
+
+```{julia}
+sd_summary(fit_abrasion)
+```
+
+```{julia}
+lme4["abrasion"]
+```
+
+Materials B, C and D wear less than A, by about 44, 22 and 34. The runs
+and the positions vary about as much as the residuals, with posterior
+means of their standard deviations of about 9 to 10 for the runs and 11
+to 12 for the positions, against lme4's 8.2 and 10.3; with 16
+observations, all three are uncertain.
+
+## The z model
+
+A random effect can also be given by its design matrix $\mathbf{Z}$,
+with one column per level, as R-INLA's `z` model (`ZModel`):
+$\mathbf{Z}\mathbf{u}$ with $\mathbf{u} \sim N(\mathbf{0}, \sigma^2 \mathbf{I})$.
+The index of the term numbers the observations. With the indicators of
+the operators as $\mathbf{Z}$, it is the pulp model again:
+
+```{julia}
+operators = sort(unique(pulp.operator))
+Z = Float64.(pulp.operator .== permutedims(operators))
+pulp.obs = 1:nrow(pulp)
+fit_pulp_z = inla(@inlaformula(bright ~ 1 + f(obs, ZModel(Z; precision = pulp_prior))), pulp; family = Normal())
+vcat(fit_pulp.summary_hyperpar[:, [:name, :mean, :sd]], fit_pulp_z.summary_hyperpar[:, [:name, :mean, :sd]])
+```
+
+The two fits agree to the digits shown.
+
+## Comparison with R-INLA
+
+The [R vignette](R/13_lmm_designs.qmd) fits the models with R-INLA's
+official build and with the forked build that carries the fixes of the
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
+
+```{julia}
+using INLACompatGPL
+include("../comparison.jl")
+compat = INLACompat()
+fit_eggs_compat = inla(@inlaformula(Fat ~ 1 + f(Lab, IID(; precision = eggs_prior)) +
+                                        f(labtech, IID(; precision = eggs_prior)) +
+                                        f(labtechsamp, IID(; precision = eggs_prior))), eggs; family = Normal(),
+                       numerics = compat)
+comparison_table(fit_eggs, fit_eggs_compat, "eggs")
+```
+
+```{julia}
+fit_abrasion_compat = inla(@inlaformula(wear ~ material + f(run, IID(; precision = abrasion_prior)) +
+                                            f(position, IID(; precision = abrasion_prior))), abrasion;
+                           family = Normal(), numerics = compat)
+comparison_table(fit_abrasion, fit_abrasion_compat, "abrasion")
+```
+
+`INLACompat()` reproduces the forked build's fits bit for bit, these two
+and the other four. The official build differs from the forked one by up
+to 0.1 posterior standard deviations, and by 0.6 for the crossed
+effects, through fixes that the R vignette's section "Official and
+forked R-INLA" names. The default numerics differ from the forked build
+by less than 0.03 posterior standard deviations in the fixed effects,
+and by less than 0.05 in the random effects' precisions. Their log
+marginal likelihoods are 0.45 to 2.2 above R-INLA's, as R-INLA's
+estimate includes an offset that depends on its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+
+## Summary
+
+In this vignette we:
+
+1. Read five designed experiments from R's faraway package.
+2. Fitted linear mixed models with one random factor, randomised blocks,
+   split plots, nested factors and crossed factors, with PC priors on
+   the standard deviations of the random effects.
+3. Summarised the variance components as posteriors of standard
+   deviations, and compared them with lme4's REML estimates.
+4. Coded a random effect by its design matrix with `ZModel`.
+5. Compared the fits with R-INLA's official and forked builds.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,417 @@
+---
+title: "Zero-inflated and hurdle models, with R-INLA"
+author: "Simon Frost"
+format:
+  html:
+    code-fold: false
+    toc: true
+  gfm:
+    toc: true
+  pdf:
+    toc: true
+bibliography: ../../references.bib
+---
+
+## Overview
+
+Counts often have more zeros than a Poisson or negative binomial model
+predicts. Two kinds of model add them. A **zero-inflated** model
+[@lambert1992zero] mixes a point mass at zero with a count distribution
+$f$: a zero is either structural, with probability $p$, or a zero of
+$f$. A **hurdle** model [@mullahy1986specification] separates the
+zeros from the positive counts: a zero has probability $p$, and a
+positive count follows $f$ truncated at zero. R-INLA has three types of
+each, for $f$ Poisson or negative binomial with mean $\lambda_i$:
+
+| Type | R-INLA | $P(Y_i = 0)$ | $P(Y_i = y)$, $y > 0$ |
+|:--|:--|:--|:--|
+| 0, hurdle | `zeroinflatedpoisson0` | $p$ | $(1 - p)\, f(y) / (1 - f(0))$ |
+| 1, zero-inflated | `zeroinflatedpoisson1` | $p + (1 - p) f(0)$ | $(1 - p)\, f(y)$ |
+| 2, zero-inflated, $p$ from the mean | `zeroinflatedpoisson2` | $p_i + (1 - p_i) f(0)$, $p_i = 1 - \left(\frac{\lambda_i}{1 + \lambda_i}\right)^{\alpha}$ | $(1 - p_i)\, f(y)$ |
+
+and likewise `zeroinflatednbinomial0`, `1` and `2`. In these, $p$ (or
+$\alpha$) is a hyperparameter, the same for every observation. A
+zero probability that depends on covariates needs a second linear
+predictor: R-INLA's `0poisson` family takes one made of fixed effects
+through `inla.mdata()`, and a hurdle whose two parts have their own
+predictors is two models, a binary one for the zeros and a
+zero-truncated one for the positive counts.
+
+The vignette follows @wang2018bayesian [ch. 4], whose data are the
+numbers of articles of biochemistry PhD students [@long1990origins], the
+inlabru article on ZIP and ZAP models of @perepolkin2026zip and
+@rustand2026bayesian [§3.5]; @zeileis2008regression analyse the same
+data by maximum likelihood. The models are fitted with integrated nested
+Laplace approximations [INLA, @rue2009approximate] in R-INLA
+[@rue2017bayesian; @vanniekerk2023new; @rue2026inla] and R
+[@rcoreteam2026r], with figures drawn by ggplot2 [@wickham2016ggplot2].
+The [Julia vignette](../20_zero_inflation.qmd) fits the same models
+with IntegratedNestedLaplaceApproximation.jl.
+
+## Setup
+
+```{r}
+library(INLA)
+library(ggplot2)
+```
+
+R-INLA runs on one thread, with the TAUCS sparse solver and without its
+internal online optimisations, which makes its results reproducible: by
+default it runs in parallel and tunes some of its routines by timing them,
+so the last digits of its results vary from run to run. A tuning step at
+start-up is timed even so; rarely, it changes the last digits of a fit
+with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
+
+```{r}
+#| cache: false
+inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
+```
+
+## Data
+
+@long1990origins recorded the number of articles (`art`) that 915
+biochemistry PhD students published in the last three years of their
+PhD, with their sex (`fem`, 1 for women), marital status (`mar`, 1 for
+married), number of children under six (`kid5`), the prestige of their
+PhD department (`phd`) and the number of articles of their mentor in the
+same years (`ment`). The data are distributed with brinla
+[@faraway2023brinla], the R package of @wang2018bayesian, under the GNU
+General Public License, so they are not part of this repository: this
+vignette reads them from brinla's repository, at a fixed commit, and
+writes the CSV file that the Julia vignette reads (render this vignette
+first). brinla stores the mentors' counts with rounding errors (7.999999
+for 8), which the CSV file rounds.
+
+```{r}
+brinla <- "https://raw.githubusercontent.com/julianfaraway/brinla/80c4ea33c4319f194d9212e8b9dfde34396be662"
+connection <- url(paste0(brinla, "/data/articles.rda"), "rb")
+compressed <- readBin(connection, "raw", 1e7)
+close(connection)
+load(rawConnection(memDecompress(compressed, "unknown")))
+write.csv(data.frame(art = articles$art, fem = as.integer(as.character(articles$fem)),
+                     mar = as.integer(as.character(articles$mar)), kid5 = articles$kid5, phd = articles$phd,
+                     ment = round(articles$ment)),
+          "../articles.csv", row.names = FALSE)
+articles <- read.csv("../articles.csv")
+head(articles)
+table(articles$art)
+c(mean = mean(articles$art), variance = var(articles$art))
+```
+
+Almost a third of the students, 275, published nothing, and the
+variance is more than twice the mean.
+
+## The model
+
+All the models share the linear predictor of the count's mean
+[@wang2018bayesian, ch. 4],
+
+$$
+\log \lambda_i = \beta_0 + \beta_1 \text{fem}_i + \beta_2 \text{mar}_i + \beta_3 \text{kid5}_i
+  + \beta_4 \text{phd}_i + \beta_5 \text{ment}_i,
+$$
+
+with R-INLA's default priors: $N(0, 1000)$ for the coefficients, a flat
+prior for the intercept, and its defaults for the zero probability $p$
+(a normal prior on its logit), for $\alpha$, and a penalised complexity
+prior for the negative binomial's size.
+
+## Fitting the models
+
+`control.compute` asks for WAIC and the conditional predictive
+ordinates (CPOs) used to compare the models below.
+
+```{r}
+formula <- art ~ fem + mar + kid5 + phd + ment
+criteria <- list(waic = TRUE, cpo = TRUE)
+families <- c(Poisson = "poisson", `negative binomial` = "nbinomial", ZIP0 = "zeroinflatedpoisson0",
+              ZIP1 = "zeroinflatedpoisson1", ZIP2 = "zeroinflatedpoisson2", ZINB0 = "zeroinflatednbinomial0",
+              ZINB1 = "zeroinflatednbinomial1", ZINB2 = "zeroinflatednbinomial2")
+fits <- lapply(families, function(family) inla(formula, family = family, data = articles,
+                                                control.compute = criteria))
+summary(fits$ZINB1)
+```
+
+## Results
+
+### The zero-inflated negative binomial model
+
+The type 1 zero-inflated negative binomial model:
+
+```{r}
+fits$ZINB1$summary.fixed
+```
+
+Women publish about $e^{-0.22} \approx 0.80$ times as many articles as
+men, and each child under six lowers the rate by about 16%; each of the
+mentor's articles raises it by about 3%. The prestige of the department makes no
+difference once the mentor's output is known.
+
+### Zero probabilities
+
+The zero probabilities of the types 0 and 1, and the $\alpha$ of the
+types 2, with their posterior means and 95% credible intervals:
+
+```{r}
+zero_parameters <- do.call(rbind, lapply(names(fits)[3:8], function(k) {
+    h <- fits[[k]]$summary.hyperpar
+    keep <- grepl("zero-probability|alpha", rownames(h))
+    data.frame(model = k, parameter = rownames(h)[keep], mean = h$mean[keep], lower = h$`0.025quant`[keep],
+               upper = h$`0.975quant`[keep], row.names = NULL)
+}))
+knitr::kable(zero_parameters, digits = 3)
+```
+
+The hurdles put the probability of a zero at the observed proportion,
+about 0.30, as they must. The zero-inflated Poisson needs about 16%
+structural zeros, but the zero-inflated negative binomial almost none,
+about 1%: its overdispersion already accounts for the zeros.
+
+## Comparing the models
+
+The log marginal likelihood, WAIC [@watanabe2010asymptotic] and the
+logarithmic score of the CPOs [@held2010posterior], smaller being
+better for the last two:
+
+```{r}
+compare <- function(fits) {
+    t(sapply(fits, function(fit) c(mlik = unname(fit$mlik[1, 1]), WAIC = fit$waic$waic,
+                                   `log score` = -sum(log(fit$cpo$cpo)), failures = sum(fit$cpo$failure > 0))))
+}
+knitr::kable(compare(fits), digits = 1)
+```
+
+The negative binomial models beat the Poisson ones by far: the counts
+are overdispersed beyond their zeros. The plain negative binomial and
+its zero-inflated versions of types 1 and 2 have WAICs about 105 to 115
+below that of the best Poisson model, the type 2 zero-inflated one; the
+plain negative binomial and the type 1 zero-inflated one are best and
+nearly equal, and the hurdle (type 0) is the worst of the negative
+binomial models. The expected numbers of
+zeros, at the posterior means of the linear predictors and
+hyperparameters, show why:
+
+```{r}
+lambda <- function(fit) exp(fit$summary.linear.predictor$mean)
+hyper <- function(fit, pattern) fit$summary.hyperpar$mean[grep(pattern, rownames(fit$summary.hyperpar))]
+p_zip <- hyper(fits$ZIP1, "zero-probability")
+p_zinb <- hyper(fits$ZINB1, "zero-probability")
+c(observed = sum(articles$art == 0),
+  Poisson = sum(dpois(0, lambda(fits$Poisson))),
+  `negative binomial` = sum(dnbinom(0, size = hyper(fits$`negative binomial`, "size"),
+                                    mu = lambda(fits$`negative binomial`))),
+  ZIP1 = sum(p_zip + (1 - p_zip) * dpois(0, lambda(fits$ZIP1))),
+  ZINB1 = sum(p_zinb + (1 - p_zinb) * dnbinom(0, size = hyper(fits$ZINB1, "size"), mu = lambda(fits$ZINB1))))
+```
+
+The Poisson model predicts about 192 zeros of the 275 observed. The
+negative binomial predicts about 276 without any inflation, while the
+zero-inflated Poisson reaches about 263 only by adding structural
+zeros.
+
+## A hurdle with its own predictor for the zeros
+
+In the hurdles above, every student has the same probability of
+publishing nothing. With their own linear predictor, the zeros and the
+positive counts are two separate models, as their likelihoods factorise
+[@mullahy1986specification; @perepolkin2026zip]: a logistic regression
+of whether a student published anything, and a zero-truncated Poisson
+model (`nzpoisson`) of how many articles those who published wrote.
+Linear combinations give the probability of publishing nothing for a
+married man without young children, from a department of median
+prestige, against his mentor's output:
+
+```{r}
+articles$published <- as.integer(articles$art > 0)
+mentors <- 0:60
+profile <- inla.make.lincombs(`(Intercept)` = rep(1, length(mentors)), mar = rep(1, length(mentors)),
+                              phd = rep(median(articles$phd), length(mentors)), ment = mentors)
+hurdle_zero <- inla(published ~ fem + mar + kid5 + phd + ment, family = "binomial", data = articles,
+                    control.compute = criteria, lincomb = profile)
+hurdle_count <- inla(formula, family = "nzpoisson", data = articles[articles$art > 0, ], control.compute = criteria)
+parts <- function(fit) fit$summary.fixed[, c("mean", "0.025quant", "0.975quant")]
+round(cbind(zero = parts(hurdle_zero), count = parts(hurdle_count)), 3)
+```
+
+The two parts tell different stories. Children and the mentor change
+both whether and how much a student publishes. Marriage mainly changes
+whether, with a coefficient of about 0.33 in the zero part and 0.10 in
+the count part, whose interval includes zero; sex mainly changes how
+much, with a coefficient of about -0.23 in the count part, and an
+interval that includes zero in the zero part. The criteria of the two
+parts add up:
+
+```{r}
+hurdle <- c(mlik = unname(hurdle_zero$mlik[1, 1] + hurdle_count$mlik[1, 1]),
+            WAIC = hurdle_zero$waic$waic + hurdle_count$waic$waic,
+            `log score` = -sum(log(hurdle_zero$cpo$cpo)) - sum(log(hurdle_count$cpo$cpo)))
+round(hurdle, 1)
+```
+
+The hurdle beats every Poisson model, the zero-inflated ones included,
+but not the negative binomial models: the positive counts are still
+overdispersed. @fig-zero shows the probability of publishing nothing:
+about 0.35 for a student whose mentor published nothing, falling to
+about 0.1 when the mentor published 20 articles and 0.02 at 40.
+
+```{r}
+#| label: fig-zero
+#| fig-cap: "Posterior mean and 95% credible interval of the probability that a married man without young children, from a department of median prestige, publishes no article, against his mentor's articles."
+#| fig-width: 6
+#| fig-height: 3
+zero_probability <- t(sapply(hurdle_zero$marginals.lincomb.derived, function(m) {
+    unlist(inla.zmarginal(inla.tmarginal(function(x) 1 - plogis(x), m), silent = TRUE)[c("mean", "quant0.025",
+                                                                                         "quant0.975")])
+}))
+zero_probability <- data.frame(ment = mentors, zero_probability)
+round(zero_probability[mentors %in% c(0, 10, 20, 40), ], 3)
+ggplot(zero_probability, aes(ment, mean)) +
+    geom_ribbon(aes(ymin = quant0.025, ymax = quant0.975), alpha = 0.2) +
+    geom_line() +
+    labs(x = "mentor's articles", y = "probability of no article") +
+    theme_minimal()
+```
+
+## Zero inflation that depends on covariates
+
+R-INLA's `0poisson` family is a zero-inflated Poisson whose zero
+probability has a second linear predictor of fixed effects. Its response
+is built by `inla.mdata()`: the counts and their offsets $E$, then the
+covariates of the zero probability, here an intercept and the mentor's
+articles in tens (`ment10`). The coefficients of that predictor are
+hyperparameters, which R-INLA finds by numerical optimisation and
+differentiation, best done with covariates of order 1: with the
+mentor's articles in units, R-INLA finds negative eigenvalues in the
+Hessian at the mode and has to rerun, and the posterior standard
+deviations are unreliable. Their default priors, normal with precision 10
+and the intercept's mean at -4, favour a small zero probability; vaguer
+normal priors with precision 0.1 let the data speak:
+
+```{r}
+articles$E <- 1
+articles$ment10 <- articles$ment / 10
+zero_prior <- list(beta1 = list(param = c(0, 0.1)), beta2 = list(param = c(0, 0.1)))
+fit_0poisson <- inla(inla.mdata(cbind(art, E), cbind(1, ment10)) ~ fem + mar + kid5 + phd + ment,
+                     family = "0poisson", data = articles, control.compute = criteria,
+                     control.family = list(hyper = zero_prior))
+fit_0poisson$summary.hyperpar
+knitr::kable(compare(list(ZIP1 = fits$ZIP1, `0poisson` = fit_0poisson)), digits = 1)
+```
+
+Students of more productive mentors are less often structural zeros:
+ten of the mentor's articles lower the log odds of a structural zero by
+about 1.4. The zero probability that varies improves on the constant
+one of type 1, by about 30 in WAIC, but not enough to catch up with the
+negative binomial models.
+
+## Official and forked R-INLA
+
+The fits above use R-INLA as installed, its official build. The Julia
+package fixes a number of R-INLA's bugs, listed with their fixes in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/),
+and its `INLACompat()` mode follows a forked build of R-INLA that carries
+those fixes. This section refits the models with the forked build, in a
+separate R process, and names the fix behind each difference. The helper
+`rinla_builds.R` finds the forked build through the environment variable
+`INLA_FORK_LIB` (see the vignettes' README), and writes the summaries of
+both builds' fits for the Julia vignette's comparison.
+
+```{r}
+source("../../rinla_builds.R")
+official_fits <- c(setNames(fits, c("poisson", "nbinomial", "zip0", "zip1", "zip2", "zinb0", "zinb1", "zinb2")),
+                   list(hurdle_zero = hurdle_zero, hurdle_count = hurdle_count, zero_poisson = fit_0poisson))
+write_rinla_results(official_fits, "official")
+fork_available <- rinla_fork_available()
+str(rinla_build())
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (!fork_available) {
+    cat("::: {.callout-note}\nThe forked build is not available (`INLA_FORK_LIB` is not set),",
+        "so the rest of this section is skipped.\n:::\n")
+}
+```
+
+```{r}
+#| eval: !expr fork_available
+forked <- with_rinla_fork(function(articles, formula, families, criteria, profile, zero_prior) {
+    fits <- lapply(families, function(family) inla(formula, family = family, data = articles,
+                                                    control.compute = criteria))
+    names(fits) <- c("poisson", "nbinomial", "zip0", "zip1", "zip2", "zinb0", "zinb1", "zinb2")
+    fits$hurdle_zero <- inla(published ~ fem + mar + kid5 + phd + ment, family = "binomial", data = articles,
+                             control.compute = criteria, lincomb = profile)
+    fits$hurdle_count <- inla(formula, family = "nzpoisson", data = articles[articles$art > 0, ],
+                              control.compute = criteria)
+    fits$zero_poisson <- inla(inla.mdata(cbind(art, E), cbind(1, ment10)) ~ fem + mar + kid5 + phd + ment,
+                              family = "0poisson", data = articles, control.compute = criteria,
+                              control.family = list(hyper = zero_prior))
+    list(fits = fits, build = rinla_build())
+}, articles = articles, formula = formula, families = families, criteria = criteria, profile = profile,
+   zero_prior = zero_prior)
+write_rinla_results(forked$fits, "fixes", info = forked$build)
+str(forked$build)
+```
+
+The differences, official minus forked, in the log marginal likelihood
+and the largest differences in the posterior means and standard
+deviations of the fixed effects and of the hyperparameters, in units of
+the forked build's posterior standard deviations:
+
+```{r}
+#| eval: !expr fork_available
+largest <- function(a, b) {
+    if (is.null(a) || nrow(a) == 0) return(NA)
+    max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
+}
+differences <- t(sapply(names(official_fits), function(k) {
+    a <- official_fits[[k]]
+    b <- forked$fits[[k]]
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]),
+      "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
+      "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
+}))
+knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprintf("%.1e", differences))),
+             align = "r")
+```
+
+The differences are small: up to 0.012 posterior standard deviations
+and 0.05 in the log marginal likelihood, for the type 1 zero-inflated
+Poisson and the `0poisson` model. As refits with the official program
+plus one fix show, these come from a portability bug of R-INLA's
+official macOS build
+([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+with the default `cmin = -Inf` it takes the adaptive step of the
+likelihood's finite differences that other builds take only for
+`cmin = Inf`. The fix of the units of the variational Bayes correction
+of the means
+([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+accounts for the differences of the Poisson and zero-truncated Poisson
+fits, up to 1.5e-4 posterior standard deviations in their fixed
+effects.
+
+## Summary
+
+In this vignette we:
+
+1. Wrote the articles of 915 PhD students from brinla to a CSV file.
+2. Fitted Poisson and negative binomial models and their zero-inflated
+   and hurdle versions of types 0, 1 and 2, and looked at their zero
+   probabilities.
+3. Compared the models by marginal likelihood, WAIC, CPOs and the
+   numbers of zeros they predict.
+4. Fitted a hurdle whose zeros have their own linear predictor, as a
+   logistic and a zero-truncated Poisson model, and drew the probability
+   of publishing nothing.
+5. Fitted a zero-inflated Poisson whose zero probability depends on a
+   covariate, with `0poisson` and `inla.mdata()`.
+6. Refitted the models with the forked build of R-INLA, and named the
+   fixes behind the differences.
+
+## References
+
+::: {#refs}
+:::

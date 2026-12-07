@@ -1,0 +1,54 @@
+{
+  "build": {
+    "INLA": "26.11.21",
+    "program": "26.11.21+fixes-8a9f5a1",
+    "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
+    "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
+  },
+  "fits": {
+    "toy": {
+      "fixed": null,
+      "hyperpar": null,
+      "mlik": {
+        "integration": -14.528454151737177,
+        "gaussian": -14.528454151737177
+      },
+      "dic": null,
+      "waic": null
+    },
+    "dose": {
+      "fixed": {
+        "name": ["Intercept", "beta"],
+        "mean": [1.2147923762999864, 0.5150238476224317],
+        "sd": [0.12125443451357572, 0.099874517306034319],
+        "q025": [0.97713805168760748, 0.31927339072928212],
+        "q50": [1.2147923762999864, 0.5150238476224317],
+        "q975": [1.4524467009123652, 0.71077430451558121]
+      },
+      "hyperpar": null,
+      "mlik": {
+        "integration": -131.89001591400296,
+        "gaussian": -131.89001591400296
+      },
+      "dic": null,
+      "waic": null
+    },
+    "dose_once": {
+      "fixed": {
+        "name": ["Intercept", "beta"],
+        "mean": [1.2147992718504572, 0.67366502595104516],
+        "sd": [0.12125327377207586, 0.16685009169339701],
+        "q025": [0.97714722224961337, 0.34664485541478141],
+        "q50": [1.2147992718504572, 0.67366502595104516],
+        "q975": [1.4524513214513011, 1.0006851964873089]
+      },
+      "hyperpar": null,
+      "mlik": {
+        "integration": -131.37692791699448,
+        "gaussian": -131.37692791699448
+      },
+      "dic": null,
+      "waic": null
+    }
+  }
+}
