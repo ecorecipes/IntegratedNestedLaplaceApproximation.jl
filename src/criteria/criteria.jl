@@ -359,6 +359,16 @@ const LOO_GRID = loo_grid(gmrflib_ghq(INLA_GHQ_POINTS + 4)[1])
 const LOO_GRID_COMPILED = loo_grid(gmrflib_ghq(INLA_GHQ_POINTS + 4; compiled = true)[1])
 const LOO_REGULARISATION = GSL_SQRT_DBL_EPSILON * GSL_ROOT4_DBL_EPSILON
 const LOO_REQUIRED_DIFFERENCE = 3.0     # control.inla$cpo.diff
+# ExactNumerics' check of the leave-one-out densities that the regularisation
+# shapes (regularisation_check, leave_one_out): the regularisation is active
+# where c e^{-L} > 0.01 (more than 2% off the division by the likelihood) and
+# cuts the density off where c e^{-L} > 1; 1% of the density's mass and 2% of
+# the Gaussian approximation's may lie there; a CPO it changes by at most 5%
+# stands (checked_cpo).
+const LOO_ACTIVE = log(0.01)
+const LOO_SHAPED_SHARE = 0.01
+const LOO_CUT_MASS = 0.02
+const LOO_SECOND_OPINION = 0.05
 
 """
     leave_one_out_density(t, m, s; required_difference = 3)
@@ -371,12 +381,14 @@ likelihood. The result is trimmed by [`trim_leave_one_out`](@ref) (with
 `required_difference`, R-INLA's `cpo.diff`) and made a spline-corrected
 Gaussian.
 
-Returns `(density, trimmed)`. The density is `nothing` if at most four points
-remain. `trimmed` flags a density that lost points, which R-INLA reports as a
-failure. Under [`INLACompat`](@ref) it is evaluated as R-INLA does, on its
-compiled grid with libamath's `exp` and `log1p` and the fused update
-`log φ(z) + fma(-2, log(c + eᴸ), L)`, `log(c + eᴸ)` as `L + log1p(c e^{-L})`
-(`GMRFLib_log_apbex`).
+Returns `(density, trimmed, check)`. The density is `nothing` if at most
+four points remain. `trimmed` flags a density that lost points, which R-INLA
+reports as a failure. `check` is [`regularisation_check`](@ref)'s, how much the
+regularisation shapes the density, which [`leave_one_out`](@ref) uses under
+[`ExactNumerics`](@ref); `nothing` under [`INLACompat`](@ref), which
+evaluates the density as R-INLA does, on its compiled grid with libamath's
+`exp` and `log1p` and the fused update `log φ(z) + fma(-2, log(c + eᴸ), L)`,
+`log(c + eᴸ)` as `L + log1p(c e^{-L})` (`GMRFLib_log_apbex`).
 
 Where the log-likelihood is -∞ the density is 0, a point that the trimming
 drops. R-INLA's `L + log1p(c e^{-L})` is NaN there, which makes the whole
@@ -386,9 +398,11 @@ flag; a bug, fixed in both numerics (see [Design notes](@ref), "Upstream bugs").
 function leave_one_out_density(t::ObservationTerm, m, s; required_difference::Real = LOO_REQUIRED_DIFFERENCE)
     g = GaussianINLADensity(0.0, 1.0, m, s)
     L = [t.weight * t(std_to_user(g, z)) for z in LOO_GRID]
-    c = exp(log(LOO_REGULARISATION) + maximum(L))
+    logc = log(LOO_REGULARISATION) + maximum(L)
+    c = exp(logc)
     ld = [Lz == -Inf ? -Inf : std_logpdf(g, z) + (Lz - 2.0 * (Lz + log1p(c / exp(Lz)))) for (z, Lz) in zip(LOO_GRID, L)]
-    return leave_one_out_spline(LOO_GRID, ld, m, s, ExactNumerics(); required_difference)
+    return (leave_one_out_spline(LOO_GRID, ld, m, s, ExactNumerics(); required_difference)...,
+            regularisation_check(LOO_GRID, ld, L, logc))
 end
 
 function leave_one_out_density(t::ObservationTerm{<:AbstractLikelihood, <:NamedTuple, INLACompat}, m, s;
@@ -401,7 +415,65 @@ function leave_one_out_density(t::ObservationTerm{<:AbstractLikelihood, <:NamedT
     for (i, Li) in enumerate(L)
         ld[i] = Li == -Inf ? -Inf : ld[i] + fma(-2.0, Li + amath_log1p(c / amath_exp(Li)), Li)
     end
-    return leave_one_out_spline(z, ld, m, s, INLACompat(); required_difference)
+    return (leave_one_out_spline(z, ld, m, s, INLACompat(); required_difference)..., nothing)
+end
+
+"""
+    regularisation_check(z, ld, L, logc)
+
+How much the regularisation shapes a leave-one-out density, with log density
+`ld` and log-likelihood `L` on the standardised grid `z` (`logc = log c`), as
+`(share, lo, hi)`:
+
+* `share`, the share of the density's mass (by the trapezoidal rule) where
+  the regularisation is active, `c e^{-L} > 0.01` (more than 2% off the
+  division by the likelihood), and in the runs of the grid rising into such
+  points;
+* `[lo, hi]`, where it does not cut the density off (`c e^{-L} ≤ 1`), to
+  halfway to the next grid points, or the grid's ends.
+
+The density divides the predictor's Gaussian marginal by the likelihood.
+Where the likelihood falls off faster than the marginal's tails, the quotient
+grows towards a tail until the regularisation stops it, and the density is a
+bump there (`share` near 1), far from where the predictor lies without the
+observation. With an effect for each of the 173 counts of horseshoe crabs'
+satellites in a Poisson model, the CPOs of the counts of 14 and 15 came out
+3.7 and 115 times below those of refits, without R-INLA's failure flag.
+Where the predictor without the observation is much wider than with it, the
+regularisation cuts that density's tails off instead, and its CPO is too
+large: with Gaussian responses each with its own effect and noise of a
+quarter of its standard deviation, by 39% (median). [`leave_one_out`](@ref)
+compares `[lo, hi]` with the Gaussian approximation without the observation.
+"""
+function regularisation_check(z, ld, L, logc)
+    n = length(z)
+    active = [logc - L[i] > LOO_ACTIVE for i in 1:n]
+    shaped = copy(active)
+    for a in findall(active)
+        i = a - 1
+        while i > 1 && !active[i] && isfinite(ld[i]) && isfinite(ld[i - 1]) && ld[i] > ld[i - 1]
+            shaped[i] = true
+            i -= 1
+        end
+        i = a + 1
+        while i < n && !active[i] && isfinite(ld[i]) && isfinite(ld[i + 1]) && ld[i] > ld[i + 1]
+            shaped[i] = true
+            i += 1
+        end
+    end
+    top = maximum(l for l in ld if isfinite(l); init = -Inf)
+    total = part = 0.0
+    for i in 1:n
+        isfinite(ld[i]) || continue
+        mass = (z[min(i + 1, n)] - z[max(i - 1, 1)]) / 2 * exp(ld[i] - top)
+        total += mass
+        shaped[i] && (part += mass)
+    end
+    kept = findall(i -> L[i] >= logc, 1:n)
+    i1, i2 = isempty(kept) ? (1, n) : (first(kept), last(kept))
+    lo = i1 > 1 ? (z[i1] + z[i1 - 1]) / 2 : z[1]
+    hi = i2 < n ? (z[i2] + z[i2 + 1]) / 2 : z[n]
+    return (share = total > 0 ? part / total : 0.0, lo = lo, hi = hi)
 end
 
 function leave_one_out_spline(grid, ld, m, s, numerics::Numerics; required_difference::Real = LOO_REQUIRED_DIFFERENCE)
@@ -525,59 +597,121 @@ Where the density fails (the failure flag), [`ExactNumerics`](@ref) takes
 the values of the Gaussian approximation without the observation instead
 ([`gaussian_leave_one_out`](@ref), with the predictor's Laplace mode `mode`)
 and keeps the flag, R-INLA's sign that [`refit_cpo`](@ref) would do better.
-[`INLACompat`](@ref) keeps R-INLA's.
+Where the regularisation shapes the density (see
+[`regularisation_check`](@ref)), which R-INLA does not check, it also returns
+the Gaussian approximation's values as `alternative`, which
+[`checked_cpo`](@ref) takes for the observation, with the flag, if they move
+its CPO by more than 5%: where more than 1% of the density's mass lies where
+the regularisation is active or rises into it, or where the regularisation
+cuts off more than 2% of the Gaussian approximation's mass. Otherwise
+`alternative` is `nothing`, as always under [`INLACompat`](@ref), which keeps
+R-INLA's values and flags.
 """
 function leave_one_out(t::ObservationTerm, m, s, numerics::Numerics;
                        required_difference::Real = LOO_REQUIRED_DIFFERENCE, mode::Real = m)
-    density, trimmed = leave_one_out_density(t, m, s; required_difference)
+    density, trimmed, check = leave_one_out_density(t, m, s; required_difference)
     r = density === nothing ? nothing : cpo_pit(t, density, numerics)
-    if (density === nothing || trimmed || r.failure > 0) && !(numerics isa INLACompat)
-        cavity = gaussian_leave_one_out(t, m, s, numerics; mode)
-        cavity === nothing || return (cavity..., failure = 1.0)
+    failed = density === nothing || trimmed || r.failure > 0
+    if !(numerics isa INLACompat)
+        g = gaussian_cavity(t, m, s, numerics; mode)
+        if g !== nothing && (failed || (check !== nothing && regularisation_shapes(check, g, m, s)))
+            cavity = gaussian_leave_one_out(t, g, numerics)
+            failed && return (cavity..., failure = 1.0, alternative = nothing)
+            return (cpo = r.cpo, pit = r.pit, failure = r.failure, moments = density_moments(density),
+                    alternative = (cpo = cavity.cpo, pit = cavity.pit))
+        end
     end
-    density === nothing && return (cpo = NaN, pit = NaN, failure = 1.0, moments = (NaN, NaN, NaN))
-    skewness = density isa SplineINLADensity ? density.skewness : 0.0
-    return (cpo = r.cpo, pit = r.pit, failure = trimmed ? 1.0 : r.failure,
-            moments = (user_mean(density), user_sd(density)^2, skewness))
+    density === nothing &&
+        return (cpo = NaN, pit = NaN, failure = 1.0, moments = (NaN, NaN, NaN), alternative = nothing)
+    return (cpo = r.cpo, pit = r.pit, failure = trimmed ? 1.0 : r.failure, moments = density_moments(density),
+            alternative = nothing)
+end
+
+density_moments(density) =
+    (user_mean(density), user_sd(density)^2, density isa SplineINLADensity ? density.skewness : 0.0)
+
+# The leave-one-out density's check (regularisation_check) against the
+# Gaussian approximation without the observation, g, in the grid's units.
+function regularisation_shapes(check, g, m, s)
+    check.share > LOO_SHAPED_SHARE && return true
+    μ, σ = (g.μ - m) / s, sqrt(g.σ2) / s
+    return cdf(Normal(), (check.lo - μ) / σ) + ccdf(Normal(), (check.hi - μ) / σ) > LOO_CUT_MASS
 end
 
 """
-    gaussian_leave_one_out(t, m, s, numerics; mode = m)
+    checked_cpo(cpo, pit, failure, alternative_cpo, alternative_pit, p)
 
-The CPO and PIT of observation `t` from the Gaussian approximation without
-it, as [`GCPOOptions`](@ref)' singleton groups compute them. The predictor's
-marginal `N(m, s²)` is the Gaussian approximation's, centred at the Laplace
-mode `mode`, moved by the VB mean correction `m - mode`. The log-likelihood,
-expanded at `mode` as `a + bη - ½cη²` (`c ≥ ε`), the curvature that the
-approximation holds, is removed from it, which leaves `N(μ, σ²)` with
-`σ⁻² = s⁻² - c` and `μ = mode + σ²(c·mode - b) + (m - mode)`, and `π(y | η)`
-and its distribution function are integrated against that by Gauss–Hermite
-quadrature under the likelihood-tilted Gaussian. Returns
-`(cpo, pit, moments)`, or `nothing` where the observation holds all the
+An observation's CPO, PIT and failure flag mixed over the configurations
+([`mix_cpo`](@ref)), under [`ExactNumerics`](@ref)' check of the
+leave-one-out densities that the regularisation shapes: where
+[`leave_one_out`](@ref) gave the Gaussian approximation's values (the
+`alternative_*`, NaN elsewhere), they replace the densities', and those
+configurations fail, if that moves the CPO by more than 5%. Within 5% the two
+agree as well as compact CPOs and refits usually do, and R-INLA's values
+stand.
+"""
+function checked_cpo(cpo, pit, failure, alternative_cpo, alternative_pit, p)
+    r = mix_cpo(cpo, pit, failure, p)
+    shaped = .!isnan.(alternative_cpo)
+    any(shaped) || return r
+    checked = mix_cpo(ifelse.(shaped, alternative_cpo, cpo), ifelse.(shaped, alternative_pit, pit),
+                      ifelse.(shaped, 1.0, failure), p)
+    return abs(log(checked.cpo / r.cpo)) > LOO_SECOND_OPINION ? checked : r
+end
+
+"""
+    gaussian_cavity(t, m, s, numerics; mode = m)
+
+The Gaussian approximation of the predictor without observation `t`. The
+predictor's marginal `N(m, s²)` is the Gaussian approximation's, centred at
+the Laplace mode `mode`, moved by the VB mean correction `m - mode`. The
+log-likelihood, expanded at `mode` as `a + bη - ½cη²` (`c ≥ ε`), the
+curvature that the approximation holds, is removed from it, which leaves
+`N(μ, σ²)` with `σ⁻² = s⁻² - c` and `μ = mode + σ²(c·mode - b) + (m - mode)`.
+Returns `(μ, σ2, b, c)`, or `nothing` where the observation holds all the
 predictor's precision (`c s² ≥ 1`).
 """
-function gaussian_leave_one_out(t::ObservationTerm, m, s, numerics::Numerics; mode::Real = m)
+function gaussian_cavity(t::ObservationTerm, m, s, numerics::Numerics; mode::Real = m)
     _, b, c = taylor_coefficients(term_derivatives(t, mode, derivative_method(numerics))..., mode, t.weight;
                                   cmin = eps())
     q = 1.0 - s^2 * c
     q > 0 || return nothing
     σ2 = s^2 / q
-    μ = mode + σ2 * (c * mode - b) + (m - mode)
-    prec, local_prec = 1.0 / σ2, 1.0 / σ2 + c
-    local_mean = (prec * μ + b) / local_prec
+    return (μ = mode + σ2 * (c * mode - b) + (m - mode), σ2 = σ2, b = b, c = c)
+end
+
+"""
+    gaussian_leave_one_out(t, m, s, numerics; mode = m)
+    gaussian_leave_one_out(t, cavity, numerics)
+
+The CPO and PIT of observation `t` from the Gaussian approximation without
+it ([`gaussian_cavity`](@ref)), as [`GCPOOptions`](@ref)' singleton groups
+compute them: `π(y | η)` and its distribution function are integrated
+against it by Gauss–Hermite quadrature under the likelihood-tilted Gaussian.
+Returns `(cpo, pit, moments)`, or `nothing` where the observation holds all
+the predictor's precision.
+"""
+function gaussian_leave_one_out(t::ObservationTerm, m, s, numerics::Numerics; mode::Real = m)
+    g = gaussian_cavity(t, m, s, numerics; mode)
+    return g === nothing ? nothing : gaussian_leave_one_out(t, g, numerics)
+end
+
+function gaussian_leave_one_out(t::ObservationTerm, g::NamedTuple, numerics::Numerics)
+    prec, local_prec = 1.0 / g.σ2, 1.0 / g.σ2 + g.c
+    local_mean = (prec * g.μ + g.b) / local_prec
     local_sd = 1.0 / sqrt(local_prec)
     has_pit = observation_has_pit(t)
     z, w = ghq15(numerics)
     cpo = pit = 0.0
     for j in eachindex(z)
         x = local_mean + local_sd * z[j]
-        lw = -0.5 * prec * (x - μ)^2 + 0.5 * z[j]^2 + log(w[j])
+        lw = -0.5 * prec * (x - g.μ)^2 + 0.5 * z[j]^2 + log(w[j])
         cpo += exp(t.weight * t(x) + lw)
         has_pit && (pit += observation_cdf(t, x, numerics) * exp(lw))
     end
     scale = sqrt(prec / local_prec)
     return (cpo = c_fmax(floatmin(Float64), cpo * scale), pit = c_truncate(pit * scale, 0.0, 1.0),
-            moments = (μ, σ2, 0.0))
+            moments = (g.μ, g.σ2, 0.0))
 end
 
 """
@@ -668,7 +802,7 @@ function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_mom
     end
     rows = findall(!isnan, family)
     table(names...) = NamedTuple{names}(ntuple(_ -> fill(NaN, n, K), length(names)))
-    q = table(:deviance, :deviance_sat, :po, :po2, :po3, :cpo, :pit, :failure)
+    q = table(:deviance, :deviance_sat, :po, :po2, :po3, :cpo, :pit, :failure, :alternative_cpo, :alternative_pit)
     for j in 1:K
         foreach_observation(model, θs[j], numerics) do row, t
             m, s = means[j][row], sds[j][row]
@@ -681,6 +815,9 @@ function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_mom
             if cpo
                 r = leave_one_out(t, m, s, numerics; required_difference = cpo_diff, mode = modes[j][row])
                 q.cpo[row, j], q.pit[row, j], q.failure[row, j] = r.cpo, r.pit, r.failure
+                if r.alternative !== nothing
+                    q.alternative_cpo[row, j], q.alternative_pit[row, j] = r.alternative.cpo, r.alternative.pit
+                end
             end
         end
     end
@@ -688,7 +825,8 @@ function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_mom
     if cpo
         values = fill(NaN, n, 3)
         for i in rows
-            r = mix_cpo(q.cpo[i, :], q.pit[i, :], q.failure[i, :], p)
+            r = checked_cpo(q.cpo[i, :], q.pit[i, :], q.failure[i, :], q.alternative_cpo[i, :],
+                            q.alternative_pit[i, :], p)
             values[i, :] .= (r.cpo, r.pit, r.failure)
         end
         cpo_result = (cpo = with_missing(values[:, 1]), pit = with_missing(values[:, 2]),
