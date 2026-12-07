@@ -462,12 +462,12 @@ comparison_table(fit, fit_compat, "pm25")
 
 `INLACompat()` reproduces the forked builds' fit bit for bit, on
 fmesher's mesh, which its `mesh_2d` reproduces. The official build
-differs from the forked one by less than 1e-4 posterior standard
-deviations, through the fix that the R vignette's section "Official and
-forked R-INLA" names. The default numerics build the same mesh, of 4441
-nodes, and their fit differs from R-INLA's by up to 0.041 posterior
+differs from the forked one by up to 6e-3 posterior standard deviations,
+through the fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics build the same mesh, of 4441 nodes,
+and their fit differs from the forked build's by up to 0.025 posterior
 standard deviations, in the upper tail of the range, whose posterior is
-skewed, and by less than 5e-3 in the fixed effects. Their log marginal
+skewed, and by less than 3e-3 in the fixed effects. Their log marginal
 likelihood is 1.3 above R-INLA's, whose estimate includes an offset that
 depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).

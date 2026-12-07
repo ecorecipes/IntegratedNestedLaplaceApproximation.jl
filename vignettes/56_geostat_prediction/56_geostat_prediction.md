@@ -616,22 +616,22 @@ comparison_table(fit, fit_compat, "pm25")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| b0 | 3.8757 (0.3464) | 3.8764 (0.3461) | 3.8764 (0.3461) | 3.8764 (0.3461) |
-| temp | 0.25043 (0.02364) | 0.25032 (0.02363) | 0.25032 (0.02363) | 0.25032 (0.02363) |
-| prec | 0.00039392 (0.003643) | 0.00040977 (0.003641) | 0.00040987 (0.003641) | 0.00040977 (0.003641) |
-| Precision for the Gaussian observations | 0.57622 (0.03185) | 0.57637 (0.03183) | 0.57637 (0.03183) | 0.57637 (0.03183) |
-| Range for s | 148.02 (26.4) | 148.1 (26.52) | 148.1 (26.52) | 148.1 (26.52) |
-| Stdev for s | 1.4126 (0.06786) | 1.4125 (0.06772) | 1.4125 (0.06772) | 1.4125 (0.06772) |
+| b0 | 3.8757 (0.3464) | 3.8759 (0.3464) | 3.8764 (0.3461) | 3.8759 (0.3464) |
+| temp | 0.25043 (0.02364) | 0.25041 (0.02365) | 0.25032 (0.02363) | 0.25041 (0.02365) |
+| prec | 0.00039392 (0.003643) | 0.00039733 (0.003643) | 0.00040987 (0.003641) | 0.00039733 (0.003643) |
+| Precision for the Gaussian observations | 0.57622 (0.03185) | 0.57618 (0.03182) | 0.57637 (0.03183) | 0.57618 (0.03182) |
+| Range for s | 148.02 (26.4) | 148.04 (26.48) | 148.1 (26.52) | 148.04 (26.48) |
+| Stdev for s | 1.4126 (0.06786) | 1.4127 (0.06783) | 1.4125 (0.06772) | 1.4127 (0.06783) |
 | log marginal likelihood | -2671.82 | -2673.11 | -2673.11 | -2673.11 |
 
 `INLACompat()` reproduces the forked builds’ fit bit for bit, on
 fmesher’s mesh, which its `mesh_2d` reproduces. The official build
-differs from the forked one by less than 1e-4 posterior standard
-deviations, through the fix that the R vignette’s section “Official and
-forked R-INLA” names. The default numerics build the same mesh, of 4441
-nodes, and their fit differs from R-INLA’s by up to 0.041 posterior
+differs from the forked one by up to 6e-3 posterior standard deviations,
+through the fixes that the R vignette’s section “Official and forked
+R-INLA” names. The default numerics build the same mesh, of 4441 nodes,
+and their fit differs from the forked build’s by up to 0.025 posterior
 standard deviations, in the upper tail of the range, whose posterior is
-skewed, and by less than 5e-3 in the fixed effects. Their log marginal
+skewed, and by less than 3e-3 in the fixed effects. Their log marginal
 likelihood is 1.3 above R-INLA’s, whose estimate includes an offset that
 depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
