@@ -59,7 +59,7 @@ package [@therneau2026survival].
 
 ```{julia}
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: Polygon, StatsModels
+using IntegratedNestedLaplaceApproximation: Polygon
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
 
@@ -246,15 +246,15 @@ with the PC prior of @rustand2026bayesian [sec. 2.12],
 $P(\sigma_b > 0.5) = 0.01$ for the standard deviation of its steps.
 `coxph_expansion`, R-INLA's `inla.coxph`, expands the data into the
 Poisson model's rows, one per interval that a patient is at risk in, with
-the patient's residence and covariates repeated. It takes a StatsModels
-formula and a column of `SurvivalTime` responses:
+the patient's residence and covariates repeated. It takes the model's
+formula, with its `SurvivalTime` response:
 
 ```{julia}
 leuk.a0 = ones(nrow(leuk))
-leuk.y = SurvivalTime.(leuk.time, leuk.cens)
 hazard = RW1(; precision = PCPrecision(0.5, 0.01))
 cox = CoxPH(; hazard, n_intervals = 25)
-expansion = coxph_expansion(StatsModels.@formula(y ~ 0 + a0 + sex + age + wbc + tpi), leuk, cox)
+formula0 = @inlaformula(SurvivalTime(time, cens) ~ 0 + a0 + sex + age + wbc + tpi)
+expansion = coxph_expansion(formula0, leuk, cox)
 rows = expansion.data
 (rows = nrow(rows),)
 ```
@@ -289,7 +289,6 @@ fitted by partial likelihood in the R vignette, which writes them to
 `R/results_survival.json`:
 
 ```{julia}
-formula0 = @inlaformula(SurvivalTime(time, cens) ~ 0 + a0 + sex + age + wbc + tpi)
 fit_cox0 = inla(formula0, leuk; family = cox)
 fit_cox400 = inla(formula0, leuk; family = CoxPH(; hazard, n_intervals = 400))
 coxph = JSON.parsefile("R/results_survival.json")

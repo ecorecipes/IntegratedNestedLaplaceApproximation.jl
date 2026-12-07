@@ -59,7 +59,7 @@ R-INLA, and the classical Cox model with the survival package (Therneau
 
 ``` julia
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: Polygon, StatsModels
+using IntegratedNestedLaplaceApproximation: Polygon
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
 
@@ -356,15 +356,15 @@ with the PC prior of Rustand et al. (2026, sec. 2.12),
 $P(\sigma_b > 0.5) = 0.01$ for the standard deviation of its steps.
 `coxph_expansion`, R-INLA’s `inla.coxph`, expands the data into the
 Poisson model’s rows, one per interval that a patient is at risk in,
-with the patient’s residence and covariates repeated. It takes a
-StatsModels formula and a column of `SurvivalTime` responses:
+with the patient’s residence and covariates repeated. It takes the
+model’s formula, with its `SurvivalTime` response:
 
 ``` julia
 leuk.a0 = ones(nrow(leuk))
-leuk.y = SurvivalTime.(leuk.time, leuk.cens)
 hazard = RW1(; precision = PCPrecision(0.5, 0.01))
 cox = CoxPH(; hazard, n_intervals = 25)
-expansion = coxph_expansion(StatsModels.@formula(y ~ 0 + a0 + sex + age + wbc + tpi), leuk, cox)
+formula0 = @inlaformula(SurvivalTime(time, cens) ~ 0 + a0 + sex + age + wbc + tpi)
+expansion = coxph_expansion(formula0, leuk, cox)
 rows = expansion.data
 (rows = nrow(rows),)
 ```
@@ -412,7 +412,6 @@ Cox model, fitted by partial likelihood in the R vignette, which writes
 them to `R/results_survival.json`:
 
 ``` julia
-formula0 = @inlaformula(SurvivalTime(time, cens) ~ 0 + a0 + sex + age + wbc + tpi)
 fit_cox0 = inla(formula0, leuk; family = cox)
 fit_cox400 = inla(formula0, leuk; family = CoxPH(; hazard, n_intervals = 400))
 coxph = JSON.parsefile("R/results_survival.json")
@@ -452,7 +451,7 @@ inside = .!isnan.(field_weibull)
 (correlation = cor(field_weibull[inside], field_cox[inside]),)
 ```
 
-    (correlation = 0.9941720928643702,)
+    (correlation = 0.9941720928646712,)
 
 ## Comparison with R-INLA
 
@@ -488,14 +487,14 @@ comparison_table(fit_weibull, fit_weibull_compat, "weibull")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| a0 | -2.1369 (0.2045) | -2.1362 (0.2047) | -2.1363 (0.2047) | -2.1362 (0.2047) |
+| a0 | -2.1369 (0.2045) | -2.1363 (0.2047) | -2.1363 (0.2047) | -2.1363 (0.2047) |
 | sex | 0.036026 (0.0346) | 0.036018 (0.0346) | 0.036018 (0.0346) | 0.036018 (0.0346) |
 | age | 0.032766 (0.002225) | 0.032761 (0.002225) | 0.032762 (0.002225) | 0.032761 (0.002225) |
 | wbc | 0.003042 (0.0004583) | 0.003042 (0.0004583) | 0.0030436 (0.0004583) | 0.003042 (0.0004583) |
 | tpi | 0.024367 (0.009833) | 0.024369 (0.00983) | 0.024369 (0.00983) | 0.024369 (0.00983) |
 | alpha parameter for weibullsurv | 0.5994 (0.01602) | 0.59933 (0.01601) | 0.59933 (0.01601) | 0.59933 (0.01601) |
-| Range for spatial | 0.31828 (0.1567) | 0.31996 (0.1578) | 0.32 (0.1579) | 0.31996 (0.1578) |
-| Stdev for spatial | 0.293 (0.07389) | 0.29235 (0.07385) | 0.29235 (0.07386) | 0.29235 (0.07385) |
+| Range for spatial | 0.31828 (0.1567) | 0.31999 (0.1578) | 0.32 (0.1579) | 0.31999 (0.1578) |
+| Stdev for spatial | 0.293 (0.07389) | 0.29235 (0.07386) | 0.29235 (0.07386) | 0.29235 (0.07386) |
 | log marginal likelihood | -849.02 | -850.35 | -846.96 | -850.35 |
 
 ``` julia

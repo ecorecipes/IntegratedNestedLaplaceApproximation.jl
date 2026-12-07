@@ -74,7 +74,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -481,7 +482,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff-audit"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -513,7 +514,7 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 |:------------------------|--------:|--------:|--------:|
 | log marginal likelihood | 3.4e+00 | 6.8e-08 | 4.9e-08 |
 | fixed effects (sd)      | 3.6e-03 | 4.1e-03 | 6.7e-03 |
-| hyperparameters (sd)    | 4.8e-04 | 1.3e-05 | 2.8e-08 |
+| hyperparameters (sd)    | 4.1e-05 | 1.3e-05 | 2.8e-08 |
 
 The Cox models differ by up to 7e-3 posterior standard deviations, in
 their fixed effects, through the fix of the units of the variational
@@ -532,8 +533,13 @@ Weibull shape adds $\lambda$ where its density has $\log \lambda$
 ([R-INLA bug
 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
 Through the rounding of R-INLA’s optimisation, the constant also moves
-the hyperparameters by up to 5e-4 posterior standard deviations. The
-forked fmesher builds the same mesh, of 900 nodes.
+the hyperparameters by up to 5e-4 posterior standard deviations, and the
+fix of the censored terms of survival likelihoods, which the forked
+build takes from the log survival function rather than from differences
+of the distribution function ([R-INLA bug
+126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)),
+moves them back by about as much. The forked fmesher builds the same
+mesh, of 900 nodes.
 
 ## Summary
 
