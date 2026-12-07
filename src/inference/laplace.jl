@@ -81,8 +81,11 @@ Each iteration expands every log-likelihood term to second order around the
 current predictor (see [`expansion`](@ref)). It then solves for the mode `x̂`
 of the resulting Gaussian under the constraints, and moves
 `x ← x + s(x̂ - x)` with step `s = min(1, k·step_factor)` at iteration `k`.
-Iteration stops when the root-mean-square change is below `tolerance` (or,
-under exact numerics, when the predictor no longer changes; see
+Iteration stops when the root-mean-square change is below `tolerance`, or
+at the rounding floor, where the changes no longer shrink
+([`rounding_floor`](@ref): one rule in both numerics, R-INLA's with the
+fixes, `fix/134-newton-tolerance-below-rounding-floor`), or, under exact
+numerics, when the predictor no longer changes (see
 [`predictor_fixed`](@ref)).
 These are R-INLA's choices: a cold start (`x0 = nothing`, i.e. zeros) is
 damped with 0.1, 0.2, …, and a warm start takes full steps. Models whose data
@@ -111,10 +114,13 @@ Under [`INLACompat`](@ref) it is R-INLA's
 * each damped mode starts the next `λ`, until `λ ≤ 10⁻⁶`. If a `λ` fails,
   the previous one is repeated and kept.
 
-R-INLA's final approximation then keeps its damping. This happens
-where the posterior precision is nearly singular, for example a
-long-range SPDE field next to an intercept. There the rounding noise in
-the mode stays above the tolerance. R-INLA replaces `d` by the damping
+R-INLA's final approximation then keeps its damping. This happened where
+the posterior precision is nearly singular, for example a long-range SPDE
+field next to an intercept, or the tolerance below the rounding floor (as
+`refit`'s 10⁻¹⁰ for a field of a few thousand nodes): there the rounding
+noise in the mode stays above the tolerance, until the iterations stopped
+at the floor (R-INLA with the fixes, fix/134, as [`rounding_floor`](@ref)
+here). R-INLA replaces `d` by the damping
 instead, a bug (fix/119-expert-diagonal-dropped) that R-INLA with the fixes and the package do
 not have. Where a `λ` above `10⁻⁶` is kept, [`INLACompat`](@ref) continues
 from its mode without the damping, with the same step factor and
@@ -498,25 +504,34 @@ predictor_fixed(::INLACompat, Δη, tolerance) = false
 """
     rounding_floor(numerics, err, err_previous, xmax)
 
-Exact numerics also stop the Newton iterations where their steps, below
-`10⁻⁷(1 + ‖x‖∞)` (`xmax = ‖x‖∞`), no longer shrink: the rounding noise of an
-ill-conditioned precision, which grows with `x`, then stays above the
-tolerance in every direction, the predictor's too (as with the copies of
-precision 10⁸ and the pseudo-observations of precision e¹² of a
-[`JointModel`](@ref), whose noise is about 10⁻⁹), and the iterations would
-not converge, only to end in the recovery (see [`laplace`](@ref)). Steps
-that shrink, but by less than half (`r = err/err_previous`), as where Newton's
-method converges only linearly (a curvature that `cmin` bounds), stop only
-once the distance that remains to their limit, about `err·r/(1 - r)`, is
-below that floor too. The Newton target `x̂` is then the mode to the
-rounding. R-INLA's tolerance stops before.
+Both numerics also stop the Newton iterations where their steps, below
+`10⁻⁷(1 + ‖x‖∞)` (`xmax = ‖x‖∞`, of the iterate before the step), no longer
+shrink: the rounding noise of an ill-conditioned precision, which grows with
+`x`, then stays above the tolerance in every direction, the predictor's too
+(as with the copies of precision 10⁸ and the pseudo-observations of
+precision e¹² of a [`JointModel`](@ref), whose noise is about 10⁻⁹), and
+the iterations would not converge, only to end in the recovery (see
+[`laplace`](@ref)). Steps that shrink, but by less than half
+(`r = err/err_previous`), as where Newton's method converges only linearly
+(a curvature that `cmin` bounds), stop only once the distance that remains
+to their limit, about `err·r/(1 - r)`, is below that floor too. The Newton
+target `x̂` is then the mode to the rounding. The test comes before the
+divergence test (a step more than 4 times the previous one), which it
+replaces below that level, and never applies to floored steps.
+
+It is one rule in both numerics, and R-INLA's with the fixes
+(`fix/134-newton-tolerance-below-rounding-floor`, with the same constants):
+official R-INLA has none, so that a `tolerance_step` below the floor, as
+`refit`'s 10⁻¹⁰ (R's `inla.rerun`) for a field of a few thousand nodes, ends
+the iterations as diverging and keeps the trust region's damped
+approximation, whose mode is not the posterior's. Where the tolerance is
+reached first, as with the default, it stops the iterations.
 """
-function rounding_floor(::ExactNumerics, err, err_previous, xmax)
+function rounding_floor(::Numerics, err, err_previous, xmax)
     level = 1e-7 * (1 + xmax)
     r = err / err_previous
     return err < level && r > 0.5 && (r >= 1 || err * r < level * (1 - r))
 end
-rounding_floor(::INLACompat, err, err_previous, xmax) = false
 
 # At the mode, with control.inla's diagonal d a factor exp(-d|x|²/2) of the
 # joint density, as R-INLA's formula (below) has it.

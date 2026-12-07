@@ -83,6 +83,28 @@ end
     @test_logs (:warn, r"control_inla: h only set R-INLA's algorithm") refit(own)
 end
 
+# Newton tolerances below the rounding floor (test/reference/R/compat_newton_floor.R): R-INLA with the fixes
+# (fix/134) stops the iterations at the floor, where official R-INLA keeps its trust region's damped
+# approximation. poisson_iid_rw1's model with tolerance_step 1e-14 and 1e-16, and refit (inla.rerun's 1e-10) of
+# a linear trend and an rw2 on the same times, whose steps settle at about 1e-9: R-INLA's fits bit for bit, with
+# no recovery.
+@testset "Newton tolerances below the rounding floor" begin
+    g = load_golden("compat_newton_floor")
+    d = g.inputs.data
+    df = DataFrame(y = gvec(d.y), x = gvec(d.x), g = Int.(gvec(d.g)), t = Int.(gvec(d.t)), E = gvec(d.E))
+    for (ts, o) in zip(gvec(g.inputs.tolerance_step), (g.output.tolerance_1e14, g.output.tolerance_1e16))
+        r = @test_logs inla(@inlaformula(y ~ 1 + x + f(g, IID()) + f(t, RW1())), df; family = Poisson(), E = :E,
+                            numerics = INLACompat(), cmin = 0, control_inla = (tolerance_step = ts,))
+        test_bit_for_bit(r, o; name = "newton_floor_$(ts)")
+    end
+    trend = DataFrame(y = gvec(g.inputs.trend.y), z = gvec(g.inputs.trend.z), t = Int.(gvec(g.inputs.trend.t)))
+    fit = inla(@inlaformula(y ~ 1 + z + f(t, RW2())), trend; family = Poisson(), numerics = INLACompat(), cmin = 0)
+    TEST_GPL && @test fit.theta.best_θ == gvec(g.inputs.mode_theta)
+    test_bit_for_bit(fit, g.output.fit; name = "newton_floor_fit")
+    rerun = @test_logs refit(fit)
+    test_bit_for_bit(rerun, g.output.rerun; name = "newton_floor_rerun")
+end
+
 # The Student-t model with outliers of compat_control_inla_bstrategy and _cmin_inf.
 function student_t_fit(d; numerics = INLACompat(), kwargs...)
     df = DataFrame(y = gvec(d.y), x = gvec(d.x), t = Int.(gvec(d.t)))
