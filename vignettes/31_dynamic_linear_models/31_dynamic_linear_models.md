@@ -422,11 +422,11 @@ comparison_table(fit_ar2, fit_ar2_compat, "ar2")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 9.9002 (0.08384) | 9.9001 (0.08395) | 9.9001 (0.08471) | 9.9001 (0.08395) |
-| Precision for the Gaussian observations | 0.99801 (0.1105) | 0.99874 (0.1106) | 0.99746 (0.1103) | 0.99874 (0.1106) |
-| Precision for t | 1.6997 (0.4298) | 1.6977 (0.428) | 1.7063 (0.4317) | 1.6977 (0.428) |
-| PACF1 for t | 0.82334 (0.03601) | 0.82317 (0.0362) | 0.82568 (0.03519) | 0.82317 (0.0362) |
-| PACF2 for t | -0.71213 (0.1033) | -0.71207 (0.1029) | -0.70674 (0.1054) | -0.71207 (0.1029) |
+| (Intercept) | 9.9002 (0.08384) | 9.9001 (0.08397) | 9.9001 (0.08471) | 9.9001 (0.08397) |
+| Precision for the Gaussian observations | 0.99801 (0.1105) | 0.99882 (0.1106) | 0.99746 (0.1103) | 0.99882 (0.1106) |
+| Precision for t | 1.6997 (0.4298) | 1.6977 (0.4282) | 1.7063 (0.4317) | 1.6977 (0.4282) |
+| PACF1 for t | 0.82334 (0.03601) | 0.82319 (0.03616) | 0.82568 (0.03519) | 0.82319 (0.03616) |
+| PACF2 for t | -0.71213 (0.1033) | -0.71209 (0.1028) | -0.70674 (0.1054) | -0.71209 (0.1028) |
 | log marginal likelihood | -498.27 | -500.48 | 90970455218.12 | -500.48 |
 
 ``` julia
@@ -437,10 +437,10 @@ comparison_table(Dict(musa_fits)["random walk with drift"], fit_drift_compat, "m
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| trend | 0.042891 (0.007012) | 0.040246 (0.01551) | 0.040246 (0.01551) | 0.040246 (0.01551) |
-| Precision for the Gaussian observations | 0.32741 (0.04762) | 0.38493 (0.06281) | 0.32377 (0.05283) | 0.38493 (0.06281) |
-| Precision for t | 21493 (2.387e+04) | 82.171 (185.6) | 13206 (2.982e+04) | 82.171 (185.6) |
-| log marginal likelihood | -209.21 | -211.73 | -211.73 | -211.73 |
+| trend | 0.042891 (0.007012) | 0.040286 (0.01538) | 0.040246 (0.01551) | 0.040286 (0.01538) |
+| Precision for the Gaussian observations | 0.32741 (0.04762) | 0.38454 (0.06284) | 0.32377 (0.05283) | 0.38454 (0.06284) |
+| Precision for t | 21493 (2.387e+04) | 83.183 (187.9) | 13206 (2.982e+04) | 83.183 (187.9) |
+| log marginal likelihood | -209.21 | -211.72 | -211.73 | -211.72 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, as it
 does for the vignette’s other six models. The official build differs
