@@ -149,3 +149,33 @@ end
     loose = gaussian(2.0)
     @test all(iszero, loose.cpo.failure)
 end
+
+# refit_cpo for the families that are densities of the predictor
+# (loggammafrailty, iidlogitbeta): without the observation, the refit's
+# predictor of the shared effect, whose prior is nearly flat, is far wider than
+# that density (sd 48 against 0.08). Newton's first step from its mean
+# overshot by thousands, and the integral, scaled at the mean, 1000 below the
+# peak, overflowed (QuadGK's NaN). The safeguarded search finds the peak, and
+# the integrals agree with the trapezoidal rule.
+@isdefined(gaps_family_spec) || include(joinpath(@__DIR__, "..", "likelihoods", "family_goldens_gaps.jl"))
+@isdefined(links_gaps_family_spec) || include(joinpath(@__DIR__, "..", "likelihoods", "family_goldens_links_gaps.jl"))
+@testset "refit_cpo: predictor densities far narrower than the refit's predictor" begin
+    for (name, rows) in (("loggammafrailty", [71, 81]), ("iidlogitbeta_loga", [82]))
+        g, formula, df, kwargs = name == "loggammafrailty" ? gaps_family_spec(name) : links_gaps_family_spec(name)
+        fit = inla(formula, df; kwargs..., links_gaps_inla_options(name)..., cmin = 0, cpo = true)
+        c = refit_cpo(fit; idx = rows).cpo
+        @test all(isfinite, c.cpo[rows]) && all(>(0), c.cpo[rows]) && all(iszero, c.failure[rows])
+    end
+    INLA = IntegratedNestedLaplaceApproximation
+    for (ℓ, θ, m, s) in ((Likelihood(LogGammaFrailty), [4.994039267670311], -8.3875650059332, 48.43933598244672),
+                         (Likelihood(IIDLogitBeta; link = LogaLink(0.5)), [-0.22384829714383309, 1.212754990783353],
+                          140.34684102796405, 45.197886438436406))
+        t = INLA.ObservationTerm(ℓ, 0.0, 0.0, θ, NamedTuple(), 1.0, ExactNumerics())
+        v = INLA.predictive_cpo_pit(t, m, s, ExactNumerics())
+        h = 1e-3
+        logg = [t(x) - ((x - m) / s)^2 / 2 for x in -60:h:20]
+        top = maximum(logg)
+        @test v.failure == 0
+        @test v.cpo ≈ exp(top) / (s * sqrt(2π)) * h * sum(exp.(logg .- top)) rtol = 1e-8
+    end
+end
