@@ -344,7 +344,7 @@ summary(fit_vegetation_field)
         Additive/Linear/Rowwise: TRUE/TRUE/TRUE
         Used components: effect[vegetation, field], latent[] 
     Time used:
-        Pre = 51.6, Running = 16.3, Post = 5.1, Total = 73 
+        Pre = 1.04, Running = 4.02, Post = 0.149, Total = 5.2 
     Random effects:
       Name    Model
         vegetation IID model
@@ -714,7 +714,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
