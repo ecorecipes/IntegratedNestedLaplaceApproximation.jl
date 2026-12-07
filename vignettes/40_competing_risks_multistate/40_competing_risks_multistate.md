@@ -70,7 +70,6 @@ INLAjoint and R-INLA.
 ``` julia
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -165,9 +164,9 @@ fit_cr = inla(cr)
        2 │ Precision for baseline2.hazard  1984.94  25340.6     8.80433   199.577
                                                                    2 columns omitted
 
-    log marginal likelihood: -1205.797942717746 (integration), -1206.0278446609318 (Gaussian)
-    DIC: 2335.1787113683313 (effective parameters 7.03642612648855)
-    WAIC: 2335.2427043550547 (effective parameters 7.085425545916076)
+    log marginal likelihood: -1205.7979427220687 (integration), -1206.0278446978225 (Gaussian)
+    DIC: 2335.178711368 (effective parameters 7.03642612524618)
+    WAIC: 2335.2427043551943 (effective parameters 7.085425545186175)
 
 ## Results
 
@@ -182,7 +181,7 @@ fit_cr.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | trt_S1 | 0.671967 | 0.141362 | 0.394902 | 0.671967 | 0.949031 | 0.671967 | 5.18322e-12 |
+| 1 | trt_S1 | 0.671967 | 0.141362 | 0.394902 | 0.671967 | 0.949031 | 0.671967 | 5.18323e-12 |
 | 2 | trt_S2 | -0.539288 | 0.249896 | -1.02908 | -0.539286 | -0.049504 | -0.539283 | 1.07596e-10 |
 
 </div>
@@ -241,7 +240,9 @@ untreated and a treated subject, from 400 draws of the joint posterior
 of the baselines and the treatment effects: for each draw, the log
 baseline hazard is interpolated linearly between its values at the
 cut-points, and the survival $\bar S$ and the cumulative incidences are
-sums over a grid of times (as INLAjoint’s `predict()` computes them):
+integrals over a grid of times, by the trapezoid rule (INLAjoint’s
+`predict()` sums at the intervals’ right ends instead, which
+`rule = :right` follows):
 
 ``` julia
 scenarios = DataFrame(id = [1, 2], trt = [0, 1])
@@ -255,10 +256,10 @@ cif[cif.time .== 4, :]
 | Row |    id |    time | outcome |     mean |        sd |   q0.025 |     q0.5 |   q0.975 |
 |----:|------:|--------:|:--------|---------:|----------:|---------:|---------:|---------:|
 |     | Int64 | Float64 | String  |  Float64 |   Float64 |  Float64 |  Float64 |  Float64 |
-|   1 |     1 |     4.0 | S_1     | 0.559243 | 0.0408004 | 0.473485 | 0.561346 | 0.632817 |
-|   2 |     1 |     4.0 | S_2     | 0.361101 | 0.0404004 | 0.286632 | 0.360649 | 0.441797 |
-|   3 |     2 |     4.0 | S_1     |  0.79936 | 0.0304132 | 0.736613 | 0.801082 | 0.849398 |
-|   4 |     2 |     4.0 | S_2     | 0.151644 | 0.0302777 | 0.104551 | 0.149337 | 0.215213 |
+|   1 |     1 |     4.0 | S_1     | 0.570313 | 0.0416967 | 0.480857 | 0.572094 | 0.646124 |
+|   2 |     1 |     4.0 | S_2     | 0.366699 | 0.0410731 | 0.291471 | 0.365809 | 0.450075 |
+|   3 |     2 |     4.0 | S_1     |  0.82089 | 0.0312906 | 0.754898 | 0.822708 | 0.872047 |
+|   4 |     2 |     4.0 | S_2     | 0.155048 |  0.030938 | 0.106463 |  0.15289 | 0.220473 |
 
 </div>
 
@@ -284,9 +285,9 @@ incidence functions of the two causes, by treatment.
 
 </div>
 
-By 4 years about 56% of the untreated have had the first event and 36%
+By 4 years about 57% of the untreated have had the first event and 37%
 the second; treatment shifts the events towards the first cause, to
-about 80% and 15%. The cumulative incidences of a cause depend on the
+about 82% and 15%. The cumulative incidences of a cause depend on the
 hazards of both: treatment lowers the second cause’s incidence through
 its own hazard and through the first’s, which removes subjects from risk
 sooner.
@@ -395,8 +396,8 @@ fit_ms.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for baseline1.hazard | 3121.06 | 43366.1 | 12.5998 | 292.455 | 19747.8 | 23.2915 |
-| 2 | Precision for baseline2.hazard | 2221.45 | 51856.4 | 5.526 | 137.025 | 12905.2 | 10.0314 |
+| 1 | Precision for baseline1.hazard | 3121.06 | 43366.2 | 12.5998 | 292.455 | 19747.8 | 23.2915 |
+| 2 | Precision for baseline2.hazard | 2221.45 | 51856.5 | 5.52599 | 137.025 | 12905.2 | 10.0314 |
 | 3 | Precision for baseline3.hazard | 2692.36 | 43574.0 | 7.88239 | 216.677 | 16704.5 | 13.4192 |
 
 </div>
@@ -417,21 +418,22 @@ P_{13}(0, t) = 1 - P_{11}(0, t) - P_{12}(0, t),$$
 where $e^{-\int_u^t h_{23}}$ is the probability of surviving from
 illness at time $u$ to time $t$. `predict` with `samples = true` returns
 the draws of the three hazards (outcomes `S_1` to `S_3`) on a grid of
-times, from which the probabilities are computed draw by draw:
+times, from which the probabilities are computed draw by draw, with the
+integrals by the trapezoid rule:
 
 ``` julia
 times = range(0, 8; length = 161)
-pred = predict(Xoshiro(2), ms, fit_ms, scenarios; horizon = 8, times, samples = true, id = :id)
-Δt = [0; diff(times)]
+pred = predict(Xoshiro(2), ms, fit_ms, scenarios; times, samples = true, id = :id)
+integral(f) = cumsum([zeros(1, size(f, 2)); (f[1:(end - 1), :] .+ f[2:end, :]) ./ 2 .* diff(times)]; dims = 1)
 band(x) = (median = median.(eachrow(x)), lower = quantile.(eachrow(x), 0.025), upper = quantile.(eachrow(x), 0.975))
 probabilities = map(0:1) do trt
     h = map(1:3) do k
         rows = pred.hazard[(pred.hazard.id .== trt + 1) .& (pred.hazard.outcome .== "S_$k"), :]
         reduce(vcat, permutedims.(rows.samples))       # times × draws
     end
-    p11 = exp.(-cumsum((h[1] .+ h[2]) .* Δt; dims = 1))
-    H23 = cumsum(h[3] .* Δt; dims = 1)
-    p12 = exp.(-H23) .* cumsum(p11 .* h[1] .* Δt .* exp.(H23); dims = 1)
+    p11 = exp.(-integral(h[1] .+ h[2]))
+    H23 = integral(h[3])
+    p12 = exp.(-H23) .* integral(p11 .* h[1] .* exp.(H23))
     (healthy = band(p11), ill = band(p12), dead = band(1 .- p11 .- p12))
 end
 k = findfirst(==(4), times)
@@ -444,8 +446,8 @@ DataFrame(trt = [0, 1], healthy = [p.healthy.median[k] for p in probabilities],
 | Row |   trt |     healthy |      ill |     dead |
 |----:|------:|------------:|---------:|---------:|
 |     | Int64 |     Float64 |  Float64 |  Float64 |
-|   1 |     0 |   0.0453637 | 0.433892 | 0.520456 |
-|   2 |     1 | 0.000230135 |  0.77015 | 0.229546 |
+|   1 |     0 |   0.0454595 | 0.441805 | 0.512478 |
+|   2 |     1 | 0.000229501 | 0.813274 | 0.186498 |
 
 </div>
 
@@ -473,9 +475,9 @@ time 0, by treatment.
 </div>
 
 At 4 years, an untreated subject is healthy with probability about 0.05,
-ill with probability about 0.43 and dead with probability about 0.52; a
-treated subject is far more likely to be ill, about 0.77, and less
-likely to be dead, about 0.23. Treatment makes illness more likely but
+ill with probability about 0.44 and dead with probability about 0.51; a
+treated subject is far more likely to be ill, about 0.81, and less
+likely to be dead, about 0.19. Treatment makes illness more likely but
 death less likely: the ill treated die at a quarter of the untreated’s
 rate.
 

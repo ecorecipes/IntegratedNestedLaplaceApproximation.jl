@@ -79,9 +79,11 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
-with many likelihood terms.
+with many likelihood terms. TAUCS also avoids the expired evaluation
+licence of R-INLA's default solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -191,7 +193,9 @@ ggplot(baselines, aes(time, median)) +
 
 The cumulative incidence functions follow from the hazards, draw by
 draw. INLAjoint's `predict()` computes them for scenarios, here an
-untreated and a treated subject:
+untreated and a treated subject. Its draws take seeds of their own, which
+`set.seed()` does not set, so that its numbers vary a little from render
+to render:
 
 ```{r}
 scenarios <- data.frame(id = 1:2, trt = 0:1)
@@ -216,8 +220,9 @@ So the curves below are computed from the model's posterior instead, as
 cut-points and the treatment effects from the model's posterior. For each
 draw, the log baseline hazard is interpolated linearly between its values
 at the cut-points, as `predict()` does, the survival $\bar S$ and the
-cumulative incidences are sums over a fine grid of times, and the draws
-give their posterior medians and 95% credible intervals:
+cumulative incidences are integrals over a fine grid of times, by the
+trapezoid rule, and the draws give their posterior medians and 95%
+credible intervals:
 
 ```{r}
 ## Draws of the baselines' log hazards and the treatment effects, a row per value and a column per draw.
@@ -242,14 +247,17 @@ hazards <- function(fit, draws, times, trt) {
 ## The posterior median and 95% interval of each row of draws.
 bands <- function(x) data.frame(median = apply(x, 1, median), lower = apply(x, 1, quantile, 0.025),
                                 upper = apply(x, 1, quantile, 0.975))
+## The integrals from the first time to each time of the rows of f (a column per draw), by the trapezoid rule.
+integral <- function(f, times) {
+    rbind(0, apply((f[-1, , drop = FALSE] + f[-nrow(f), , drop = FALSE]) / 2 * diff(times), 2, cumsum))
+}
 times <- seq(0, 4, length.out = 81)
-dt <- c(0, diff(times))
 cif <- do.call(rbind, lapply(0:1, function(trt) {
     h <- hazards(M_cr, draws, times, trt)
-    survival <- exp(-apply(Reduce(`+`, h) * dt, 2, cumsum))
+    survival <- exp(-integral(Reduce(`+`, h), times))
     do.call(rbind, lapply(1:2, function(k) {
         data.frame(trt = paste("trt =", trt), cause = paste("cause", k), time = times,
-                   bands(apply(h[[k]] * survival * dt, 2, cumsum)))
+                   bands(integral(h[[k]] * survival, times)))
     }))
 }))
 cif[cif$time == 4, ]
@@ -265,9 +273,9 @@ ggplot(cif, aes(time, median, colour = cause, fill = cause, linetype = cause)) +
     theme_minimal()
 ```
 
-By 4 years about 56% of the untreated have had the first event and 36%
+By 4 years about 57% of the untreated have had the first event and 37%
 the second; treatment shifts the events towards the first cause, to about
-80% and 15%. The cumulative incidences of a cause depend on the hazards of
+83% and 15%. The cumulative incidences of a cause depend on the hazards of
 both: treatment lowers the second cause's incidence through its own hazard
 and through the first's, which removes subjects from risk sooner.
 
@@ -345,17 +353,17 @@ hazards (`return.samples = TRUE`) from which @rustand2026bayesian
 [sec. 2.9] compute them, but it leaves out the treatment effects of the
 second and third transitions, as for the competing risks. Draws from the
 model's posterior give the hazards instead, and the probabilities are
-computed draw by draw, on a grid of times:
+computed draw by draw, on a grid of times, with the integrals by the
+trapezoid rule:
 
 ```{r}
 draws <- posterior_draws(M_ms, 400, 2)
 times <- seq(0, 8, length.out = 161)
-dt <- c(0, diff(times))
 probabilities <- do.call(rbind, lapply(0:1, function(trt) {
     h <- hazards(M_ms, draws, times, trt)
-    p11 <- exp(-apply((h[[1]] + h[[2]]) * dt, 2, cumsum))
-    H23 <- apply(h[[3]] * dt, 2, cumsum)
-    p12 <- exp(-H23) * apply(p11 * h[[1]] * dt * exp(H23), 2, cumsum)
+    p11 <- exp(-integral(h[[1]] + h[[2]], times))
+    H23 <- integral(h[[3]], times)
+    p12 <- exp(-H23) * integral(p11 * h[[1]] * exp(H23), times)
     rbind(data.frame(trt = paste("trt =", trt), state = "healthy", time = times, bands(p11)),
           data.frame(trt = paste("trt =", trt), state = "ill", time = times, bands(p12)),
           data.frame(trt = paste("trt =", trt), state = "dead", time = times, bands(1 - p11 - p12)))
@@ -375,9 +383,9 @@ ggplot(probabilities, aes(time, median, colour = state, fill = state, linetype =
 ```
 
 At 4 years, an untreated subject is healthy with probability about 0.05,
-ill with probability about 0.43 and dead with probability about 0.52; a
-treated subject is far more likely to be ill, about 0.77, and less likely
-to be dead, about 0.23. Treatment makes illness more likely but death
+ill with probability about 0.44 and dead with probability about 0.51; a
+treated subject is far more likely to be ill, about 0.81, and less likely
+to be dead, about 0.19. Treatment makes illness more likely but death
 less likely: the ill treated die at a quarter of the untreated's rate.
 
 ## Official and forked R-INLA
