@@ -451,24 +451,24 @@ comparison_table(fit_munich, fit_munich_compat, "munich")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Gute_Wohnlage | 0.62226 (0.1092) | 0.62229 (0.1093) | 0.62229 (0.1094) | 0.62229 (0.1093) |
-| Beste_Wohnlage | 1.7721 (0.3169) | 1.772 (0.3172) | 1.772 (0.3172) | 1.772 (0.3172) |
-| Keine_Wwv | -1.9438 (0.2782) | -1.944 (0.2784) | -1.944 (0.2784) | -1.944 (0.2784) |
-| Keine_Zh | -1.3722 (0.1908) | -1.3722 (0.1909) | -1.3722 (0.1909) | -1.3722 (0.1909) |
-| Kein_Badkach | -0.5506 (0.1147) | -0.55043 (0.1148) | -0.55044 (0.1148) | -0.55043 (0.1148) |
-| Besond_Bad | 0.49436 (0.16) | 0.49454 (0.1601) | 0.49453 (0.1601) | 0.49454 (0.1601) |
-| Gehobene_Kueche | 1.1355 (0.1746) | 1.1354 (0.1747) | 1.1354 (0.1747) | 1.1354 (0.1747) |
-| zim1 | 7.9314 (0.2916) | 7.9327 (0.2918) | 7.9327 (0.2918) | 7.9327 (0.2918) |
-| zim2 | 8.2103 (0.2254) | 8.2116 (0.2256) | 8.2115 (0.2256) | 8.2116 (0.2256) |
-| zim3 | 8.0335 (0.2031) | 8.0351 (0.2032) | 8.0351 (0.2032) | 8.0351 (0.2032) |
-| zim4 | 7.6031 (0.209) | 7.6046 (0.2091) | 7.6045 (0.2092) | 7.6046 (0.2091) |
-| zim5 | 7.7326 (0.3204) | 7.734 (0.3206) | 7.734 (0.3206) | 7.734 (0.3206) |
-| zim6 | 7.5127 (0.5649) | 7.5139 (0.5653) | 7.5139 (0.5653) | 7.5139 (0.5653) |
-| Precision for the Gaussian observations | 0.27247 (0.009088) | 0.27258 (0.009123) | 0.27258 (0.009123) | 0.27258 (0.009123) |
-| Precision for year | 10.094 (16.1) | 10.181 (16.02) | 10.347 (16.62) | 10.181 (16.02) |
-| Precision for floor_size | 0.74624 (0.5222) | 0.74394 (0.5168) | 0.74468 (0.5187) | 0.74394 (0.5168) |
-| Precision for location | 3.2526 (1.142) | 3.2479 (1.144) | 3.2479 (1.144) | 3.2479 (1.144) |
-| log marginal likelihood | -5601.88 | -5604.10 | -5604.10 | -5604.10 |
+| Gute_Wohnlage | 0.62226 (0.1092) | 0.62275 (0.1094) | 0.62229 (0.1094) | 0.62275 (0.1094) |
+| Beste_Wohnlage | 1.7721 (0.3169) | 1.7717 (0.3171) | 1.772 (0.3172) | 1.7717 (0.3171) |
+| Keine_Wwv | -1.9438 (0.2782) | -1.9444 (0.2782) | -1.944 (0.2784) | -1.9444 (0.2782) |
+| Keine_Zh | -1.3722 (0.1908) | -1.3721 (0.1908) | -1.3722 (0.1909) | -1.3721 (0.1908) |
+| Kein_Badkach | -0.5506 (0.1147) | -0.54995 (0.1147) | -0.55044 (0.1148) | -0.54995 (0.1147) |
+| Besond_Bad | 0.49436 (0.16) | 0.49498 (0.16) | 0.49453 (0.1601) | 0.49498 (0.16) |
+| Gehobene_Kueche | 1.1355 (0.1746) | 1.1352 (0.1746) | 1.1354 (0.1747) | 1.1352 (0.1746) |
+| zim1 | 7.9314 (0.2916) | 7.9357 (0.2915) | 7.9327 (0.2918) | 7.9357 (0.2915) |
+| zim2 | 8.2103 (0.2254) | 8.2125 (0.2256) | 8.2115 (0.2256) | 8.2125 (0.2256) |
+| zim3 | 8.0335 (0.2031) | 8.0384 (0.2032) | 8.0351 (0.2032) | 8.0384 (0.2032) |
+| zim4 | 7.6031 (0.209) | 7.6077 (0.209) | 7.6045 (0.2092) | 7.6077 (0.209) |
+| zim5 | 7.7326 (0.3204) | 7.7368 (0.3204) | 7.734 (0.3206) | 7.7368 (0.3204) |
+| zim6 | 7.5127 (0.5649) | 7.5176 (0.5647) | 7.5139 (0.5653) | 7.5176 (0.5647) |
+| Precision for the Gaussian observations | 0.27247 (0.009088) | 0.27239 (0.00908) | 0.27258 (0.009123) | 0.27239 (0.00908) |
+| Precision for year | 10.094 (16.1) | 10.352 (16.17) | 10.347 (16.62) | 10.352 (16.17) |
+| Precision for floor_size | 0.74624 (0.5222) | 0.7211 (0.4737) | 0.74468 (0.5187) | 0.7211 (0.4737) |
+| Precision for location | 3.2526 (1.142) | 3.228 (1.142) | 3.2479 (1.144) | 3.228 (1.142) |
+| log marginal likelihood | -5601.88 | -5604.14 | -5604.10 | -5604.14 |
 
 ``` julia
 fit_quadratic_compat = inla(@inlaformula(Kyphosis ~ 1 + StartVert + NumVert + Age + Age2), kyphosis;
@@ -488,14 +488,17 @@ comparison_table(fit_quadratic, fit_quadratic_compat, "quadratic")
 `INLACompat()` reproduces the forked build’s fits bit for bit, as it
 does for the logistic additive model. The official build differs from
 the forked one through fixes that the R vignette’s section “Official and
-forked R-INLA” names: by $4 \times 10^{-2}$ posterior standard
-deviations in the precision of the year’s effect, and by up to
-$3 \times 10^{-2}$ in the coefficients of the quadratic model, whose
-squared age is in large units. The default numerics differ from R-INLA
-by up to $8 \times 10^{-2}$ posterior standard deviations, in the tail
-of the noise’s precision, and their log marginal likelihood of the rents
-model is 2.2 above R-INLA’s, whose estimates include an offset that
-depends on the integration design (see [numerics and
+forked R-INLA” names: by 0.1 posterior standard deviations in the
+precision of the floor size’s effect, and by up to $3 \times 10^{-2}$ in
+the coefficients of the quadratic model, whose squared age is in large
+units. The default numerics differ from the forked build by up to 0.4
+posterior standard deviations, in the upper tail of the floor size’s
+precision: R-INLA’s search for the mode of the hyperparameters stops
+short of it, where their posterior is flat, and builds their marginals
+around that point, while the default numerics find the mode itself.
+Their log marginal likelihood of the rents model is 2.3 above R-INLA’s,
+whose estimates include an offset that depends on the integration design
+(see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

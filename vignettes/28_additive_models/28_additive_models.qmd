@@ -306,14 +306,17 @@ comparison_table(fit_quadratic, fit_quadratic_compat, "quadratic")
 `INLACompat()` reproduces the forked build's fits bit for bit, as it
 does for the logistic additive model. The official build differs from
 the forked one through fixes that the R vignette's section "Official and
-forked R-INLA" names: by $4 \times 10^{-2}$ posterior standard deviations
-in the precision of the year's effect, and by up to $3 \times 10^{-2}$
-in the coefficients of the quadratic model, whose squared age is in
-large units. The default numerics differ from R-INLA by up to
-$8 \times 10^{-2}$ posterior standard deviations, in the tail of the
-noise's precision, and their log marginal likelihood of the rents model
-is 2.2 above R-INLA's, whose estimates include an offset that depends on
-the integration design (see
+forked R-INLA" names: by 0.1 posterior standard deviations in the
+precision of the floor size's effect, and by up to $3 \times 10^{-2}$ in
+the coefficients of the quadratic model, whose squared age is in large
+units. The default numerics differ from the forked build by up to 0.4
+posterior standard deviations, in the upper tail of the floor size's
+precision: R-INLA's search for the mode of the hyperparameters stops
+short of it, where their posterior is flat, and builds their marginals
+around that point, while the default numerics find the mode itself.
+Their log marginal likelihood of the rents model is 2.3 above R-INLA's,
+whose estimates include an offset that depends on the integration design
+(see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
