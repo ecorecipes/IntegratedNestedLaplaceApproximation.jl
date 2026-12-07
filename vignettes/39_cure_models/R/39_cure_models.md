@@ -85,7 +85,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -192,13 +193,13 @@ R-INLA”).
 
 ## Fitting the model
 
-`waic` asks for the widely applicable information criterion, and
-`config` keeps what joint posterior samples need:
+`dic` and `waic` ask for the deviance and widely applicable information
+criteria, and `config` keeps what joint posterior samples need:
 
 ``` r
 vague <- list(prior = "normal", param = c(0, 0.01))
 cure_priors <- list(hyper = list(beta1 = vague, beta2 = vague))
-compute <- list(waic = TRUE, config = TRUE)
+compute <- list(dic = TRUE, waic = TRUE, config = TRUE)
 fit_cure <- inla(inla.surv(FAILTIME, FAILCENS, cure = cbind(1, TRT)) ~ TRT + AGE + SEX, family = "weibullsurv",
                  data = e1684, control.family = cure_priors, control.inla = list(cmin = 0),
                  control.compute = compute)
@@ -279,6 +280,7 @@ is a function of the hyperparameters and the fixed effects together.
 Joint posterior samples of both give its posterior:
 
 ``` r
+set.seed(20261204)
 samples <- inla.posterior.sample(1000, fit_cure, seed = 20261204)
 years <- seq(0, 9.5, by = 0.1)
 population_survival <- function(sample, trt) {
@@ -374,15 +376,18 @@ fit_weibull$summary.hyperpar[, 1:5]
 Its shape is much smaller, a hazard that falls steeply, and the
 treatment now lowers the hazard of all patients, by about a third, as
 Gómez-Rubio (2020) found: the effect that the cure model gives the
-incidence moves to the latency. WAIC prefers the cure model by about 60,
-smaller being better (Watanabe 2010):
+incidence moves to the latency. DIC and WAIC prefer the cure model by
+about 62, smaller being better (Spiegelhalter et al. 2002; Watanabe
+2010):
 
 ``` r
-c("mixture cure" = fit_cure$waic$waic, Weibull = fit_weibull$waic$waic)
+criteria <- function(fits) sapply(fits, function(f) c(DIC = f$dic$dic, WAIC = f$waic$waic))
+criteria(list("mixture cure" = fit_cure, Weibull = fit_weibull))
 ```
 
-    mixture cure      Weibull 
-        770.0237     832.1626 
+         mixture cure  Weibull
+    DIC      769.2440 831.5841
+    WAIC     770.0237 832.1626
 
 ## The defective Gompertz model
 
@@ -420,6 +425,7 @@ a cure fraction. The cure fractions of the two arms, again for a man of
 average age:
 
 ``` r
+set.seed(20261204)
 samples_gompertz <- inla.posterior.sample(4000, fit_gompertz, seed = 20261204)
 gompertz_cure <- function(sample, trt) {
     lambda <- exp(sample$latent["(Intercept):1", 1] + trt * sample$latent["TRT:1", 1])
@@ -431,18 +437,19 @@ t(sapply(gompertz_cured, function(p) c(mean = mean(p), quantile(p, c(0.025, 0.97
 ```
 
                      mean      2.5%     97.5%
-    observation 0.2260131 0.1500734 0.3047967
-    interferon  0.3533922 0.2672380 0.4416966
+    observation 0.2261957 0.1502481 0.3047967
+    interferon  0.3535669 0.2680972 0.4417110
 
-They are close to the mixture model’s, and WAIC prefers the defective
-Gompertz model, with fewer parameters:
+They are close to the mixture model’s, and DIC and WAIC prefer the
+defective Gompertz model, with fewer parameters:
 
 ``` r
-c("mixture cure" = fit_cure$waic$waic, "defective Gompertz" = fit_gompertz$waic$waic)
+criteria(list("mixture cure" = fit_cure, "defective Gompertz" = fit_gompertz))
 ```
 
-          mixture cure defective Gompertz 
-              770.0237           760.2135 
+         mixture cure defective Gompertz
+    DIC      769.2440           759.8869
+    WAIC     770.0237           760.2135
 
 ## Allogeneic and autologous transplants
 
@@ -510,6 +517,7 @@ t(sapply(bmt_cured, function(p) c(mean = mean(p), quantile(p, c(0.025, 0.975))))
     autologous 0.2050869 0.1063368 0.3364411
 
 ``` r
+set.seed(20261204)
 samples_bmt <- inla.posterior.sample(1000, fit_bmt, seed = 20261204)
 years <- seq(0, 2000, by = 10)
 bmt_curves <- rbind(curve_summary(sapply(samples_bmt, population_survival, trt = 0), "allogeneic"),
@@ -568,7 +576,7 @@ str(rinla_build())
 forked <- with_rinla_fork(function(e1684, bmt) {
     vague <- list(prior = "normal", param = c(0, 0.01))
     cure_priors <- list(hyper = list(beta1 = vague, beta2 = vague))
-    compute <- list(waic = TRUE, config = TRUE)
+    compute <- list(dic = TRUE, waic = TRUE, config = TRUE)
     fits <- list(
         cure = inla(inla.surv(FAILTIME, FAILCENS, cure = cbind(1, TRT)) ~ TRT + AGE + SEX, family = "weibullsurv",
                     data = e1684, control.family = cure_priors, control.inla = list(cmin = 0),
@@ -587,33 +595,35 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff-audit"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
 The differences, official minus forked, in the log marginal likelihood,
-the WAIC, and the largest differences in the posterior means and
-standard deviations of the fixed effects and hyperparameters, in units
-of the forked build’s posterior standard deviations:
+the DIC and the WAIC, and the largest differences in the posterior means
+and standard deviations of the fixed effects and hyperparameters, in
+units of the forked build’s posterior standard deviations:
 
 ``` r
 largest <- function(a, b) max(abs(as.matrix(a[, c("mean", "sd")]) - as.matrix(b[, c("mean", "sd")])) / b$sd)
 differences <- sapply(names(official_fits), function(k) {
     a <- official_fits[[k]]
     b <- forked$fits[[k]]
-    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]), "WAIC" = a$waic$waic - b$waic$waic,
+    c("log marginal likelihood" = unname(a$mlik[1, 1] - b$mlik[1, 1]), "DIC" = a$dic$dic - b$dic$dic,
+      "WAIC" = a$waic$waic - b$waic$waic,
       "fixed effects (sd)" = largest(a$summary.fixed, b$summary.fixed),
       "hyperparameters (sd)" = largest(a$summary.hyperpar, b$summary.hyperpar))
 })
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-|                         |    cure |  weibull | gompertz |      bmt |
-|:------------------------|--------:|---------:|---------:|---------:|
-| log marginal likelihood | 3.4e+00 |  3.4e+00 | -8.7e-10 |  3.4e+00 |
-| WAIC                    | 1.4e-06 | -3.0e-07 | -6.3e-09 | -9.9e-03 |
-| fixed effects (sd)      | 9.0e-06 |  4.2e-08 |  6.9e-09 |  7.4e-03 |
-| hyperparameters (sd)    | 5.1e-06 |  2.7e-09 |  3.8e-09 |  4.8e-03 |
+|                         |     cure |  weibull | gompertz |      bmt |
+|:------------------------|---------:|---------:|---------:|---------:|
+| log marginal likelihood |  3.4e+00 |  3.4e+00 | -1.1e-08 |  3.4e+00 |
+| DIC                     | -2.2e-06 |  2.5e-07 | -4.4e-08 |  2.8e-02 |
+| WAIC                    | -2.2e-06 | -5.1e-07 | -5.8e-08 | -9.5e-03 |
+| fixed effects (sd)      |  9.2e-06 |  1.9e-08 |  7.1e-09 |  7.2e-03 |
+| hyperparameters (sd)    |  3.0e-06 |  5.3e-09 |  1.9e-09 |  4.6e-03 |
 
 The models of the E1684 data differ only in their last digits, and in
 the log marginal likelihoods of the Weibull models, which are higher by
@@ -622,9 +632,10 @@ $\lambda = 5$: the official build’s PC prior on the Weibull shape adds
 $\lambda$ where its density has $\log \lambda$ ([R-INLA bug
 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
 As refits with the official program plus one fix show, the transplant
-model differs by up to 7e-3 posterior standard deviations through the
-fix of the line searches of R-INLA’s optimiser of the hyperparameters,
-which took the maximum of a concave fit as their step ([R-INLA bug
+model differs by up to 7e-3 posterior standard deviations, and its DIC
+by 0.03, through the fix of the line searches of R-INLA’s optimiser of
+the hyperparameters, which took the maximum of a concave fit as their
+step ([R-INLA bug
 120](https://github.com/ecorecipes/r-inla/tree/fix/120-robust-line-minimum-concave)).
 
 Without `cmin = 0`, the two builds’ fits of the mixture cure model of
@@ -651,7 +662,7 @@ In this vignette we:
 5.  Showed how a Weibull model without a cure fraction moves the
     treatment’s effect to the hazard.
 6.  Fitted a defective Gompertz model, whose negative shape gives a cure
-    fraction, and compared the models with WAIC.
+    fraction, and compared the models with DIC and WAIC.
 7.  Separated the effects of two kinds of bone marrow transplant on the
     cure and on the time to death of the uncured.
 8.  Refitted the models with R-INLA’s forked build, and named the fixes
@@ -774,6 +785,15 @@ Review.” *Annual Review of Statistics and Its Application* 4 (1):
 Rustand, Denis, Janet van Niekerk, Elias Krainski, and Håvard Rue. 2026.
 *Bayesian Survival, Longitudinal, and Joint Models with INLA*. Chapman &
 Hall/CRC. <https://doi.org/10.1201/9781003646822>.
+
+</div>
+
+<div id="ref-spiegelhalter2002bayesian" class="csl-entry">
+
+Spiegelhalter, David J., Nicola G. Best, Bradley P. Carlin, and Angelika
+Van Der Linde. 2002. “Bayesian Measures of Model Complexity and Fit.”
+*Journal of the Royal Statistical Society Series B: Statistical
+Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 
 </div>
 

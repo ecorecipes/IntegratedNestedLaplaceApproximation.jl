@@ -158,10 +158,11 @@ cure_likelihood = Likelihood(Weibull; survival = true, cure = 2, beta1 = vague, 
 
 ## Fitting the model
 
-`waic` asks for the widely applicable information criterion:
+`dic` and `waic` ask for the deviance and widely applicable information
+criteria:
 
 ```{julia}
-fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, waic = true)
+fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true, waic = true)
 ```
 
 ## Results
@@ -273,7 +274,7 @@ shape and by the treatment's effect on the hazard:
 
 ```{julia}
 formula = @inlaformula(SurvivalTime(FAILTIME, FAILCENS) ~ TRT + AGE + SEX)
-fit_weibull = inla(formula, e1684; family = Likelihood(Weibull; survival = true), waic = true)
+fit_weibull = inla(formula, e1684; family = Likelihood(Weibull; survival = true), dic = true, waic = true)
 fit_weibull.summary_fixed
 ```
 
@@ -284,11 +285,14 @@ fit_weibull.summary_hyperpar
 Its shape is much smaller, a hazard that falls steeply, and the treatment
 now lowers the hazard of all patients, by about a third, as
 @gomezrubio2020bayesianinference found: the effect that the cure model
-gives the incidence moves to the latency. WAIC prefers the cure model by
-about 60, smaller being better [@watanabe2010asymptotic]:
+gives the incidence moves to the latency. DIC and WAIC prefer the cure
+model by about 62, smaller being better
+[@spiegelhalter2002bayesian; @watanabe2010asymptotic]:
 
 ```{julia}
-(mixture_cure = fit_cure.waic.waic, Weibull = fit_weibull.waic.waic)
+criteria(fits) = DataFrame(model = first.(fits), DIC = [last(f).dic.dic for f in fits],
+                           WAIC = [last(f).waic.waic for f in fits])
+criteria(["mixture cure" => fit_cure, "Weibull" => fit_weibull])
 ```
 
 ## The defective Gompertz model
@@ -303,7 +307,7 @@ time in years it is vague:
 
 ```{julia}
 gompertz = Likelihood(Gompertz; defective = true, survival = true)
-fit_gompertz = inla(formula, e1684; family = gompertz, waic = true)
+fit_gompertz = inla(formula, e1684; family = gompertz, dic = true, waic = true)
 fit_gompertz.summary_fixed
 ```
 
@@ -322,11 +326,11 @@ gompertz_cured = predict(fit_gompertz, DataFrame(TRT = [0, 1]), gompertz_cure; n
 insertcols!(gompertz_cured[:, ["mean", "q0.025", "q0.975"]], 1, :group => last.(arms))
 ```
 
-They are close to the mixture model's, and WAIC prefers the defective
-Gompertz model, with fewer parameters:
+They are close to the mixture model's, and DIC and WAIC prefer the
+defective Gompertz model, with fewer parameters:
 
 ```{julia}
-(mixture_cure = fit_cure.waic.waic, defective_Gompertz = fit_gompertz.waic.waic)
+criteria(["mixture cure" => fit_cure, "defective Gompertz" => fit_gompertz])
 ```
 
 ## Allogeneic and autologous transplants
@@ -395,13 +399,13 @@ companion package INLACompatGPL [@frost2026inlacompatgpl]:
 using INLACompatGPL
 include("../comparison.jl")
 compat = INLACompat()
-fit_cure_compat = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, waic = true,
-                       numerics = compat)
+fit_cure_compat = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true,
+                       waic = true, numerics = compat)
 comparison_table(fit_cure, fit_cure_compat, "cure")
 ```
 
 ```{julia}
-fit_gompertz_compat = inla(formula, e1684; family = gompertz, waic = true, numerics = compat)
+fit_gompertz_compat = inla(formula, e1684; family = gompertz, dic = true, waic = true, numerics = compat)
 comparison_table(fit_gompertz, fit_gompertz_compat, "gompertz")
 ```
 
@@ -410,18 +414,20 @@ fit_bmt_compat = inla(@inlaformula(y ~ TRT), bmt; family = cure_likelihood, cmin
 comparison_table(fit_bmt, fit_bmt_compat, "bmt")
 ```
 
-`INLACompat()` reproduces the forked build's fits bit for bit, with their
-WAIC, and that of the Weibull model without a cure fraction too. The
-official build differs from the forked one by up to 7e-3 posterior
-standard deviations, in the transplant model, and its log marginal
-likelihoods of the Weibull models are 3.39 higher, through fixes that the
-R vignette's section "Official and forked R-INLA" names. The default
-numerics differ from R-INLA by up to 0.035 posterior standard deviations,
-in the upper tails of the marginals of the mixture cure models'
-hyperparameters, and by less than 1e-3 for the other models. Their log
-marginal likelihoods are 1.3 above R-INLA's for the mixture cure models,
-with three hyperparameters, and 0.39 below for the others, as R-INLA's
-estimate includes an offset that depends on its integration design (see
+`INLACompat()` reproduces the forked build's fits bit for bit, with
+their DIC and WAIC, and that of the Weibull model without a cure
+fraction too. The official build differs from the forked one by up to
+7e-3 posterior standard deviations, in the transplant model, and its log
+marginal likelihoods of the Weibull models are 3.39 higher, through
+fixes that the R vignette's section "Official and forked R-INLA" names.
+The default numerics differ from R-INLA by up to 0.035 posterior
+standard deviations, in the upper tails of the marginals of the mixture
+cure models' hyperparameters, and by less than 1e-3 for the other
+models, and their DIC and WAIC by less than 0.03. Their log marginal
+likelihoods are 1.3 above R-INLA's for the mixture cure models, with
+three hyperparameters, and 0.38 to 0.39 below for the others, as
+R-INLA's estimate includes an offset that depends on its integration
+design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -439,7 +445,7 @@ In this vignette we:
 5. Showed how a Weibull model without a cure fraction moves the
    treatment's effect to the hazard.
 6. Fitted a defective Gompertz model, whose negative shape gives a cure
-   fraction, and compared the models with WAIC.
+   fraction, and compared the models with DIC and WAIC.
 7. Separated the effects of two kinds of bone marrow transplant on the
    cure and on the time to death of the uncured.
 8. Compared the fits with R-INLA's official and forked builds.
