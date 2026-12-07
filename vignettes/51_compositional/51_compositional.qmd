@@ -189,7 +189,7 @@ filter(:x => in((-0.5, 0.0, 0.5)), fitted)
 
 As $x$ grows from $-0.5$ to 0.5, the share of the second part rises
 from about 3% to about 63%, that of the third falls from about 90% to
-about 14%, and that of the first rises to about 26% and then falls a
+about 14%, and that of the first rises to about 25% and then falls a
 little (@fig-compositions).
 
 ```{julia}
@@ -221,7 +221,7 @@ comparison_table(fit, fit_compat, "compositional")
 
 `INLACompat()` reproduces the forked build's fit bit for bit, the
 coefficients' posteriors too. The official build differs from it by less
-than 1e-6 posterior standard deviations, through the fix that the R
+than 4e-5 posterior standard deviations, through the fixes that the R
 vignette's section "Official and forked R-INLA" names. The default
 numerics differ by less than 0.02 posterior standard deviations, and
 their log marginal likelihood is 1.29 above R-INLA's, whose estimate
