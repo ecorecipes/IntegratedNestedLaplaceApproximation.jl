@@ -370,23 +370,24 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 0a32e95 (build tag
-`26.11.21+fixes-0a32e95`), whose code is that of 2452d8f, the head of
+program here is that of `fixes` at 8a9f5a1 (build tag
+`26.11.21+fixes-8a9f5a1`), whose code is that of cb2365a, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
 125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
-3a8d374 128, 4f38f9e 132 and 0a32e95 131, all in the program's C code
-only). The goldens below were written with the program of 0200c03, which
-differs from 0a32e95's only in 118 to 132 and 003's rest
+3a8d374 128, 4f38f9e 132, 0a32e95 131 and 8a9f5a1 134, all in the
+program's C code only). The goldens below were written with the program of
+0200c03, which differs from 8a9f5a1's only in 118 to 129, 131, 132, 134
+and 003's rest
 (`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
 d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
 18 that 126 and 127 change and the five they add with 80a32a9's, the two
 that 003's rest changes and the one it adds with dfb9368's, the one
-that 129 adds with 515ff58's, and the 111 that 131 changes and the two
-it adds with 01dfdd1's and 0a32e95's, whose machine code is the same;
-below),
+that 129 adds with 515ff58's, the 111 that 131 changes and the two it
+adds with 01dfdd1's and 0a32e95's, whose machine code is the same, and the
+one that 134 adds with 8a9f5a1's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1357,3 +1358,53 @@ test/reference/build_inla/build.sh install check
   as R writes them (`ini_latent`): the documented example's fits, whose
   bounds come from eigenvalues, are then R-INLA's bit for bit, where they
   differed by 5e-4 from the first evaluation.
+
+* **134** (the Newton iterations for the latent mode stopped below
+  `tolerance.step` only, and ended as diverging where a step was 4 times
+  the previous one: below their rounding floor the steps never reach the
+  tolerance, their rounding noise ended the iterations, and the trust
+  region's damped approximation, whose mode is not the posterior's, was
+  kept): `fix/134-newton-tolerance-below-rounding-floor` (9341e2976, one
+  commit on b696fc7), on `fixes` as 8a9f5a1 (adapted to 125's floored
+  steps; FORK.md in cb2365a), built incrementally from 0a32e95's tree
+  (0a32e95's program kept). The iterations now stop where steps below
+  1e-7 (1 + max|x|) no longer shrink, or shrink so slowly that what remains
+  is below that too: ExactNumerics' rule (`rounding_floor`), with its
+  constants. Machine code (0a32e95 against 8a9f5a1): 5,362 functions
+  identical; `GMRFLib_init_GMRF_approximation_store__intern` alone differs
+  in its floating-point operations; 26 others differ in the line numbers
+  they pass to their error messages (6 lines further down), and 15 in the
+  placement of their data. Reproducers (134's, and with the constant
+  clock): poisson_iid_rw1's model with `tolerance.step` 1e-14 and 1e-16
+  gives the default fit's log marginal likelihood, −52.32843, where
+  0a32e95's program gave −97.32 and −176.58 (with 1e-6 to 1e-12 the two
+  programs are bit-identical); vignette 60's `inla.rerun()` of the robins
+  fit (three SPDE fields, 2535 latent nodes, steps of 2e-9 to 1e-8 at the
+  floor) takes 42 s and ends at a log posterior of −33407.48 at the mode
+  (the fit's −33408.31), where it had not ended after 20 minutes; the
+  reproducer's linear trend and rw2 on 100 times (steps of about 1e-9 at the
+  floor) reruns to the fit's log marginal likelihood (−205.4533 for
+  −205.4530), where the official program's rerun gives −210.12.
+  * The golden survey, all 170 scripts with 8a9f5a1's program
+    (`build-inla-fixes/goldens-8a9f5a1`, 1.1 hours): no golden changes.
+    562 of the 570 goldens are bit-identical to those here; the other 8
+    differ only where they differ from run to run, their fits
+    bit-identical: the random draws of `bru_api_predict`,
+    `bru_diagnostics_lgcp`, `joint_predict_*`, `marginal_utilities` and
+    `selection`, and `latent_2diid`'s `ID` column of the 2diid's second
+    half, which holds values such as 2.1e-314 that change from run to run
+    (main's kept for all). The probe (part 3 of
+    the fix's specification: INLACompat with the rule, a full run of the
+    suite) predicted none: the rule fired only in the refit of a joint
+    model that no golden holds (1,185 latent nodes, steps of 2e-9 to 7e-9).
+  * A new golden, `compat_newton_floor` (all reruns' noise 0):
+    poisson_iid_rw1's model with `tolerance.step` 1e-14 and 1e-16, and
+    `inla.rerun()` of a linear trend and an rw2 on the same 100 times
+    (Poisson counts), whose steps settle at about 1e-9: the rw2's null
+    space holds the trend.
+
+  The package's INLACompat follows: `compat_newton_mode` and the CHOLMOD
+  path take `rounding_floor`, now one rule for both numerics, on the
+  iterate before the step and ahead of the divergence test. With the
+  companion `compat_newton_floor` agrees bit for bit, without a recovery;
+  with the rule off its fits take the damped approximation and differ.
