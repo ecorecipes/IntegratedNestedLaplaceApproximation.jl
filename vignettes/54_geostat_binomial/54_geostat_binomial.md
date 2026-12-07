@@ -572,7 +572,7 @@ excursion functions differ by up to 0.19, and the excursions package’s
 set has 34 cells, which hold the 26 found here: as the R vignette shows
 by sampling, excursions 2.5.11 moves QC’s levels by variances that, for
 these rows, are not those of the Gaussian approximation, and its set is
-too large.
+too large. Its development version, 2.5.11.9000, finds the 26 cells.
 
 ## Summary
 
