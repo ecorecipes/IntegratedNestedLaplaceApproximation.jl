@@ -84,13 +84,16 @@ first(columbus, 3)
 The neighbours are those of Anselin's original contiguities, given as
 pairs $i < j$. The weights $W$ are row-standardised: $W_{ij} = 1/n_i$ if
 $j$ is one of the $n_i$ neighbours of $i$, so that $Wy$ is the average
-of the neighbours' values.
+of the neighbours' values. Dividing a sparse matrix by a vector stores
+all its $n^2$ entries, zeros included, and `SLM` treats every stored
+entry as an edge of the model's graph, as R-INLA does; `dropzeros` keeps
+only the neighbours, as R's `C / rowSums(C)` does.
 
 ```{julia}
 edges = CSV.read("columbus_graph.csv", DataFrame)
 C = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
 neighbours = vec(sum(C; dims = 2))
-W = C ./ neighbours
+W = dropzeros(C ./ neighbours)
 describe(DataFrame(neighbours = neighbours), :min, :q25, :median, :mean, :q75, :max)
 ```
 
@@ -144,10 +147,12 @@ The `SLM` model already holds the errors $\varepsilon$, so the
 observations are the latent $\mathbf{x}$ plus noise of a fixed and
 negligible variance: a Gaussian likelihood with precision $e^{10}$, a
 standard deviation of 0.007 against the crime rates' 16.6.
-@bivand2014approximate fix the precision at $e^{25}$ for data on the
-log scale, but for crime rates of tens such a precision makes the
-search for the latent field's mode, and the marginal likelihood, fail:
-the error grows with the precision.
+@bivand2014approximate fix the precision at $e^{25}$ for data on the log
+scale. For crime rates of tens $e^{25}$ is too large: the error model's
+fit loses digits, in this package and in R-INLA alike, and R-INLA's
+official build gets the marginal likelihood wrong, by an error that
+grows in proportion to the precision, and with it the posterior of
+$\rho$ (see the R vignette's section "Official and forked R-INLA").
 
 ```{julia}
 negligible_noise = Likelihood(Normal; precision = (initial = 10.0, fixed = true));
@@ -320,10 +325,11 @@ Housing value's total impact is $-0.46$.
 impacts(fit_sdm, 5)
 ```
 
-The Durbin model gives income a larger indirect impact, $-1.47$,
+The Durbin model gives income a larger indirect impact, $-1.48$,
 through the neighbours' income as well as their crime, but with a 95%
-interval that reaches 0. Housing value's indirect impact, 0.23, is of
-uncertain sign, and its total impact is near 0.
+interval, from $-3.0$ to $-0.04$, that nearly reaches 0. Housing
+value's indirect impact, 0.24, is of uncertain sign, and its total
+impact is near 0.
 
 ## Comparison with R-INLA
 
@@ -342,21 +348,22 @@ fit_sem_compat = inla(@inlaformula(CRIME ~ INC + HOVAL + f(idx, error_model)), c
 comparison_table(fit_sem, fit_sem_compat, "sem")
 ```
 
-`INLACompat()` reproduces the forked build's linear regression bit for
-bit, and its fits of the three `slm` models to within 0.08 posterior
-standard deviations. R-INLA computes the `slm` model's matrices, such as
-$W^\top W$, with R's Matrix package; with row-standardised weights such
-as 1/3 and 1/7, the last bits of their sums depend on the order of the
-terms, which `INLACompat()` does not reproduce here, and the optimiser
-then stops at a slightly different mode. With weights that binary
-fractions represent exactly, such as the contiguities themselves, its
-fits are R-INLA's bit for bit. The official and forked builds agree to
-within $6 \times 10^{-4}$ posterior standard deviations (see the R
-vignette's section "Official and forked R-INLA"). The default numerics
-agree with the forked build to within 0.03 posterior standard
-deviations; their log marginal likelihoods differ from R-INLA's by 0.4
-to 0.5, as R-INLA's integration estimate carries an offset that depends
-on its integration design (see
+`INLACompat()` reproduces the forked build's fits of the regression and
+the three `slm` models bit for bit. It needs the same graph as R-INLA:
+with the stored zeros of `C ./ neighbours`, without `dropzeros`, the
+factorisation rounds otherwise, and the optimiser carries the difference
+in the last digits to $8 \times 10^{-4}$ posterior standard deviations
+in the lag model. The official build's log marginal likelihoods of the
+`slm` models are 0.05 below the forked build's, and its posterior means
+and standard deviations differ by up to $8 \times 10^{-3}$ posterior
+standard deviations, almost all from a bug of R-INLA's log posterior of
+the hyperparameters for all-Gaussian data, whose error grows with the
+observations' precision (see the R vignette's section "Official and
+forked R-INLA"). The default numerics agree with the forked build to
+within 0.02 posterior standard deviations; their log marginal
+likelihoods differ from R-INLA's by 0.38 to 0.45, as R-INLA's
+integration estimate carries an offset that depends on its integration
+design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -71,7 +71,8 @@ library(sf)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -176,10 +177,13 @@ The `slm` model already holds the errors $\varepsilon$, so the
 observations are the latent $\mathbf{x}$ plus noise of a fixed and
 negligible variance: a Gaussian likelihood with precision $e^{10}$, a
 standard deviation of 0.007 against the crime rates’ 16.6. Bivand et al.
-(2014) fix the precision at $e^{25}$ for data on the log scale, but for
-crime rates of tens such a precision makes the search for the latent
-field’s mode, and the marginal likelihood, fail: the error grows with
-the precision.
+(2014) fix the precision at $e^{25}$ for data on the log scale. For
+crime rates of tens $e^{25}$ is too large: R-INLA’s official build then
+gets the marginal likelihood wrong, by an error that grows in proportion
+to the precision, and with it the posterior of $\rho$ (see the section
+“Official and forked R-INLA”), and even the forked build, which fixes
+that bug, loses digits in the error model’s fit. At $e^{10}$ the
+official build’s log marginal likelihoods are 0.05 too low.
 
 ``` r
 negligible_noise <- list(hyper = list(prec = list(initial = 10, fixed = TRUE)))
@@ -202,7 +206,7 @@ summary(fit_slm)
 ```
 
     Time used:
-        Pre = 0.661, Running = 0.628, Post = 0.058, Total = 1.35 
+        Pre = 0.588, Running = 0.662, Post = 0.0795, Total = 1.33 
     Random effects:
       Name    Model
         idx SLM model
@@ -489,7 +493,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -519,19 +523,70 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 
 |  | log marginal likelihood | fixed effects (sd) | coefficients (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|---:|
-| regression | 3.0e-04 | 4.1e-06 | — | 5.4e-05 |
-| sem | 8.8e-04 | 3.6e-05 | — | 2.0e-04 |
-| slm | -3.7e-04 | — | 1.8e-05 | 1.1e-04 |
-| sdm | -2.7e-04 | — | 8.0e-05 | 5.6e-04 |
+| regression | 3.4e-03 | 7.6e-04 | — | 8.2e-05 |
+| sem | -4.7e-02 | 4.6e-03 | — | 7.7e-03 |
+| slm | -4.6e-02 | — | 2.7e-03 | 2.7e-03 |
+| sdm | -4.6e-02 | — | 5.0e-03 | 3.4e-03 |
 
-The two builds agree to within $6 \times 10^{-4}$ posterior standard
-deviations, and within $9 \times 10^{-4}$ in the log marginal
-likelihood. A build of the official program with the fix of a single bug
-gives the forked build’s fits exactly: R-INLA corrects the standard
-deviations of the hyperparameters’ posterior for its skewness by
-evaluating it on either side of the mode, but starts the second
-evaluation from the latent field of the first ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+The official build’s log marginal likelihoods of the three `slm` models
+are 0.05 below the forked build’s, and the posterior means and standard
+deviations differ by up to $8 \times 10^{-3}$ posterior standard
+deviations. Fits with the official program plus a single fix show which
+fixes explain the differences:
+
+- the fix of the log posterior of the hyperparameters for all-Gaussian
+  data explains almost all of them. R-INLA took it from an expansion of
+  the likelihood whose terms, about $\kappa \sum_i y_i^2 / 2$ for the
+  observations’ precision $\kappa$, cancel, and whose constants come
+  from a difference quotient with a fixed step, so that its error grows
+  in proportion to $\kappa$ ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+- the fix of the skewness correction of the hyperparameters’ standard
+  deviations explains the rest, under $10^{-3}$ in the log marginal
+  likelihoods and in posterior standard deviations. R-INLA corrects them
+  by evaluating the posterior on either side of the mode, but starts the
+  second evaluation from the latent field of the first ([R-INLA bug
+  123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+At the precision $e^{25}$ of Bivand et al. (2014), the official build’s
+fit of the lag model is far off, while the forked build’s hardly
+changes:
+
+``` r
+lag_model_at <- function(log_precision, columbus, W, covariates, rho_prior) {
+    library(Matrix)
+    inla(CRIME ~ -1 + f(idx, model = "slm", hyper = rho_prior,
+                        args.slm = list(rho.min = -1, rho.max = 1, W = W, X = covariates,
+                                        Q.beta = Diagonal(3, 1e-4))),
+         data = columbus, control.family = list(hyper = list(prec = list(initial = log_precision, fixed = TRUE))))
+}
+data_args <- list(columbus = columbus, W = W, covariates = covariates, rho_prior = rho_prior)
+at_25 <- list(official = do.call(lag_model_at, c(list(25), data_args)),
+              forked = do.call(with_rinla_fork, c(list(lag_model_at, 25), data_args)))
+rho_summary <- function(fit) {
+    h <- fit$summary.hyperpar["Rho for idx", ]
+    sprintf("%.3f (%.3f)", 2 * h$mean - 1, 2 * h$sd)
+}
+lag_fits <- list(official_fits$slm, forked$fits$slm, at_25$official, at_25$forked)
+knitr::kable(data.frame(precision = rep(c("$e^{10}$", "$e^{25}$"), each = 2),
+                        build = rep(c("official", "forked"), 2),
+                        mlik = sprintf("%.2f", sapply(lag_fits, function(fit) fit$mlik[1, 1])),
+                        rho = sapply(lag_fits, rho_summary)),
+             col.names = c("precision", "build", "log marginal likelihood", "$\\rho$, mean (sd)"),
+             align = "llrr")
+```
+
+| precision | build    | log marginal likelihood | $\rho$, mean (sd) |
+|:----------|:---------|------------------------:|------------------:|
+| $e^{10}$  | official |                 -218.01 |     0.390 (0.124) |
+| $e^{10}$  | forked   |                 -217.96 |     0.390 (0.124) |
+| $e^{25}$  | official |              -151169.80 |     0.546 (0.033) |
+| $e^{25}$  | forked   |                 -217.96 |     0.390 (0.124) |
+
+At $e^{25}$ the official build’s log marginal likelihood is off by
+$1.5 \times 10^5$, $e^{15}$ times its error at $e^{10}$, and its
+posterior of $\rho$ is centred at 0.55, with a quarter of the right
+standard deviation.
 
 ## Summary
 

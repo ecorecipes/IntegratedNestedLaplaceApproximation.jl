@@ -95,13 +95,16 @@ first(columbus, 3)
 The neighbours are those of Anselin’s original contiguities, given as
 pairs $i < j$. The weights $W$ are row-standardised: $W_{ij} = 1/n_i$ if
 $j$ is one of the $n_i$ neighbours of $i$, so that $Wy$ is the average
-of the neighbours’ values.
+of the neighbours’ values. Dividing a sparse matrix by a vector stores
+all its $n^2$ entries, zeros included, and `SLM` treats every stored
+entry as an edge of the model’s graph, as R-INLA does; `dropzeros` keeps
+only the neighbours, as R’s `C / rowSums(C)` does.
 
 ``` julia
 edges = CSV.read("columbus_graph.csv", DataFrame)
 C = sparse(vcat(edges.i, edges.j), vcat(edges.j, edges.i), 1.0, n, n)
 neighbours = vec(sum(C; dims = 2))
-W = C ./ neighbours
+W = dropzeros(C ./ neighbours)
 describe(DataFrame(neighbours = neighbours), :min, :q25, :median, :mean, :q75, :max)
 ```
 
@@ -175,10 +178,12 @@ The `SLM` model already holds the errors $\varepsilon$, so the
 observations are the latent $\mathbf{x}$ plus noise of a fixed and
 negligible variance: a Gaussian likelihood with precision $e^{10}$, a
 standard deviation of 0.007 against the crime rates’ 16.6. Bivand et al.
-(2014) fix the precision at $e^{25}$ for data on the log scale, but for
-crime rates of tens such a precision makes the search for the latent
-field’s mode, and the marginal likelihood, fail: the error grows with
-the precision.
+(2014) fix the precision at $e^{25}$ for data on the log scale. For
+crime rates of tens $e^{25}$ is too large: the error model’s fit loses
+digits, in this package and in R-INLA alike, and R-INLA’s official build
+gets the marginal likelihood wrong, by an error that grows in proportion
+to the precision, and with it the posterior of $\rho$ (see the R
+vignette’s section “Official and forked R-INLA”).
 
 ``` julia
 negligible_noise = Likelihood(Normal; precision = (initial = 10.0, fixed = true));
@@ -206,11 +211,11 @@ fit_slm = inla(@inlaformula(CRIME ~ -1 + f(idx, lag_model)), columbus; family = 
     Hyperparameters:
      Row │ name               mean        sd          0.025quant  0.5quant    0.97 ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Precision for idx  0.00991974  0.00205743  0.00643251  0.00974032    0. ⋯
-       2 │ Rho for idx        0.694922    0.0619817   0.565674    0.69786       0.
+       1 │ Precision for idx  0.00991976  0.00205743  0.00643253  0.00974033   0.0 ⋯
+       2 │ Rho for idx        0.694922    0.0619821   0.565672    0.697861     0.8
                                                                    2 columns omitted
 
-    log marginal likelihood: -217.51745952401689 (integration), -217.54763015014686 (Gaussian)
+    log marginal likelihood: -217.5174581600293 (integration), -217.54762271938225 (Gaussian)
 
 ## Results
 
@@ -225,12 +230,12 @@ fit_slm.summary_random["idx"][(n + 1):(n + 3), 2:7]
 
 <div><div style = "float: left;"><span>3×6 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row |      mean |       sd | 0.025quant |  0.5quant | 0.975quant |      mode |
-|----:|----------:|---------:|-----------:|----------:|-----------:|----------:|
-|     |   Float64 |  Float64 |    Float64 |   Float64 |    Float64 |   Float64 |
-|   1 |   47.3897 |   7.7798 |    32.0167 |   47.3209 |    63.7798 |    47.435 |
-|   2 |  -1.08492 |  0.33897 |   -1.75988 |  -1.08264 |  -0.424423 |  -1.07924 |
-|   3 | -0.269488 | 0.092915 |  -0.452283 | -0.269484 |  -0.086716 | -0.269475 |
+| Row |      mean |        sd | 0.025quant |  0.5quant | 0.975quant |      mode |
+|----:|----------:|----------:|-----------:|----------:|-----------:|----------:|
+|     |   Float64 |   Float64 |    Float64 |   Float64 |    Float64 |   Float64 |
+|   1 |   47.3895 |    7.7798 |    32.0166 |   47.3206 |    63.7797 |   47.4347 |
+|   2 |  -1.08492 |   0.33897 |   -1.75987 |  -1.08263 |  -0.424418 |  -1.07923 |
+|   3 | -0.269488 | 0.0929151 |  -0.452283 | -0.269484 | -0.0867159 | -0.269475 |
 
 </div>
 
@@ -251,7 +256,7 @@ m = rho_marginal(fit_slm)
 (mean = mean(m), sd = std(m), q025 = quantile(m, 0.025), median = quantile(m, 0.5), q975 = quantile(m, 0.975))
 ```
 
-    (mean = 0.3898442181052335, sd = 0.12396340599458237, q025 = 0.13134808407410858, median = 0.39572052654784295, q975 = 0.6140244112298994)
+    (mean = 0.3898443672084534, sd = 0.1239642276996269, q025 = 0.1313437072667345, median = 0.39572191945833923, q975 = 0.614023354916224)
 
 The spatial autocorrelation $\rho$ has a posterior mean of 0.39, with a
 95% credible interval from 0.13 to 0.61: a neighbourhood’s crime rate
@@ -352,7 +357,7 @@ The log marginal likelihoods compare the four models:
  SDM = fit_sdm.mlik.integration)
 ```
 
-    (regression = -219.9191752750905, SEM = -217.37261755617666, SLM = -217.51745952401689, SDM = -227.8482779365091)
+    (regression = -219.9191752750905, SEM = -217.37261753887833, SLM = -217.5174581600293, SDM = -227.8482779200093)
 
 The error and lag models have the largest marginal likelihoods, 2.5
 above the regression’s. The Durbin model’s is about 10 lower: the data
@@ -407,12 +412,12 @@ impacts(fit_slm, 3)
 | Row | covariate | impact   |      mean |      q025 |       q975 |
 |----:|:----------|:---------|----------:|----------:|-----------:|
 |     | String    | String   |   Float64 |   Float64 |    Float64 |
-|   1 | INC       | direct   |  -1.14025 |  -1.79981 |  -0.479668 |
-|   2 | INC       | indirect | -0.665882 |  -1.41415 |  -0.182744 |
-|   3 | INC       | total    |  -1.80613 |  -2.91791 |  -0.838039 |
-|   4 | HOVAL     | direct   | -0.280848 | -0.468292 | -0.0857925 |
-|   5 | HOVAL     | indirect | -0.176336 | -0.477417 | -0.0248391 |
-|   6 | HOVAL     | total    | -0.457184 | -0.879981 |  -0.126784 |
+|   1 | INC       | direct   |    -1.139 |  -1.78958 |   -0.46216 |
+|   2 | INC       | indirect | -0.670176 |  -1.49905 |  -0.174424 |
+|   3 | INC       | total    |  -1.80917 |  -2.92451 |  -0.792086 |
+|   4 | HOVAL     | direct   | -0.282844 | -0.476266 | -0.0922183 |
+|   5 | HOVAL     | indirect | -0.176278 | -0.459868 | -0.0281602 |
+|   6 | HOVAL     | total    | -0.459122 | -0.874477 |  -0.142946 |
 
 </div>
 
@@ -432,19 +437,19 @@ impacts(fit_sdm, 5)
 | Row | covariate | impact   |       mean |      q025 |       q975 |
 |----:|:----------|:---------|-----------:|----------:|-----------:|
 |     | String    | String   |    Float64 |   Float64 |    Float64 |
-|   1 | INC       | direct   |   -1.04033 |  -1.73408 |  -0.372527 |
-|   2 | INC       | indirect |   -1.46546 |  -2.98724 | 0.00322298 |
-|   3 | INC       | total    |   -2.50579 |  -4.10806 |  -0.983588 |
-|   4 | HOVAL     | direct   |   -0.28516 | -0.481178 | -0.0895646 |
-|   5 | HOVAL     | indirect |   0.230627 | -0.344485 |   0.839505 |
-|   6 | HOVAL     | total    | -0.0545329 | -0.701087 |   0.612128 |
+|   1 | INC       | direct   |   -1.04925 |  -1.71072 |  -0.359087 |
+|   2 | INC       | indirect |   -1.48203 |   -3.0035 |  -0.036541 |
+|   3 | INC       | total    |   -2.53127 |  -4.08767 |   -1.03171 |
+|   4 | HOVAL     | direct   |  -0.283686 | -0.475926 | -0.0956407 |
+|   5 | HOVAL     | indirect |   0.236971 | -0.328584 |   0.849903 |
+|   6 | HOVAL     | total    | -0.0467147 | -0.677898 |   0.620112 |
 
 </div>
 
-The Durbin model gives income a larger indirect impact, $-1.47$, through
-the neighbours’ income as well as their crime, but with a 95% interval
-that reaches 0. Housing value’s indirect impact, 0.23, is of uncertain
-sign, and its total impact is near 0.
+The Durbin model gives income a larger indirect impact, $-1.48$, through
+the neighbours’ income as well as their crime, but with a 95% interval,
+from $-3.0$ to $-0.04$, that nearly reaches 0. Housing value’s indirect
+impact, 0.24, is of uncertain sign, and its total impact is near 0.
 
 ## Comparison with R-INLA
 
@@ -465,28 +470,29 @@ comparison_table(fit_sem, fit_sem_compat, "sem")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 60.724 (6.33) | 60.718 (6.318) | 60.748 (6.29) | 60.748 (6.29) |
-| INC | -0.98467 (0.3819) | -0.98409 (0.3827) | -0.98609 (0.3817) | -0.98611 (0.3817) |
-| HOVAL | -0.30622 (0.095) | -0.30622 (0.09511) | -0.30617 (0.09494) | -0.30617 (0.09495) |
-| Precision for idx | 0.009942 (0.002098) | 0.0099415 (0.002076) | 0.0099319 (0.002083) | 0.0099322 (0.002083) |
-| Rho for idx | 0.76592 (0.07697) | 0.76625 (0.07448) | 0.76605 (0.07698) | 0.76606 (0.07697) |
-| log marginal likelihood | -217.37 | -217.87 | -217.87 | -217.87 |
+| (Intercept) | 60.724 (6.33) | 60.723 (6.303) | 60.748 (6.29) | 60.723 (6.303) |
+| INC | -0.98467 (0.3819) | -0.98434 (0.382) | -0.98609 (0.3817) | -0.98434 (0.382) |
+| HOVAL | -0.30622 (0.095) | -0.30623 (0.09502) | -0.30617 (0.09494) | -0.30623 (0.09502) |
+| Precision for idx | 0.009942 (0.002098) | 0.0099433 (0.002099) | 0.0099319 (0.002083) | 0.0099433 (0.002099) |
+| Rho for idx | 0.76592 (0.07697) | 0.76593 (0.07706) | 0.76605 (0.07698) | 0.76593 (0.07706) |
+| log marginal likelihood | -217.37 | -217.82 | -217.87 | -217.82 |
 
-`INLACompat()` reproduces the forked build’s linear regression bit for
-bit, and its fits of the three `slm` models to within 0.08 posterior
-standard deviations. R-INLA computes the `slm` model’s matrices, such as
-$W^\top W$, with R’s Matrix package; with row-standardised weights such
-as 1/3 and 1/7, the last bits of their sums depend on the order of the
-terms, which `INLACompat()` does not reproduce here, and the optimiser
-then stops at a slightly different mode. With weights that binary
-fractions represent exactly, such as the contiguities themselves, its
-fits are R-INLA’s bit for bit. The official and forked builds agree to
-within $6 \times 10^{-4}$ posterior standard deviations (see the R
-vignette’s section “Official and forked R-INLA”). The default numerics
-agree with the forked build to within 0.03 posterior standard
-deviations; their log marginal likelihoods differ from R-INLA’s by 0.4
-to 0.5, as R-INLA’s integration estimate carries an offset that depends
-on its integration design (see [numerics and
+`INLACompat()` reproduces the forked build’s fits of the regression and
+the three `slm` models bit for bit. It needs the same graph as R-INLA:
+with the stored zeros of `C ./ neighbours`, without `dropzeros`, the
+factorisation rounds otherwise, and the optimiser carries the difference
+in the last digits to $8 \times 10^{-4}$ posterior standard deviations
+in the lag model. The official build’s log marginal likelihoods of the
+`slm` models are 0.05 below the forked build’s, and its posterior means
+and standard deviations differ by up to $8 \times 10^{-3}$ posterior
+standard deviations, almost all from a bug of R-INLA’s log posterior of
+the hyperparameters for all-Gaussian data, whose error grows with the
+observations’ precision (see the R vignette’s section “Official and
+forked R-INLA”). The default numerics agree with the forked build to
+within 0.02 posterior standard deviations; their log marginal
+likelihoods differ from R-INLA’s by 0.38 to 0.45, as R-INLA’s
+integration estimate carries an offset that depends on its integration
+design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
