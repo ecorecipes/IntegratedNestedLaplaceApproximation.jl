@@ -164,13 +164,13 @@ fit_09 = car_fit(0.9)
        1 │ Precision for idx  9.54361  3.30678     4.96536    8.9391     17.6548   ⋯
                                                                     1 column omitted
 
-    log marginal likelihood: -234.925199806087 (integration), -234.93932941947742 (Gaussian)
+    log marginal likelihood: -234.92519980608697 (integration), -234.93932941947648 (Gaussian)
 
 ``` julia
 car_mlik(fit_09, 0.9)
 ```
 
-    -239.569167500122
+    -239.56916750012198
 
 ## Bayesian model averaging
 
@@ -188,12 +188,16 @@ bma = AveragedFits(car_fit, rho; mlik = car_mlik)
 ```
 
     AveragedFits over 99 values of the parameter in [0.5, 0.994949494949495]
-    Parameter: mean 0.8802849428555364, sd 0.10327873150725637
-    log marginal likelihood: -240.94212458213394
+    Parameter: mean 0.8802849428555374, sd 0.10327873150725629
+    log marginal likelihood: -240.9421245821339
     Fixed effects (mixture means and sds):
      Row │ name         mean       sd       
     ─────┼──────────────────────────────────
        1 │ (Intercept)  0.0318843  0.108421
+    Hyperparameters (mixture means and sds):
+     Row │ name               mean     sd      
+    ─────┼─────────────────────────────────────
+       1 │ Precision for idx  9.78252  3.72203
 
 The posterior of $\rho$ is a `GridMarginal`, the density through the log
 posterior at the values, interpolated by a cubic spline and normalised:
@@ -202,7 +206,7 @@ posterior at the values, interpolated by a cubic spline and normalised:
 summarise(bma.parameter)
 ```
 
-    (mean = 0.8802849428555364, sd = 0.10327873150725637, quant0_025 = 0.5990418933263454, quant0_25 = 0.8329418921350844, quant0_5 = 0.9123410095049098, quant0_75 = 0.9582431782622028, quant0_975 = 0.9907123953470434)
+    (mean = 0.8802849428555374, sd = 0.10327873150725629, quant0_025 = 0.5990418933263455, quant0_25 = 0.8329418921350853, quant0_5 = 0.9123410095049103, quant0_75 = 0.9582431782622038, quant0_975 = 0.9907123953470434)
 
 The other parameters’ posteriors are the mixtures of the conditional
 ones, whose summaries are the mixtures’ means and standard deviations,
