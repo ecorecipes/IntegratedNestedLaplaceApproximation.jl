@@ -10,9 +10,9 @@ Since 0.1.0 the package also covers three more R packages:
 
 Each is written from its papers and documentation. AR(1) gains R-INLA's mean
 hyperparameter. A failure in a fit is never silent. Under `INLACompat` the
-package follows R-INLA with its fork's fixes 125 to 129, 131 and 132. The test suite is
-bit for bit on macOS arm64 and within tolerances elsewhere, and Linux now
-gates CI.
+package follows R-INLA with its fork's fixes 125 to 129, 131, 132 and 134.
+The test suite is bit for bit on macOS arm64 and within tolerances
+elsewhere, and Linux now gates CI.
 
 ### Added
 
@@ -258,8 +258,8 @@ gates CI.
 
 ### R-INLA's fixes under `INLACompat`
 
-- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131 and
-  132, and the rest of 003, bit for bit.** The package fixes these bugs under both
+- **`INLACompat` follows R-INLA with its fork's fixes 125 to 129, 131, 132
+  and 134, and the rest of 003, bit for bit.** The package fixes these bugs under both
   numerics, and the goldens come from R-INLA with the fixes. [Upstream bugs
   and fixes](docs/src/upstream_fixes.md) lists every fix with its branch:
 
@@ -299,6 +299,14 @@ gates CI.
   - [`fix/132-cgeneric-mean-before-precision-abort`](https://github.com/ecorecipes/r-inla/tree/fix/132-cgeneric-mean-before-precision-abort):
     with `internal.opt = FALSE`, R-INLA aborted on every `cgeneric` model.
     The package's `UserLatent` has no counterpart, and no results change.
+  - [`fix/134-newton-tolerance-below-rounding-floor`](https://github.com/ecorecipes/r-inla/tree/fix/134-newton-tolerance-below-rounding-floor):
+    the Newton iterations for the latent mode stop at their rounding floor,
+    where their steps no longer shrink, by the rule that `ExactNumerics`
+    already used. With a tolerance below the floor, as `refit`'s 10⁻¹⁰ (R's
+    `inla.rerun`) for a field of a few thousand nodes or a joint model, R-INLA
+    ended them as diverging and kept its trust region's damped
+    approximation, whose mode is not the posterior's. Fits whose iterations
+    reach their tolerance do not change.
   - [`fix/003-tweedie-series-drops-largest-terms`](https://github.com/ecorecipes/r-inla/tree/fix/003-tweedie-series-drops-largest-terms),
     amended: the tweedie series searches for its lower bound from its
     largest term. For small observations it could still leave out the

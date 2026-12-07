@@ -256,6 +256,10 @@ and the constrained mean of each iteration in R-INLA's order, and
 expansion at 0, or for all-Gaussian data from the log densities at the mode
 ([`CompatNewtonLogDensity`](@ref) and `gmrflib_logdensity_at`), as
 R-INLA with the fixes does (fix/131-gaussian-data-large-precision-loses-digits).
+The iterations stop below the tolerance or at the rounding floor
+([`rounding_floor`](@ref), on the iterate before the step, ahead of the
+divergence test), as R-INLA with the fixes does
+(fix/134-newton-tolerance-below-rounding-floor).
 
 Where an iteration's precision is not positive definite (its first diagonal
 element negative, which R-INLA's tabulation tests, or its factorisation
@@ -314,7 +318,8 @@ function compat_newton_mode(setting::NewtonSetting, pre::CompatPreopt, x0::Abstr
         x̂ = problem.mean_constr
         err = gmrflib_step_rms(x̂, x)
         isfinite(err) || return nothing, diagonal
-        converged = !floored && (setting.gaussian_data || err < setting.tolerance)
+        converged = !floored && (setting.gaussian_data || err < setting.tolerance ||
+                                 rounding_floor(setting.numerics, err, err_previous, norm(x, Inf)))
         !converged && !floored && iteration > 1 && err > 4 * err_previous && return nothing, diagonal
         step = setting.gaussian_data ? 1.0 : min(1.0, iteration * step_factor)
         if floored
