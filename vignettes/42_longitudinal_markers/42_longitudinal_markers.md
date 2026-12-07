@@ -65,7 +65,6 @@ fits the same models with INLAjoint and R-INLA.
 ``` julia
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -183,16 +182,16 @@ fit_multi = inla(multi)
     ─────┼──────────────────────────────────────────────────────────────────────────
        1 │ Intercept_L1    2.04524   0.133093     1.78421    2.04524     2.30626   ⋯
        2 │ time_L1        -1.03083   0.0242196   -1.0783    -1.03083    -0.983346
-       3 │ trt_L1         -1.95358   0.183678    -2.3138    -1.95358    -1.59333
+       3 │ trt_L1         -1.95358   0.183677    -2.3138    -1.95358    -1.59333
        4 │ time.X.trt_L1   0.998891  0.033426     0.933364   0.998892    1.06442
        5 │ Intercept_L2    2.04033   0.0657502    1.91035    2.04067     2.16834   ⋯
        6 │ time_L2        -1.00134   0.0298488   -1.05984   -1.00134    -0.942837
        7 │ trt_L2         -2.1766    0.109128    -2.39087   -2.1765     -1.96288
        8 │ time.X.trt_L2   1.0648    0.0368041    0.992663   1.0648      1.13693
-       9 │ Intercept_L3    2.21201   0.224538     1.77416    2.2112      2.65455   ⋯
-      10 │ time_L3        -1.12163   0.0866483   -1.29205   -1.12143    -0.952365
-      11 │ trt_L3         -2.16973   0.274458    -2.71039   -2.16883    -1.63423
-      12 │ time.X.trt_L3   1.07708   0.0987749    0.883957   1.0769      1.27118
+       9 │ Intercept_L3    2.21202   0.224538     1.77416    2.2112      2.65455   ⋯
+      10 │ time_L3        -1.12163   0.0866484   -1.29206   -1.12143    -0.952365
+      11 │ trt_L3         -2.16973   0.274459    -2.71039   -2.16883    -1.63423
+      12 │ time.X.trt_L3   1.07708   0.098775     0.883958   1.0769      1.27118
                                                                    2 columns omitted
 
     Random effect IDIntercept_L2: 600 nodes
@@ -204,18 +203,18 @@ fit_multi = inla(multi)
     Hyperparameters:
      Row │ name                               mean       sd         0.025quant  0. ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Precision for the Gaussian obser…   1.02817   0.0458692   0.940936    1 ⋯
-       2 │ Theta1 for IDIntercept_L1           0.509989  0.109937    0.302446    0
-       3 │ Theta2 for IDIntercept_L1           0.655111  0.07697     0.505851    0
-       4 │ Theta3 for IDIntercept_L1           0.41312   0.150038    0.129686    0
-       5 │ Theta4 for IDIntercept_L1          -2.25151   0.355439   -2.96632    -2 ⋯
-       6 │ Theta5 for IDIntercept_L1           0.916943  0.340408    0.284091    0
-       7 │ Theta6 for IDIntercept_L1           0.440771  0.243647   -0.0163098   0
+       1 │ Precision for the Gaussian obser…   1.02817   0.0458691   0.940937    1 ⋯
+       2 │ Theta1 for IDIntercept_L1           0.509986  0.109935    0.302455    0
+       3 │ Theta2 for IDIntercept_L1           0.655112  0.0769702   0.505851    0
+       4 │ Theta3 for IDIntercept_L1           0.413114  0.150036    0.12969     0
+       5 │ Theta4 for IDIntercept_L1          -2.25152   0.355428   -2.96633    -2 ⋯
+       6 │ Theta5 for IDIntercept_L1           0.916925  0.340395    0.28412     0
+       7 │ Theta6 for IDIntercept_L1           0.440773  0.243639   -0.0162958   0
                                                                    3 columns omitted
 
-    log marginal likelihood: -4257.529907007036 (integration), -4257.680330623269 (Gaussian)
-    DIC: 8045.595960653845 (effective parameters 333.1559016108886)
-    WAIC: 8051.242621157442 (effective parameters 304.2608118800202)
+    log marginal likelihood: -4257.529904679905 (integration), -4257.680424393731 (Gaussian)
+    DIC: 8045.595691568954 (effective parameters 333.1565317734903)
+    WAIC: 8051.24264597897 (effective parameters 304.26163947301154)
 
 ## Results
 
@@ -232,18 +231,18 @@ fit_multi.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Intercept_L1 | 2.04524 | 0.133093 | 1.78421 | 2.04524 | 2.30626 | 2.04524 | 7.07896e-6 |
-| 2 | time_L1 | -1.03083 | 0.0242196 | -1.0783 | -1.03083 | -0.983346 | -1.03083 | 6.88984e-7 |
-| 3 | trt_L1 | -1.95358 | 0.183678 | -2.3138 | -1.95358 | -1.59333 | -1.95359 | 7.07651e-6 |
-| 4 | time.X.trt_L1 | 0.998891 | 0.033426 | 0.933364 | 0.998892 | 1.06442 | 0.998892 | 6.88936e-7 |
-| 5 | Intercept_L2 | 2.04033 | 0.0657502 | 1.91035 | 2.04067 | 2.16834 | 2.04135 | 9.91696e-5 |
-| 6 | time_L2 | -1.00134 | 0.0298488 | -1.05984 | -1.00134 | -0.942837 | -1.00134 | 2.74129e-29 |
-| 7 | trt_L2 | -2.1766 | 0.109128 | -2.39087 | -2.1765 | -1.96288 | -2.17631 | 6.90819e-6 |
-| 8 | time.X.trt_L2 | 1.0648 | 0.0368041 | 0.992663 | 1.0648 | 1.13693 | 1.0648 | 3.36005e-29 |
-| 9 | Intercept_L3 | 2.21201 | 0.224538 | 1.77416 | 2.2112 | 2.65455 | 2.20959 | 4.18858e-5 |
-| 10 | time_L3 | -1.12163 | 0.0866483 | -1.29205 | -1.12143 | -0.952365 | -1.12103 | 1.65095e-5 |
-| 11 | trt_L3 | -2.16973 | 0.274458 | -2.71039 | -2.16883 | -1.63423 | -2.16706 | 3.47442e-5 |
-| 12 | time.X.trt_L3 | 1.07708 | 0.0987749 | 0.883957 | 1.0769 | 1.27118 | 1.07656 | 9.25699e-6 |
+| 1 | Intercept_L1 | 2.04524 | 0.133093 | 1.78421 | 2.04524 | 2.30626 | 2.04524 | 7.07897e-6 |
+| 2 | time_L1 | -1.03083 | 0.0242196 | -1.0783 | -1.03083 | -0.983346 | -1.03083 | 6.88991e-7 |
+| 3 | trt_L1 | -1.95358 | 0.183677 | -2.3138 | -1.95358 | -1.59333 | -1.95359 | 7.07653e-6 |
+| 4 | time.X.trt_L1 | 0.998891 | 0.033426 | 0.933364 | 0.998892 | 1.06442 | 0.998892 | 6.88943e-7 |
+| 5 | Intercept_L2 | 2.04033 | 0.0657502 | 1.91035 | 2.04067 | 2.16834 | 2.04135 | 9.91714e-5 |
+| 6 | time_L2 | -1.00134 | 0.0298488 | -1.05984 | -1.00134 | -0.942837 | -1.00134 | 2.16968e-29 |
+| 7 | trt_L2 | -2.1766 | 0.109128 | -2.39087 | -2.1765 | -1.96288 | -2.17631 | 6.90834e-6 |
+| 8 | time.X.trt_L2 | 1.0648 | 0.0368041 | 0.992663 | 1.0648 | 1.13693 | 1.0648 | 4.7344e-29 |
+| 9 | Intercept_L3 | 2.21202 | 0.224538 | 1.77416 | 2.2112 | 2.65455 | 2.20959 | 4.18877e-5 |
+| 10 | time_L3 | -1.12163 | 0.0866484 | -1.29206 | -1.12143 | -0.952365 | -1.12103 | 1.65096e-5 |
+| 11 | trt_L3 | -2.16973 | 0.274459 | -2.71039 | -2.16883 | -1.63423 | -2.16706 | 3.47461e-5 |
+| 12 | time.X.trt_L3 | 1.07708 | 0.098775 | 0.883958 | 1.0769 | 1.27118 | 1.07656 | 9.25722e-6 |
 
 </div>
 
@@ -267,13 +266,13 @@ fit_multi.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations | 1.02817 | 0.0458692 | 0.940936 | 1.02726 | 1.1207 | 1.02557 |
-| 2 | Theta1 for IDIntercept_L1 | 0.509989 | 0.109937 | 0.302446 | 0.50668 | 0.732935 | 0.495825 |
-| 3 | Theta2 for IDIntercept_L1 | 0.655111 | 0.07697 | 0.505851 | 0.654428 | 0.807541 | 0.6522 |
-| 4 | Theta3 for IDIntercept_L1 | 0.41312 | 0.150038 | 0.129686 | 0.408679 | 0.717223 | 0.39411 |
-| 5 | Theta4 for IDIntercept_L1 | -2.25151 | 0.355439 | -2.96632 | -2.24351 | -1.57385 | -2.21739 |
-| 6 | Theta5 for IDIntercept_L1 | 0.916943 | 0.340408 | 0.284091 | 0.902828 | 1.61576 | 0.856209 |
-| 7 | Theta6 for IDIntercept_L1 | 0.440771 | 0.243647 | -0.0163098 | 0.432285 | 0.93741 | 0.404378 |
+| 1 | Precision for the Gaussian observations | 1.02817 | 0.0458691 | 0.940937 | 1.02726 | 1.1207 | 1.02557 |
+| 2 | Theta1 for IDIntercept_L1 | 0.509986 | 0.109935 | 0.302455 | 0.506675 | 0.732934 | 0.495812 |
+| 3 | Theta2 for IDIntercept_L1 | 0.655112 | 0.0769702 | 0.505851 | 0.654429 | 0.807541 | 0.652202 |
+| 4 | Theta3 for IDIntercept_L1 | 0.413114 | 0.150036 | 0.12969 | 0.408671 | 0.717218 | 0.394096 |
+| 5 | Theta4 for IDIntercept_L1 | -2.25152 | 0.355428 | -2.96633 | -2.24351 | -1.5739 | -2.21736 |
+| 6 | Theta5 for IDIntercept_L1 | 0.916925 | 0.340395 | 0.28412 | 0.902801 | 1.61574 | 0.856153 |
+| 7 | Theta6 for IDIntercept_L1 | 0.440773 | 0.243639 | -0.0162958 | 0.432289 | 0.937395 | 0.404386 |
 
 </div>
 
@@ -296,12 +295,12 @@ DataFrame(quantity = names, true_value = [1, 0.5, 0.5, 0.8, -0.5, -0.3], mean = 
 | Row | quantity | true_value |      mean |        sd |      q025 |      q975 |
 |----:|:---------|-----------:|----------:|----------:|----------:|----------:|
 |     | String   |    Float64 |   Float64 |   Float64 |   Float64 |   Float64 |
-|   1 | sd 1     |        1.0 |   1.07921 | 0.0644622 |  0.960065 |   1.21268 |
-|   2 | sd 2     |        0.5 |  0.544552 | 0.0384409 |  0.473969 |  0.625632 |
-|   3 | sd 3     |        0.5 |  0.656318 | 0.0978485 |  0.482374 |  0.862534 |
-|   4 | cor 1:2  |        0.8 |  0.759824 |  0.046734 |  0.657361 |  0.839722 |
-|   5 | cor 1:3  |       -0.5 | -0.505057 |  0.112051 | -0.689537 | -0.254129 |
-|   6 | cor 2:3  |       -0.3 | -0.270509 |  0.133502 | -0.510135 |  0.011192 |
+|   1 | sd 1     |        1.0 |   1.07921 | 0.0644593 |  0.960066 |   1.21267 |
+|   2 | sd 2     |        0.5 |   0.54455 | 0.0384426 |  0.474127 |  0.625631 |
+|   3 | sd 3     |        0.5 |  0.656322 | 0.0978449 |  0.482374 |  0.862525 |
+|   4 | cor 1:2  |        0.8 |  0.759816 | 0.0467694 |   0.65731 |  0.839723 |
+|   5 | cor 1:3  |       -0.5 | -0.505065 |   0.11205 | -0.689686 | -0.254141 |
+|   6 | cor 2:3  |       -0.3 | -0.270488 |  0.133467 | -0.510029 | 0.0111901 |
 
 </div>
 
@@ -626,13 +625,13 @@ comparison_table(fit_multi, inla(multi; numerics = compat), "multi")
 | Intercept_L3 | 2.212 (0.2245) | 2.213 (0.2245) | 2.213 (0.2245) | 2.213 (0.2245) |
 | time_L3 | -1.1216 (0.08665) | -1.1221 (0.0866) | -1.1221 (0.0866) | -1.1221 (0.0866) |
 | trt_L3 | -2.1697 (0.2745) | -2.1707 (0.2745) | -2.1707 (0.2745) | -2.1707 (0.2745) |
-| time.X.trt_L3 | 1.0771 (0.09877) | 1.0775 (0.09874) | 1.0775 (0.09874) | 1.0775 (0.09874) |
+| time.X.trt_L3 | 1.0771 (0.09878) | 1.0775 (0.09874) | 1.0775 (0.09874) | 1.0775 (0.09874) |
 | Precision for the Gaussian observations | 1.0282 (0.04587) | 1.028 (0.04589) | 1.028 (0.04589) | 1.028 (0.04589) |
 | Theta1 for IDIntercept_L1 | 0.50999 (0.1099) | 0.50995 (0.1107) | 0.50995 (0.1107) | 0.50995 (0.1107) |
 | Theta2 for IDIntercept_L1 | 0.65511 (0.07697) | 0.65401 (0.07637) | 0.65401 (0.07637) | 0.65401 (0.07637) |
-| Theta3 for IDIntercept_L1 | 0.41312 (0.15) | 0.41075 (0.1488) | 0.41075 (0.1488) | 0.41075 (0.1488) |
+| Theta3 for IDIntercept_L1 | 0.41311 (0.15) | 0.41075 (0.1488) | 0.41075 (0.1488) | 0.41075 (0.1488) |
 | Theta4 for IDIntercept_L1 | -2.2515 (0.3554) | -2.2563 (0.3588) | -2.2563 (0.3588) | -2.2563 (0.3588) |
-| Theta5 for IDIntercept_L1 | 0.91694 (0.3404) | 0.91844 (0.3392) | 0.91845 (0.3392) | 0.91844 (0.3392) |
+| Theta5 for IDIntercept_L1 | 0.91692 (0.3404) | 0.91844 (0.3392) | 0.91845 (0.3392) | 0.91844 (0.3392) |
 | Theta6 for IDIntercept_L1 | 0.44077 (0.2436) | 0.4342 (0.2394) | 0.4342 (0.2394) | 0.4342 (0.2394) |
 | log marginal likelihood | -4257.53 | -4262.57 | -4262.57 | -4262.57 |
 
@@ -705,8 +704,8 @@ comparison_table(fit_pom, inla(pom; numerics = compat), "pom")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | time_L1 | 0.10835 (0.04615) | 0.10841 (0.04615) | 0.10841 (0.04615) | 0.10841 (0.04615) |
-| trt_L1 | 0.67539 (0.2264) | 0.67567 (0.2265) | 0.67568 (0.2265) | 0.67568 (0.2265) |
-| time.X.trt_L1 | 0.0078876 (0.06308) | 0.0078081 (0.06309) | 0.0078074 (0.06309) | 0.0078075 (0.06309) |
+| trt_L1 | 0.67539 (0.2264) | 0.67568 (0.2265) | 0.67568 (0.2265) | 0.67568 (0.2265) |
+| time.X.trt_L1 | 0.0078876 (0.06308) | 0.0078075 (0.06309) | 0.0078074 (0.06309) | 0.0078075 (0.06309) |
 | theta1 for POM | 0.13152 (0.1642) | 0.13145 (0.1642) | 0.13145 (0.1642) | 0.13145 (0.1642) |
 | theta2 for POM | -0.7153 (0.0882) | -0.71535 (0.08821) | -0.71535 (0.08821) | -0.71535 (0.08821) |
 | theta3 for POM | -0.64084 (0.08492) | -0.64087 (0.08493) | -0.64087 (0.08493) | -0.64087 (0.08493) |
@@ -714,14 +713,13 @@ comparison_table(fit_pom, inla(pom; numerics = compat), "pom")
 | Precision for IDIntercept_L1 | 1.2881 (0.2729) | 1.2882 (0.2731) | 1.2882 (0.2731) | 1.2882 (0.2731) |
 | log marginal likelihood | -1662.01 | -1665.14 | -1665.14 | -1665.14 |
 
-`INLACompat()` reproduces the forked build’s fits bit for bit, but the
-ordinal marker’s, which it reproduces to within 2e-5 posterior standard
-deviations. The official build differs from the forked one by up to 0.11
-posterior standard deviations for the censored marker, through its
-approximation of the normal distribution’s tails, and in the last digits
-for the other models; the R vignette’s section “Official and forked
-R-INLA” names the fixes. The default numerics agree with R-INLA to
-within 0.03 posterior standard deviations, and their log marginal
+`INLACompat()` reproduces the forked build’s fits bit for bit, the
+ordinal marker’s included. The official build differs from the forked
+one by up to 0.11 posterior standard deviations for the censored marker,
+through its approximation of the normal distribution’s tails, and in the
+last digits for the other models; the R vignette’s section “Official and
+forked R-INLA” names the fixes. The default numerics agree with R-INLA
+to within 0.03 posterior standard deviations, and their log marginal
 likelihoods differ from R-INLA’s by 0.4 to 5, as R-INLA’s estimate
 includes an offset that depends on its integration design (see [numerics
 and
