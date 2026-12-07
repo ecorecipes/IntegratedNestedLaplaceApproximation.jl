@@ -390,21 +390,21 @@ accurate (Fong et al. 2010).
 A fit can start from another’s mode.
 `control_mode = (result = fit, restart = true)`, R-INLA’s
 `control.mode`, starts the search for the hyperparameters’ mode there,
-which helps when a model is fitted again with a small change. Restarted
-from the fit’s own mode, the search checks that it had converged.
-R-INLA’s `inla.rerun` restarts it so with tighter settings of its
-optimiser, which `refit` applies under `INLACompat()` (see the
-comparison with R-INLA below); the default numerics’ search ends at
-tight tolerances already. With `fixed = true`, the hyperparameters are
-known, fixed at the mode, rather than integrated over. The model of Epil
-is a Poisson regression with a random effect for each patient and one
-for each count:
+which helps when a model is fitted again with a small change. `refit`,
+R-INLA’s `inla.rerun`, restarts a fit from its own mode, so that the
+search checks that it had converged; under `INLACompat()` it also
+tightens the settings of R-INLA’s optimiser, as `inla.rerun` does (see
+the comparison with R-INLA below), while the default numerics’ search
+ends at tight tolerances already. With `control_mode`’s `fixed = true`,
+the hyperparameters are known, fixed at the mode, rather than integrated
+over. The model of Epil is a Poisson regression with a random effect for
+each patient and one for each count:
 
 ``` julia
 epil_formula(prior) = @inlaformula(y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, IID(; precision = prior)) +
                                    f(rand, IID(; precision = prior)))
 fit_epil = inla(epil_formula(pc), epil; family = Poisson())
-fit_rerun = inla(epil_formula(pc), epil; family = Poisson(), control_mode = (result = fit_epil, restart = true))
+fit_rerun = refit(fit_epil)
 fit_fixed = inla(epil_formula(pc), epil; family = Poisson(), control_mode = (result = fit_epil, fixed = true))
 ```
 
@@ -425,7 +425,7 @@ fit_fixed = inla(epil_formula(pc), epil; family = Poisson(), control_mode = (res
 
     Random effect rand: 236 nodes
 
-    log marginal likelihood: -653.4594744071403 (integration), -653.4594744071403 (Gaussian)
+    log marginal likelihood: -653.459474407141 (integration), -653.459474407141 (Gaussian)
 
 A stricter prior on the standard deviations, $P(\sigma > 0.5) = 0.01$,
 fitted from scratch and from the first fit’s mode:
@@ -460,7 +460,7 @@ fit_warm = inla(epil_formula(tight), epil; family = Poisson(), control_mode = (r
        2 │ Precision for rand  8.49647  2.05513     5.19146   8.25152    13.1941
                                                                     1 column omitted
 
-    log marginal likelihood: -660.7472836526663 (integration), -660.7628079689126 (Gaussian)
+    log marginal likelihood: -660.7472836526682 (integration), -660.7628079689268 (Gaussian)
 
 ``` julia
 restarts = ["first" => fit_epil, "rerun" => fit_rerun, "tight, cold" => fit_cold, "tight, warm" => fit_warm]
