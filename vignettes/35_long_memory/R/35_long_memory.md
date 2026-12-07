@@ -78,7 +78,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -204,7 +205,7 @@ summary(fit_fgn)
 ```
 
     Time used:
-        Pre = 71.4, Running = 23.2, Post = 2.54, Total = 97.1 
+        Pre = 1.12, Running = 2.05, Post = 0.22, Total = 3.39 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     (Intercept) 0.341 0.198     -0.051    0.341      0.732 0.341   0
@@ -525,7 +526,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -550,22 +551,28 @@ knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), ali
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| sim_fgn | -4.7e-06 | 5.3e-08 | 1.4e-06 |
-| sim_ar1 | 7.4e-08 | 5.2e-08 | 1.0e-06 |
-| nile_fgn | 2.6e-04 | 4.3e-06 | 7.9e-06 |
-| nile_ar1 | 1.9e-04 | 3.0e-06 | 4.3e-05 |
-| nile_prior | 3.7e-05 | 1.5e-05 | 8.4e-05 |
-| temperature_fgn | 8.8e-06 | 4.9e-06 | 3.6e-06 |
-| temperature_ar1 | 5.2e-07 | 1.2e-09 | 1.4e-07 |
-| temperature_rw1 | 2.5e-07 | 8.1e-06 | 1.9e-07 |
+| sim_fgn | -7.7e-05 | 5.0e-05 | 9.2e-05 |
+| sim_ar1 | -8.7e-05 | 1.5e-06 | 3.9e-06 |
+| nile_fgn | 3.3e-02 | 1.3e-03 | 9.7e-04 |
+| nile_ar1 | 3.3e-02 | 1.8e-04 | 6.9e-04 |
+| nile_prior | 3.1e-02 | 6.6e-04 | 4.9e-03 |
+| temperature_fgn | 3.8e-01 | 8.8e-02 | 7.4e-01 |
+| temperature_ar1 | 7.0e-06 | 3.5e-07 | 3.2e-06 |
+| temperature_rw1 | 7.3e-06 | 1.3e-05 | 1.5e-07 |
 
-The differences are below 3e-4 in the log marginal likelihoods and 1e-4
-posterior standard deviations. Refits with the official program plus one
-fix show that they all come from the skewness correction of the
-hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-for the models of the Nile’s minima, the official program with that fix
-alone reproduces the forked one.
+The differences are below 0.04 in the log marginal likelihoods and
+$5 \times 10^{-3}$ posterior standard deviations, except in the fGn
+model of the temperatures, whose $H$ lies at the edge of its range,
+0.998: there they reach 0.74 posterior standard deviations, and 0.38 in
+the log marginal likelihood. Refits with the official program plus one
+fix show that nearly all come from the fix of the log posterior of the
+hyperparameters for all-Gaussian data, which R-INLA took from an
+expansion of the likelihood whose terms cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+and the rest, below $10^{-4}$ posterior standard deviations and
+$3 \times 10^{-4}$ in the log marginal likelihoods, from the skewness
+correction of the hyperparameters’ standard deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 
 ## Summary
 
