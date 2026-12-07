@@ -12,7 +12,9 @@ Each is written from its papers and documentation. AR(1) gains R-INLA's mean
 hyperparameter. A failure in a fit is never silent. Under `INLACompat` the
 package follows R-INLA with its fork's fixes 125 to 129, 131, 132 and 134.
 The test suite is bit for bit on macOS arm64 and within tolerances
-elsewhere, and Linux now gates CI.
+elsewhere, and Linux now gates CI. Eighty-two tutorial vignettes, each a
+Julia and R pair on the same data, cover the package from first models to
+joint models, point processes and the numerics.
 
 ### Added
 
