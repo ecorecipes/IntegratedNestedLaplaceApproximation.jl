@@ -90,7 +90,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times.
+times. TAUCS also avoids the expired evaluation licence of R-INLA’s
+default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -275,7 +276,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 1, Running = 1.94, Post = 0.0469, Total = 2.99 
+        Pre = 0.985, Running = 1.8, Post = 0.0576, Total = 2.84 
     Fixed effects:
                      mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     Intercept       2.430 0.095      2.248    2.429      2.623  2.429   0
@@ -332,7 +333,10 @@ and 15 below that of the random walk on longitude, and its log score 3.0
 below both. The random walks’ flexibility does not pay. Without the
 field, the DIC rises by 219 and the log score by 91: the distance alone
 does not account for the spatial variation of rainfall (Krainski et al.
-2019, sec. 2.8.2).
+2019, sec. 2.8.2). A few of R-INLA’s compact CPOs of the models with a
+field are unreliable: the Julia vignette flags 8 to 13 of them and takes
+the Gaussian approximation’s values without the observation instead, and
+its log scores are 0.6 to 1.4 lower.
 
 ### Fixed effects and hyperparameters
 
@@ -616,7 +620,7 @@ summary(hurdle_fits$shared)
 ```
 
     Time used:
-        Pre = 1.27, Running = 9.45, Post = 0.154, Total = 10.9 
+        Pre = 1.89, Running = 8.55, Post = 0.095, Total = 10.5 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     z_intercept 0.156 0.491     -0.807    0.156      1.119 0.156   0
@@ -693,6 +697,31 @@ shared$summary.hyperpar["Beta for xi_copy", c("mean", "sd", "0.025quant", "0.975
 
 On this day, where it rained says little about how much it rained, once
 the amounts have a spatial pattern of their own.
+
+With the shared field only, the amount’s spatial pattern must come from
+the occurrence’s field:
+
+``` r
+hurdle_fits[["shared only"]]$summary.hyperpar[, c("mean", "sd", "0.025quant", "0.975quant")]
+```
+
+                                                           mean         sd
+    Precision-parameter for the Gamma observations[2] 0.8883546 0.07192265
+    Range for xi                                      1.2938138 0.44210512
+    Stdev for xi                                      1.4484267 0.24320284
+    Beta for xi_copy                                  0.3280180 0.07754179
+                                                      0.025quant 0.975quant
+    Precision-parameter for the Gamma observations[2]  0.7554436  1.0384405
+    Range for xi                                       0.6712497  2.3866954
+    Stdev for xi                                       1.0266904  1.9813876
+    Beta for xi_copy                                   0.1767515  0.4820616
+
+Without a field of its own, the amount takes the occurrence’s field
+scaled by $\beta$, which is then larger, 0.33, with a 95% credible
+interval from 0.18 to 0.48, and the field’s range is shorter, 1.3°
+against 1.9° in the shared model: the field must now follow the amounts
+as well, and fits them worse than a field of their own, as the DICs
+above show.
 
 ``` r
 wet_points <- geom_point(aes(longitude, latitude), data = wet, colour = "white", size = 0.3)
@@ -830,7 +859,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
