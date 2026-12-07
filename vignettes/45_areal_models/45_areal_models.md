@@ -266,9 +266,11 @@ fit_bym2.summary_hyperpar
 The BYM2 effect has a standard deviation of about $1/\sqrt{31} = 0.18$
 on the log scale, and $\phi \approx 0.9$: most of its variance is
 spatial. The precision of the Gaussian noise is poorly determined, with
-a 95% credible interval from about 160 to tens of thousands: the noise
+a 95% credible interval from about 170 to tens of thousands: the noise
 and the BYM2 effect’s unstructured part, both independent for each
-tract, are hard to tell apart.
+tract, are hard to tell apart. Its posterior keeps the long tail of its
+PC prior, under which the precision has no finite mean, so that its
+posterior mean and standard deviation tell little.
 
 ### The spatial effect
 
@@ -304,7 +306,7 @@ largest eigenvalue of $C$; with $C = I - R$, whose largest eigenvalue is
 $\lambda = \beta$ (Ugarte et al. 2014; Bivand et al. 2015). We add the
 regression without an effect, and BYM2, and compare them by the log
 marginal likelihood, DIC, WAIC and the log pseudo marginal likelihood
-(LPML):
+(LPML), with the number of CPOs flagged as failures:
 
 ``` julia
 C = I - (spdiagm(vec(sum(W; dims = 2))) - W)
@@ -318,24 +320,25 @@ boston_fits = ["no effect" => hedonic_fit(),
 function model_criteria(fits)
     DataFrame([(model = name, log_marginal_likelihood = round(fit.mlik.integration; digits = 1),
                 DIC = round(fit.dic.dic; digits = 1), effective_parameters = round(fit.dic.p_eff; digits = 1),
-                WAIC = round(fit.waic.waic; digits = 1), LPML = round(sum(log, skipmissing(fit.cpo.cpo)); digits = 1))
+                WAIC = round(fit.waic.waic; digits = 1), LPML = round(sum(log, skipmissing(fit.cpo.cpo)); digits = 1),
+                CPO_failures = count(>(0), skipmissing(fit.cpo.failure)))
                for (name, fit) in fits])
 end
 model_criteria(boston_fits)
 ```
 
-<div><div style = "float: left;"><span>7×6 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+<div><div style = "float: left;"><span>7×7 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML |
-|---:|:---|---:|---:|---:|---:|---:|
-|  | String | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | no effect | 47.6 | -324.3 | 15.0 | -317.1 | 158.3 |
-| 2 | independent | 46.6 | -467.4 | 232.0 | -439.8 | 159.5 |
-| 3 | intrinsic CAR | -25.7 | -1251.1 | 319.4 | -1206.6 | 363.7 |
-| 4 | proper CAR | 169.4 | -1388.1 | 304.3 | -1315.1 | 381.9 |
-| 5 | Leroux | 170.6 | -1261.0 | 336.2 | -1232.9 | 366.5 |
-| 6 | BYM | -27.4 | -1661.7 | 275.6 | -1511.9 | 435.6 |
-| 7 | BYM2 | -28.8 | -1599.3 | 368.6 | -1524.1 | 440.3 |
+| Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML | CPO_failures |
+|---:|:---|---:|---:|---:|---:|---:|---:|
+|  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Int64 |
+| 1 | no effect | 47.6 | -324.3 | 15.0 | -317.1 | 158.3 | 0 |
+| 2 | independent | 46.6 | -467.4 | 232.0 | -439.8 | 159.0 | 5 |
+| 3 | intrinsic CAR | -25.7 | -1251.1 | 319.4 | -1206.6 | 332.1 | 131 |
+| 4 | proper CAR | 169.4 | -1388.1 | 304.3 | -1315.1 | 331.9 | 206 |
+| 5 | Leroux | 170.6 | -1261.0 | 336.2 | -1232.9 | 331.2 | 141 |
+| 6 | BYM | -27.4 | -1661.7 | 275.6 | -1511.9 | 326.3 | 490 |
+| 7 | BYM2 | -28.8 | -1599.3 | 368.6 | -1524.1 | 326.0 | 490 |
 
 </div>
 
@@ -356,11 +359,20 @@ Dict(name => round(fit.summary_fixed.mean[findfirst(==("NOX2"), fit.summary_fixe
 Independent effects add nothing to the regression: with a Gaussian
 response, they are a second noise, and the two precisions share the same
 posterior. Every spatial model improves on the regression by far, LPML
-by 200 to 280. DIC, WAIC and LPML favour BYM and BYM2, the marginal
-likelihood the proper CAR and Leroux’s model, by about 195 over the
-three models with an intrinsic CAR. (R-INLA’s official build gives BYM
-and BYM2 marginal likelihoods too large by about 464, through a constant
-that it leaves out; see the R vignette.) With the spatial effects, the
+by 168 to 174. DIC and WAIC favour BYM and BYM2, LPML the CAR models a
+little, and the marginal likelihood the proper CAR and Leroux’s model,
+by 195 to 200 over the three models with an intrinsic CAR. Many of the
+spatial models’ CPOs, and all of BYM’s and BYM2’s, are flagged as
+failures: with noise so small against the tracts’ own effects, the
+compact CPO, which divides the predictor’s marginal by the likelihood,
+is unreliable, and they are the Gaussian approximation’s without the
+observation (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)),
+which refits without the observation (`refit_cpo`) confirm. R-INLA does
+not flag them, and its LPMLs of the spatial models are 30 to 110 larger
+(see the R vignette). (R-INLA’s official build gives BYM and BYM2
+marginal likelihoods too large by about 464, through a constant that it
+leaves out; see the R vignette.) With the spatial effects, the
 coefficient of $\text{NOX}^2$ shrinks from $-0.54$ to about $-0.19$:
 pollution is itself spatial, and part of its effect goes to the spatial
 effect, an instance of spatial confounding (see the [spatial confounding
@@ -466,14 +478,14 @@ wheat_fits = ["no spatial effect" => fit_wheat(@inlaformula(yield ~ 1)),
 model_criteria(wheat_fits)
 ```
 
-<div><div style = "float: left;"><span>3×6 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+<div><div style = "float: left;"><span>3×7 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML |
-|---:|:---|---:|---:|---:|---:|---:|
-|  | String | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | no spatial effect | -325.7 | 641.6 | 2.0 | 641.5 | -320.8 |
-| 2 | RW2 on the lattice | -1211.5 | 478.5 | 66.5 | 483.0 | -243.6 |
-| 3 | Matern on the lattice | -256.8 | 37.3 | 348.0 | 34.0 | -190.3 |
+| Row | model | log_marginal_likelihood | DIC | effective_parameters | WAIC | LPML | CPO_failures |
+|---:|:---|---:|---:|---:|---:|---:|---:|
+|  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Int64 |
+| 1 | no spatial effect | -325.7 | 641.6 | 2.0 | 641.5 | -320.8 | 0 |
+| 2 | RW2 on the lattice | -1211.5 | 478.5 | 66.5 | 483.0 | -243.6 | 0 |
+| 3 | Matern on the lattice | -256.8 | 37.3 | 348.0 | 34.0 | -198.2 | 51 |
 
 </div>
 
@@ -551,37 +563,39 @@ comparison_table(fit_bym2, fit_bym2_compat, "bym2")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 3.52 (0.1591) | 3.5195 (0.1592) | 3.5194 (0.1592) | 3.5195 (0.1592) |
-| CRIM | -0.0066663 (0.00096) | -0.006661 (0.0009602) | -0.00666 (0.0009603) | -0.006661 (0.0009602) |
-| ZN | 0.0002789 (0.0004564) | 0.00028034 (0.0004566) | 0.00028064 (0.0004567) | 0.00028034 (0.0004566) |
-| INDUS | -0.00076324 (0.002223) | -0.00076108 (0.002225) | -0.0007606 (0.002225) | -0.00076108 (0.002225) |
-| CHAS | -0.073488 (0.03095) | -0.073612 (0.03096) | -0.073638 (0.03097) | -0.073612 (0.03096) |
-| NOX2 | -0.18992 (0.1346) | -0.18948 (0.1347) | -0.18939 (0.1348) | -0.18948 (0.1347) |
+| (Intercept) | 3.52 (0.1591) | 3.5194 (0.1592) | 3.5194 (0.1592) | 3.5194 (0.1592) |
+| CRIM | -0.0066663 (0.00096) | -0.0066597 (0.0009604) | -0.00666 (0.0009603) | -0.0066597 (0.0009604) |
+| ZN | 0.0002789 (0.0004564) | 0.00028076 (0.0004567) | 0.00028064 (0.0004567) | 0.00028076 (0.0004567) |
+| INDUS | -0.00076324 (0.002223) | -0.00076025 (0.002225) | -0.0007606 (0.002225) | -0.00076025 (0.002225) |
+| CHAS | -0.073488 (0.03095) | -0.073647 (0.03097) | -0.073638 (0.03097) | -0.073647 (0.03097) |
+| NOX2 | -0.18992 (0.1346) | -0.18937 (0.1348) | -0.18939 (0.1348) | -0.18937 (0.1348) |
 | RM2 | 0.010072 (0.001125) | 0.010075 (0.001126) | 0.010075 (0.001126) | 0.010075 (0.001126) |
-| AGE | -0.001321 (0.0004727) | -0.0013223 (0.000473) | -0.0013226 (0.000473) | -0.0013223 (0.000473) |
-| log_DIS | -0.066205 (0.06469) | -0.066221 (0.06482) | -0.066226 (0.06485) | -0.066221 (0.06482) |
-| log_RAD | 0.046917 (0.01932) | 0.04691 (0.01934) | 0.046909 (0.01935) | 0.04691 (0.01934) |
-| TAX | -0.00038486 (0.0001099) | -0.00038472 (0.00011) | -0.00038469 (0.0001101) | -0.00038472 (0.00011) |
-| PTRATIO | -0.014492 (0.004962) | -0.014494 (0.004966) | -0.014494 (0.004968) | -0.014494 (0.004966) |
-| B | 0.00058166 (0.0001051) | 0.00058156 (0.0001052) | 0.00058154 (0.0001053) | 0.00058156 (0.0001052) |
-| log_LSTAT | -0.21258 (0.0231) | -0.21243 (0.0231) | -0.2124 (0.0231) | -0.21243 (0.0231) |
-| Precision for the Gaussian observations | 5631.2 (2.433e+04) | 13283 (8.164e+04) | 11287 (6.36e+04) | 13283 (8.164e+04) |
-| Precision for tract | 31.597 (3.661) | 31.263 (3.718) | 31.309 (3.696) | 31.263 (3.718) |
-| Phi for tract | 0.90063 (0.06804) | 0.89438 (0.07905) | 0.89499 (0.07872) | 0.89438 (0.07905) |
-| log marginal likelihood | -28.84 | -29.89 | 434.17 | -29.89 |
+| AGE | -0.001321 (0.0004727) | -0.0013226 (0.000473) | -0.0013226 (0.000473) | -0.0013226 (0.000473) |
+| log_DIS | -0.066205 (0.06469) | -0.066235 (0.06485) | -0.066226 (0.06485) | -0.066235 (0.06485) |
+| log_RAD | 0.046917 (0.01932) | 0.046908 (0.01935) | 0.046909 (0.01935) | 0.046908 (0.01935) |
+| TAX | -0.00038486 (0.0001099) | -0.00038466 (0.00011) | -0.00038469 (0.0001101) | -0.00038466 (0.00011) |
+| PTRATIO | -0.014492 (0.004962) | -0.014494 (0.004967) | -0.014494 (0.004968) | -0.014494 (0.004967) |
+| B | 0.00058166 (0.0001051) | 0.00058153 (0.0001053) | 0.00058154 (0.0001053) | 0.00058153 (0.0001053) |
+| log_LSTAT | -0.21258 (0.0231) | -0.2124 (0.02311) | -0.2124 (0.0231) | -0.2124 (0.02311) |
+| Precision for the Gaussian observations | 5631.2 (2.433e+04) | 47858 (4.989e+05) | 11287 (6.36e+04) | 47858 (4.989e+05) |
+| Precision for tract | 31.597 (3.661) | 30.914 (3.579) | 31.309 (3.696) | 30.914 (3.579) |
+| Phi for tract | 0.90063 (0.06804) | 0.89003 (0.08316) | 0.89499 (0.07872) | 0.89003 (0.08316) |
+| log marginal likelihood | -28.84 | -29.86 | 434.17 | -29.86 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit, as it does
 for the other nine models. The official build’s marginal likelihood of
 BYM2 is about 464 larger, through a constant that it leaves out, and its
-hyperparameters differ by up to 0.2 posterior standard deviations, as
-its optimiser stops at a slightly different mode (see the R vignette’s
-section “Official and forked R-INLA”). The default numerics differ more
-than usual from R-INLA in these models: by up to 0.7 posterior standard
-deviations in the noise precision, whose posterior, with its long tail,
-is far from the shapes that R-INLA’s approximations of the
-hyperparameters’ marginals assume, and by up to 85 in DIC; their log
-marginal likelihoods are 1.1 above R-INLA’s here, and between $-0.4$ and
-1.5 from them in the other models (see [numerics and
+hyperparameters differ by up to 0.9 posterior standard deviations, in
+the noise precision, whose mean and standard deviation, infinite in
+theory, depend on where R-INLA’s search for the mode stops (see the R
+vignette’s section “Official and forked R-INLA”). The default numerics
+differ more than usual from R-INLA in these models: by up to 0.95
+posterior standard deviations in that precision, and up to 0.6 in the
+other models’ hyperparameters, whose posteriors, with their long tails,
+are far from the shapes that R-INLA’s approximations of the
+hyperparameters’ marginals assume, and by up to 165 in DIC, BYM2’s;
+their log marginal likelihoods are 1.0 above R-INLA’s here, and between
+$-0.4$ and 1.5 from them in the other models (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
