@@ -242,6 +242,12 @@ optimiser over a flat posterior. The suite (`test/golden.jl`) therefore
   elsewhere (the same shape and non-finite entries, the finite ones within
   `atol + rtol` times the golden's largest entry), and `platform_tol(tol)`
   is zero on the reference platform and `tol` elsewhere;
+* elsewhere widens by `platform_tol` the standalone run's tolerances,
+  measured on the reference platform, where a flat posterior's θ̂ moves
+  with the last bits (the joint models `cv_cs` and `multi`), to three times
+  the largest gaps measured on GitHub's runners (`-f parity_log=true`,
+  `.github/workflows/README.md`); a comparison beyond its tolerance reports
+  its gap;
 * elsewhere checks the discrete outputs that the last bits can change by
   their invariants: `platform_same_mesh` asks of a mesh that it be a valid
   triangulation (counter-clockwise triangles, each edge in two at most,
