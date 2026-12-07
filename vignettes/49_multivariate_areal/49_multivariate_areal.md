@@ -113,7 +113,7 @@ function period_maps(values, title; clims = extrema(values))
     scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0,
                     markerstrokewidth = 0, xlims = (1, 2), framestyle = :none, label = "", colorbar = true,
                     colorbar_title = title)
-    return png_figure(plot(panels..., scale; layout = grid(1, 3; widths = [0.44, 0.44, 0.12]), size = (1000, 260)))
+    return png_figure(plot(panels..., scale; layout = grid(1, 3; widths = [0.42, 0.42, 0.16]), size = (1000, 260)))
 end
 period_maps(d.SIR, "SIR")
 ```
@@ -274,9 +274,9 @@ fits.IMCAR
        3 │ Theta3 for idx  1.00206   0.459202    0.10848   0.9993       1.90844  0
                                                                     1 column omitted
 
-    log marginal likelihood: -483.497864639374 (integration), -483.4904966083511 (Gaussian)
-    DIC: 904.2364942176923 (effective parameters 63.718723748736465)
-    WAIC: 906.0614121774371 (effective parameters 51.76161568058558)
+    log marginal likelihood: -483.4978646393735 (integration), -483.4904966083734 (Gaussian)
+    DIC: 904.2364942176459 (effective parameters 63.71872374873749)
+    WAIC: 906.0614121773606 (effective parameters 51.76161568056202)
 
 The M-model is fitted in the same way:
 
@@ -474,9 +474,9 @@ fit_shared.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for shared1 | 5.74051 | 2.44299 | 2.36497 | 5.28567 | 11.7431 | 4.47718 |
-| 2 | Precision for idx | 34.6499 | 21.0424 | 10.9364 | 29.2834 | 89.4168 | 21.6816 |
-| 3 | Beta for shared2 | 0.636779 | 0.169518 | 0.308488 | 0.635087 | 0.972911 | 0.629573 |
+| 1 | Precision for shared1 | 5.74051 | 2.44298 | 2.36497 | 5.28567 | 11.7431 | 4.47718 |
+| 2 | Precision for idx | 34.6499 | 21.0423 | 10.9364 | 29.2834 | 89.4167 | 21.6816 |
+| 3 | Beta for shared2 | 0.636778 | 0.169518 | 0.308488 | 0.635087 | 0.972911 | 0.629573 |
 
 </div>
 
@@ -484,7 +484,7 @@ fit_shared.summary_hyperpar
 (DIC = fit_shared.dic.dic, WAIC = fit_shared.waic.waic)
 ```
 
-    (DIC = 904.6495300116283, WAIC = 904.3042310452082)
+    (DIC = 904.649526986623, WAIC = 904.3042261485997)
 
 The shared component’s precision, 5.7 (2.4 to 11.7), is much lower than
 that of the specific effects, 35 (11 to 89): most of the spatial
