@@ -80,7 +80,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -767,7 +768,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -828,8 +829,8 @@ cbind(build = rep(c("official", "forked"), each = 4),
     4 official   vague Dispersion parameter for Tweedie 5.315192 0.019483399
     5   forked default          p parameter for Tweedie 1.546470 0.015605826
     6   forked default Dispersion parameter for Tweedie 3.151512 0.113928041
-    7   forked   vague          p parameter for Tweedie 1.546727 0.023526471
-    8   forked   vague Dispersion parameter for Tweedie 5.534723 0.310558415
+    7   forked   vague          p parameter for Tweedie 1.546726 0.023526644
+    8   forked   vague Dispersion parameter for Tweedie 5.534710 0.310554352
       0.025quant 0.975quant
     1   1.611300   1.625690
     2   3.020579   3.058850
@@ -837,8 +838,8 @@ cbind(build = rep(c("official", "forked"), each = 4),
     4   5.285439   5.361427
     5   1.515578   1.577006
     6   2.934927   3.383450
-    7   1.500335   1.592905
-    8   4.950838   6.173237
+    7   1.500326   1.592897
+    8   4.950826   6.173208
 
 The official build’s series for the Tweedie density drops its largest
 terms for small amounts, so that its log-density of the smaller
