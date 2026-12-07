@@ -184,14 +184,13 @@ The joint model has two likelihoods: Gaussian for the marks, and Poisson
 for the point pattern, whose responses are 0 at the integration points,
 with their weights as expected values, and 1 at the locations, with
 expected values 0. A count of 1 with expected value 0 is impossible
-under a Poisson distribution, and the package’s `Poisson` family rejects
-it. The pattern therefore takes `XPoisson`, R-INLA’s “expert” Poisson
-likelihood (`xpoisson`), $y \log(E\lambda) - E\lambda - \log y!$, in
-which the term $y \log E$ is dropped where $E = 0$; R-INLA’s `poisson`
-family, used in the R vignette, computes the same likelihood. The field
-`i` of the marks is copied into the log intensity as `j`, `Copy(:i)`,
-scaled by $\beta$, with the prior $N(0, 1/2)$ of Krainski et al. (2019,
-sec. 4.3.2):
+under a Poisson distribution, but the Poisson likelihood
+$y \log(E\lambda) - E\lambda - \log y!$ drops the term $y \log E$ where
+$E = 0$, as R-INLA’s does, so that a location contributes its log
+intensity, as in the likelihood of a point process. The field `i` of the
+marks is copied into the log intensity as `j`, `Copy(:i)`, scaled by
+$\beta$, with the prior $N(0, 1/2)$ of Krainski et al. (2019, sec.
+4.3.2):
 
 ``` julia
 function joint_stack(mesh, integration; numerics = ExactNumerics())
@@ -214,7 +213,7 @@ joint_formula(spde) = @inlaformula(y ~ 0 + b0_pp + b0_y + f(i, spde) + f(j, copy
 
 ``` julia
 fit_usual = inla(usual_formula(spde), usual_stack(mesh))
-fit_joint = inla(joint_formula(spde), joint_stack(mesh, integration); family = [Normal(), XPoisson()], E = :e)
+fit_joint = inla(joint_formula(spde), joint_stack(mesh, integration); family = [Normal(), Poisson()], E = :e)
 ```
 
     INLAResult (ExactNumerics, 4 hyperparameters)
@@ -373,7 +372,7 @@ spde_compat = spde2_pcmatern(mesh_compat; prior_range = (0.05, 0.01), prior_sigm
 integration_compat = integration_points(mesh_compat; samplers = Polygon(square), numerics = compat)
 fit_usual_compat = inla(usual_formula(spde_compat), usual_stack(mesh_compat; numerics = compat); numerics = compat)
 fit_joint_compat = inla(joint_formula(spde_compat), joint_stack(mesh_compat, integration_compat; numerics = compat);
-                        family = [Normal(), XPoisson()], E = :e, numerics = compat)
+                        family = [Normal(), Poisson()], E = :e, numerics = compat)
 (nodes = nbasis(mesh_compat), nodes_default = nbasis(mesh), points = nrow(integration_compat),
  points_default = nrow(integration))
 ```
@@ -386,9 +385,9 @@ comparison_table(fit_usual, fit_usual_compat, "usual")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| b0_y | 9.9226 (0.05634) | 9.9202 (0.05375) | 9.9202 (0.05375) | 9.9202 (0.05375) |
-| Precision for the Gaussian observations | 17.264 (2.036) | 17.629 (2.187) | 17.629 (2.187) | 17.629 (2.187) |
-| Range for i | 0.77871 (0.296) | 0.71013 (0.2798) | 0.71013 (0.2798) | 0.71013 (0.2798) |
+| b0_y | 9.9226 (0.05634) | 9.9202 (0.05374) | 9.9202 (0.05375) | 9.9202 (0.05374) |
+| Precision for the Gaussian observations | 17.264 (2.036) | 17.629 (2.186) | 17.629 (2.187) | 17.629 (2.186) |
+| Range for i | 0.77871 (0.296) | 0.71012 (0.2796) | 0.71013 (0.2798) | 0.71012 (0.2796) |
 | Stdev for i | 0.18967 (0.03119) | 0.19357 (0.03158) | 0.19357 (0.03158) | 0.19357 (0.03158) |
 | log marginal likelihood | -48.63 | -49.58 | -49.58 | -49.58 |
 
@@ -409,7 +408,7 @@ comparison_table(fit_joint, fit_joint_compat, "joint")
 `INLACompat()` reproduces the forked builds’ fits bit for bit, on
 fmesher’s mesh and integration points, which its `mesh_2d` and
 `integration_points` reproduce; the official build differs from the
-forked one by less than 3e-5 posterior standard deviations, through the
+forked one by less than 5e-4 posterior standard deviations, through the
 fixes that the R vignette’s section “Official and forked R-INLA” names.
 The default numerics build a slightly different mesh, of 491 nodes
 rather than 496, with 313 integration points rather than 322, and their

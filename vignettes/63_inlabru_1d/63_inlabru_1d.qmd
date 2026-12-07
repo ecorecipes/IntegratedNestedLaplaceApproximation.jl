@@ -319,21 +319,14 @@ fit_points_compat = lgcp(components_points, points; domain = :x => mesh_points, 
 comparison_table(fit_points, fit_points_compat, "points")
 ```
 
-`INLACompat()` reproduces the forked builds' fit of the counts bit for
-bit. For the Cox process it agrees with them to within 3e-5 posterior
-standard deviations, and in its log marginal likelihood to 3e-6, but not
-bit for bit: R-INLA tunes some of its routines by timing them, which the
-R vignette's settings do not switch off, and for this fit the tuning
-takes another branch than the one `INLACompat()` follows. With R-INLA's
-clock held constant, as in the package's tests, `INLACompat()`
-reproduces the forked builds' fit of the Cox process bit for bit too.
-The official builds differ from the forked ones by less than 1e-5
-posterior standard deviations, through fixes that the R vignette's
-section "Official and forked R-INLA" names. The default numerics differ
-most in the standard deviation of the counts' intercept, by about 2e-2
-of itself, and their log marginal likelihoods are about 0.4 above
-R-INLA's, whose estimate includes an offset that depends on its
-integration design (see
+`INLACompat()` reproduces the forked builds' fits bit for bit, of the
+counts and of the Cox process. The official builds differ from the
+forked ones by less than 5e-5 posterior standard deviations, through
+fixes that the R vignette's section "Official and forked R-INLA" names.
+The default numerics differ most in the standard deviation of the
+counts' intercept, by about 2e-2 of itself, and their log marginal
+likelihoods are 0.44 and 0.45 above R-INLA's, whose estimate includes an
+offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

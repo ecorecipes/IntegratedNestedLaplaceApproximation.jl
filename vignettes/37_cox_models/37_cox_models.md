@@ -73,7 +73,6 @@ and Grambsch 2000; Therneau 2026).
 
 ``` julia
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: StatsModels
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
 
@@ -192,16 +191,15 @@ cut-points), and strata. `coxph_expansion`, R-INLA’s `inla.coxph`, shows
 the Poisson data that it builds: one row per interval that a patient is
 at risk in, with the time at risk `E..coxph`, the event indicator
 `y..coxph`, and the start of the interval `baseline.hazard`, which
-indexes the random walk. It takes a StatsModels formula and a column of
-`SurvivalTime` responses. The first patient with an event, on day 206,
+indexes the random walk. It takes the model’s formula, with its
+`SurvivalTime` response. The first patient with an event, on day 206,
 has twelve rows:
 
 ``` julia
 formula = @inlaformula(SurvivalTime(time, censor) ~ tx + age + sex + priorzdv)
 hazard = RW1(; precision = PCPrecision(0.5, 0.01))
 cox = CoxPH(; hazard, n_intervals = 20)
-actg.y = SurvivalTime.(actg.time, actg.censor)
-expansion = coxph_expansion(StatsModels.@formula(y ~ tx + age + sex + priorzdv), actg, cox)
+expansion = coxph_expansion(formula, actg, cox)
 first_event = findfirst(==(1), actg.censor)
 expansion.data[expansion.subject .== first_event, ["y..coxph", "E..coxph", "baseline.hazard", "baseline.hazard.idx"]]
 ```
@@ -250,7 +248,7 @@ reference_hazard(n) = LinearCombinations("(Intercept)" => ones(n), "age" => fill
 fit_cox = inla(formula, actg; family = cox, dic = true, waic = true, lincombs = reference_hazard(21))
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean         sd          0.025quant    0.5quant     0.975q ⋯
@@ -270,9 +268,9 @@ fit_cox = inla(formula, actg; family = cox, dic = true, waic = true, lincombs = 
        1 │ Precision for baseline.hazard  1125.55  4135.47     63.9493   416.041   ⋯
                                                                    2 columns omitted
 
-    log marginal likelihood: -653.8178179501205 (integration), -653.834078943007 (Gaussian)
-    DIC: 1314.2297355136168 (effective parameters 9.216235834885765)
-    WAIC: 1314.0593925721723 (effective parameters 9.00974411025584)
+    log marginal likelihood: -653.8178179501177 (integration), -653.8340789427822 (Gaussian)
+    DIC: 1314.2297355137098 (effective parameters 9.216235834968757)
+    WAIC: 1314.0593925722296 (effective parameters 9.009744110296548)
 
 ## Results
 
@@ -699,29 +697,11 @@ normal prior on $\log \alpha$, which we use instead. The second is the
 Weibull proportional hazards model, with its default PC prior on its
 shape.
 
-The package’s default numerics cannot fit these two models yet: far from
-the data, at the initial values, the second derivative that they compute
-of an interval’s log-likelihood is not a number. The fits therefore use
-`INLACompat()`, which computes the likelihood as R-INLA does, and needs
-the companion package INLACompatGPL (Frost 2026a).
-
-As in the R vignette, `cmin = 0` bounds below the curvature of each
-observation’s log-likelihood. R-INLA computes an interval’s probability
-as a difference of two values of the distribution function, and the
-second derivative of its logarithm by finite differences, which, far
-from the data, can come out positive, although the log-likelihood is
-concave; without the bound, the forked build of R-INLA stops on a
-negative precision for the log-logistic model.
-
 ``` julia
-using INLACompatGPL
-compat = INLACompat()
 tooth_formula = @inlaformula(y ~ SEX + DMF)
 loglogistic = Likelihood(LogLogistic; survival = true, alpha = GaussianPrior(0, 0.001))
-fit_loglogistic = inla(tooth_formula, tooth; family = loglogistic, cmin = 0, dic = true, waic = true,
-                       numerics = compat)
-fit_weibull = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), cmin = 0, dic = true,
-                   waic = true, numerics = compat)
+fit_loglogistic = inla(tooth_formula, tooth; family = loglogistic, dic = true, waic = true)
+fit_weibull = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), dic = true, waic = true)
 fit_loglogistic.summary_fixed
 ```
 
@@ -730,9 +710,9 @@ fit_loglogistic.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | (Intercept) | 12.9809 | 0.212798 | 12.5526 | 12.9802 | 13.4103 | 12.8829 | 9.76812e-5 |
-| 2 | SEX1 | -0.52691 | 0.0602413 | -0.645115 | -0.526883 | -0.40886 | -0.526883 | 1.03396e-10 |
-| 3 | DMF1 | -0.656226 | 0.0607873 | -0.775525 | -0.656191 | -0.537128 | -0.656191 | 1.38198e-10 |
+| 1 | (Intercept) | 12.9814 | 0.214903 | 12.5573 | 12.9805 | 13.4127 | 12.8684 | 0.0186184 |
+| 2 | SEX1 | -0.526913 | 0.0602418 | -0.645063 | -0.526886 | -0.408918 | -0.526831 | 6.15572e-7 |
+| 3 | DMF1 | -0.65623 | 0.0607878 | -0.775474 | -0.656195 | -0.537188 | -0.656124 | 1.01507e-6 |
 
 </div>
 
@@ -745,7 +725,7 @@ fit_loglogistic.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | alpha for loglogisticsurv observations | 7.32638 | 0.120396 | 7.09236 | 7.32572 | 7.56423 | 7.3244 |
+| 1 | alpha for loglogisticsurv observations | 7.32642 | 0.120401 | 7.09244 | 7.32574 | 7.56426 | 7.3244 |
 
 </div>
 
@@ -768,10 +748,10 @@ DataFrame(name = classical["survreg"]["name"], INLA = [fit_loglogistic.summary_f
 | Row | name        |       INLA |    survreg |
 |----:|:------------|-----------:|-----------:|
 |     | Any         |    Float64 |    Float64 |
-|   1 | (Intercept) |    1.77181 |    1.77175 |
-|   2 | SEX1        | -0.0719195 |  -0.071911 |
-|   3 | DMF1        | -0.0895703 | -0.0895608 |
-|   4 | scale       |   0.136493 |    0.13652 |
+|   1 | (Intercept) |    1.77185 |    1.77175 |
+|   2 | SEX1        | -0.0719196 |  -0.071911 |
+|   3 | DMF1        | -0.0895704 | -0.0895608 |
+|   4 | scale       |   0.136492 |    0.13652 |
 
 </div>
 
@@ -790,9 +770,9 @@ fit_weibull.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | (Intercept) | -9.88167 | 0.154944 | -10.1966 | -9.8814 | -9.56619 | -9.95443 | 0.000249849 |
-| 2 | SEX1 | 0.325451 | 0.0387045 | 0.249558 | 0.32545 | 0.401349 | 0.32545 | 5.53967e-11 |
-| 3 | DMF1 | 0.339178 | 0.0386922 | 0.26331 | 0.339178 | 0.415053 | 0.339178 | 5.53373e-11 |
+| 1 | (Intercept) | -9.88214 | 0.157387 | -10.1977 | -9.88161 | -9.57152 | -9.79779 | 0.0294082 |
+| 2 | SEX1 | 0.325451 | 0.0387048 | 0.249594 | 0.32545 | 0.401314 | 0.325448 | 2.18833e-9 |
+| 3 | DMF1 | 0.339178 | 0.0386925 | 0.263345 | 0.339177 | 0.415017 | 0.339176 | 1.65695e-9 |
 
 </div>
 
@@ -815,12 +795,14 @@ DataFrame(model = ["log-logistic", "Weibull"], DIC = [fit_loglogistic.dic.dic, f
 
 The [R vignette](R/37_cox_models.qmd) fits the models with R-INLA’s
 official build and with the forked build that carries the fixes of the
-R-INLA bugs that this package fixes. Here the Cox models are also fitted
-with `INLACompat()`, which reproduces R-INLA’s approximations, as the
-interval-censored models were:
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA’s approximations and needs the
+companion package INLACompatGPL (Frost 2026a):
 
 ``` julia
+using INLACompatGPL
 include("../comparison.jl")
+compat = INLACompat()
 fit_cox_compat = inla(formula, actg; family = cox, dic = true, waic = true, lincombs = reference_hazard(21),
                       numerics = compat)
 comparison_table(fit_cox, fit_cox_compat, "cox")
@@ -853,45 +835,32 @@ comparison_table(fit_tv, fit_tv_compat, "tv")
 | Precision for baseline.hazard | 4247.9 (2.437e+04) | 4142.6 (2.066e+04) | 4113.8 (2.049e+04) | 4142.6 (2.066e+04) |
 | log marginal likelihood | -659.99 | -659.64 | -656.85 | -659.64 |
 
-The interval-censored models were fitted with `INLACompat()` alone:
-
 ``` julia
-function compat_table(fit, name)
-    official, forked = (rinla_results(build)["fits"][name] for build in ("official", "fixes"))
-    rows = DataFrame(quantity = String[], julia = String[], compat = String[], official = String[], forked = String[])
-    for (part, table) in (("fixed", fit.summary_fixed), ("hyperpar", fit.summary_hyperpar))
-        for (k, q) in enumerate(table.name)
-            push!(rows, (q, "—", entry(table.mean[k], table.sd[k]), rinla_entry(official[part], q),
-                         rinla_entry(forked[part], q)))
-        end
-    end
-    mlik(x) = @sprintf("%.2f", x)
-    push!(rows, ("log marginal likelihood", "—", mlik(fit.mlik.integration), mlik(official["mlik"]["integration"]),
-                 mlik(forked["mlik"]["integration"])))
-    return ComparisonTable(rows)
-end
-compat_table(fit_loglogistic, "loglogistic")
+fit_loglogistic_compat = inla(tooth_formula, tooth; family = loglogistic, dic = true, waic = true, numerics = compat)
+comparison_table(fit_loglogistic, fit_loglogistic_compat, "loglogistic")
 ```
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | — | 12.981 (0.2128) | 12.981 (0.2128) | 12.981 (0.2128) |
-| SEX1 | — | -0.52691 (0.06024) | -0.52691 (0.06024) | -0.52691 (0.06024) |
-| DMF1 | — | -0.65623 (0.06079) | -0.65623 (0.06079) | -0.65623 (0.06079) |
-| alpha for loglogisticsurv observations | — | 7.3264 (0.1204) | — | 7.3264 (0.1204) |
-| log marginal likelihood | — | -5515.27 | -5515.27 | -5515.27 |
+| (Intercept) | 12.981 (0.2149) | 12.981 (0.2128) | 12.981 (0.2128) | 12.981 (0.2128) |
+| SEX1 | -0.52691 (0.06024) | -0.52691 (0.06024) | -0.52691 (0.06024) | -0.52691 (0.06024) |
+| DMF1 | -0.65623 (0.06079) | -0.65623 (0.06079) | -0.65623 (0.06079) | -0.65623 (0.06079) |
+| alpha for loglogisticsurv observations | 7.3264 (0.1204) | 7.3264 (0.1204) | — | 7.3264 (0.1204) |
+| log marginal likelihood | -5515.66 | -5515.27 | -5515.27 | -5515.27 |
 
 ``` julia
-compat_table(fit_weibull, "weibull")
+fit_weibull_compat = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), dic = true, waic = true,
+                          numerics = compat)
+comparison_table(fit_weibull, fit_weibull_compat, "weibull")
 ```
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | — | -9.8817 (0.1549) | -9.8817 (0.1549) | -9.8817 (0.1549) |
-| SEX1 | — | 0.32545 (0.0387) | 0.32545 (0.0387) | 0.32545 (0.0387) |
-| DMF1 | — | 0.33918 (0.03869) | 0.33918 (0.03869) | 0.33918 (0.03869) |
-| alpha parameter for weibullsurv | — | 5.3587 (0.08512) | 5.3587 (0.08512) | 5.3587 (0.08512) |
-| log marginal likelihood | — | -5550.22 | -5546.82 | -5550.22 |
+| (Intercept) | -9.8821 (0.1574) | -9.8817 (0.1549) | -9.8817 (0.1549) | -9.8817 (0.1549) |
+| SEX1 | 0.32545 (0.0387) | 0.32545 (0.0387) | 0.32545 (0.0387) | 0.32545 (0.0387) |
+| DMF1 | 0.33918 (0.03869) | 0.33918 (0.03869) | 0.33918 (0.03869) | 0.33918 (0.03869) |
+| alpha parameter for weibullsurv | 5.3588 (0.08508) | 5.3587 (0.08512) | 5.3587 (0.08512) | 5.3587 (0.08512) |
+| log marginal likelihood | -5550.61 | -5550.22 | -5546.82 | -5550.22 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
 their DIC and WAIC: these four, and the other Cox models too. The
@@ -902,13 +871,14 @@ likelihood is 3.39 higher, through fixes that the R vignette’s section
 “Official and forked R-INLA” names; the official build also names the
 log-logistic’s $\alpha$ after the quantile family, `qloglogisticsurv`,
 hence the missing entry. The default numerics agree with R-INLA on the
-fixed effects to within 2e-3 posterior standard deviations. The
-posterior of the random walk’s precision has a long right tail, where
-their standard deviations and upper quantiles differ from R-INLA’s by up
-to 0.5 posterior standard deviations (by more for the RW2’s precision,
-whose tail is longer still). Their log marginal likelihoods are about
-0.37 below R-INLA’s, whose estimate includes an offset that depends on
-its integration design (see [numerics and
+fixed effects of the Cox models to within 2e-3 posterior standard
+deviations, and on those of the interval-censored models to within 0.04.
+The posterior of the random walk’s precision has a long right tail,
+where their standard deviations and upper quantiles differ from R-INLA’s
+by up to 0.5 posterior standard deviations (by more for the RW2’s
+precision, whose tail is longer still). Their log marginal likelihoods
+are 0.35 to 0.39 below R-INLA’s, whose estimate includes an offset that
+depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

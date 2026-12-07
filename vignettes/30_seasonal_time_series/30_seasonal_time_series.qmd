@@ -378,18 +378,15 @@ fit_compat = inla(formula_drivers, drivers; family = Poisson(), control_predicto
 comparison_table(fit_drivers, fit_compat, "drivers")
 ```
 
-`INLACompat()` reproduces the forked build's fit of the Tokyo model bit
-for bit, and those of the drivers models too when their seasonal effect is
-not scaled. Scaled, the seasonal model has a constant that the package
-computes from R-INLA's small ridge to first order only, and the fits
-differ by up to 3e-3 posterior standard deviations, in the precision of
-the seasonal effect, which the data hardly determine. The official and
-forked builds differ by less than 4e-4 posterior standard deviations,
-through two fixes that the R vignette's section "Official and forked
-R-INLA" names. The default numerics differ most in the summaries of that
-precision, whose posterior has a long right tail, and their log marginal
-likelihood of the drivers model is 1.3 above R-INLA's, whose estimate
-includes an offset that depends on its integration design (see
+`INLACompat()` reproduces the forked build's fits of the Tokyo and
+drivers models bit for bit. The official and forked builds differ by less
+than 4e-4 posterior standard deviations, through two fixes that the R
+vignette's section "Official and forked R-INLA" names. The default
+numerics differ most in the summaries of the seasonal effect's
+precision, which the data hardly determine and whose posterior has a
+long right tail, and their log marginal likelihood of the drivers model
+is 1.3 above R-INLA's, whose estimate includes an offset that depends on
+its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

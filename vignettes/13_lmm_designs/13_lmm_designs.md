@@ -65,9 +65,10 @@ using IntegratedNestedLaplaceApproximation: StatsModels
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
 
-StatsModels, which the package uses for its formulas, builds the design
-matrices of the models without random effects below (with an explicit
-intercept, `1 +`, which a bare StatsModels formula does not add).
+StatsModels, which the package uses for its formulas and whose
+`@formula` it exports, builds the design matrices of the models without
+random effects below (with an explicit intercept, `1 +`, which a bare
+StatsModels formula does not add).
 
 ## Data
 
@@ -114,7 +115,7 @@ function pc_prior(formula, data)
     U = round(3 * std(y .- X * (X \ y)); sigdigits = 2)
     return PCPrecision(U, 0.01)
 end
-pulp_prior = pc_prior(StatsModels.@formula(bright ~ 1), pulp)
+pulp_prior = pc_prior(@formula(bright ~ 1), pulp)
 ```
 
     PCPrecision(1.2, 0.01, 3.8376418216567427)
@@ -167,9 +168,10 @@ The posteriors of the standard deviations are those of $1/\sqrt{\tau}$
 for each precision $\tau$:
 
 ``` julia
+sd_marginal(fit, name) = transform_marginal(t -> 1 / sqrt(t), fit.marginals_hyperpar[name])
 function sd_summary(fit)
     rows = map(fit.summary_hyperpar.name) do name
-        s = transform_marginal(t -> 1 / sqrt(t), fit.marginals_hyperpar[name])
+        s = sd_marginal(fit, name)
         (name = replace(name, "Precision for" => "SD of"), mean = mean(s), lower = quantile(s, 0.025),
          upper = quantile(s, 0.975))
     end
@@ -188,18 +190,11 @@ sd_summary(fit_pulp)
 
 </div>
 
-The density of $\sigma = e^{-\theta/2}$ is that of $\theta = \log\tau$
-at $-2\log\sigma$, times $2/\sigma$:
-
 ``` julia
-function sd_density(fit, name, σ)
-    m = fit.internal_marginals_hyperpar[replace(name, "Precision" => "Log precision")]
-    return pdf(m, -2 * log(σ)) * 2 / σ
-end
 σ = range(0.005, 1.5; length = 400)
-plot(σ, sd_density.(Ref(fit_pulp), "Precision for operator", σ); label = "operator", color = :black,
+plot(σ, pdf.(Ref(sd_marginal(fit_pulp, "Precision for operator")), σ); label = "operator", color = :black,
      xlabel = "standard deviation", ylabel = "posterior density", size = (650, 300))
-plot!(σ, sd_density.(Ref(fit_pulp), "Precision for the Gaussian observations", σ); label = "residual",
+plot!(σ, pdf.(Ref(sd_marginal(fit_pulp, "Precision for the Gaussian observations")), σ); label = "residual",
       color = :black, linestyle = :dash)
 ```
 
@@ -264,7 +259,7 @@ are fixed effects and the blends random:
 $$\text{yield}_{ij} = \mu + \tau_i + b_j + \varepsilon_{ij}, \qquad b_j \sim N(0, \sigma_b^2).$$
 
 ``` julia
-penicillin_prior = pc_prior(StatsModels.@formula(yield ~ 1 + treat), penicillin)
+penicillin_prior = pc_prior(@formula(yield ~ 1 + treat), penicillin)
 fit_penicillin = inla(@inlaformula(yield ~ treat + f(blend, IID(; precision = penicillin_prior))), penicillin;
                       family = Normal())
 fit_penicillin.summary_fixed
@@ -320,7 +315,7 @@ The fields are random:
 $$\text{yield}_{ijk} = \mu + \iota_i + v_j + f_k + \varepsilon_{ijk}, \qquad f_k \sim N(0, \sigma_f^2).$$
 
 ``` julia
-irrigation_prior = pc_prior(StatsModels.@formula(yield ~ 1 + irrigation + variety), irrigation)
+irrigation_prior = pc_prior(@formula(yield ~ 1 + irrigation + variety), irrigation)
 fit_irrigation = inla(@inlaformula(yield ~ irrigation + variety + f(field, IID(; precision = irrigation_prior))),
                       irrigation; family = Normal())
 fit_irrigation.summary_fixed
@@ -383,7 +378,7 @@ $$\text{Fat}_{ijkl} = \mu + L_i + T_{ij} + S_{ijk} + \varepsilon_{ijkl}.$$
 ``` julia
 eggs.labtech = eggs.Lab .* " " .* eggs.Technician
 eggs.labtechsamp = eggs.labtech .* " " .* eggs.Sample
-eggs_prior = pc_prior(StatsModels.@formula(Fat ~ 1), eggs)
+eggs_prior = pc_prior(@formula(Fat ~ 1), eggs)
 fit_eggs = inla(@inlaformula(Fat ~ 1 + f(Lab, IID(; precision = eggs_prior)) + f(labtech, IID(; precision = eggs_prior)) +
                                  f(labtechsamp, IID(; precision = eggs_prior))), eggs; family = Normal())
 sd_summary(fit_eggs)
@@ -426,7 +421,7 @@ Latin square: each material once in each run and each position (Faraway
 $$\text{wear}_{ijk} = \mu + m_i + r_j + p_k + \varepsilon_{ijk}.$$
 
 ``` julia
-abrasion_prior = pc_prior(StatsModels.@formula(wear ~ 1 + material), abrasion)
+abrasion_prior = pc_prior(@formula(wear ~ 1 + material), abrasion)
 fit_abrasion = inla(@inlaformula(wear ~ material + f(run, IID(; precision = abrasion_prior)) +
                                      f(position, IID(; precision = abrasion_prior))), abrasion; family = Normal())
 fit_abrasion.summary_fixed
@@ -542,25 +537,25 @@ comparison_table(fit_abrasion, fit_abrasion_compat, "abrasion")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 264.31 (8.824) | 264.29 (8.841) | 264.45 (8.022) | 264.29 (8.841) |
-| materialB | -43.677 (5.376) | -43.639 (5.425) | -43.878 (5.058) | -43.639 (5.425) |
-| materialC | -22.241 (5.348) | -22.209 (5.397) | -22.409 (5.045) | -22.209 (5.397) |
-| materialD | -33.329 (5.362) | -33.294 (5.411) | -33.514 (5.052) | -33.294 (5.411) |
-| Precision for the Gaussian observations | 0.022319 (0.01159) | 0.02218 (0.01192) | 0.022258 (0.008928) | 0.02218 (0.01192) |
-| Precision for run | 0.019356 (0.02007) | 0.019134 (0.0175) | 0.015372 (0.00802) | 0.019134 (0.0175) |
-| Precision for position | 0.012212 (0.01115) | 0.013388 (0.01406) | 0.010438 (0.005089) | 0.013388 (0.01406) |
-| log marginal likelihood | -80.63 | -81.95 | -82.65 | -81.95 |
+| (Intercept) | 264.31 (8.824) | 264.31 (8.825) | 264.45 (8.022) | 264.31 (8.825) |
+| materialB | -43.677 (5.376) | -43.675 (5.375) | -43.878 (5.058) | -43.675 (5.375) |
+| materialC | -22.241 (5.348) | -22.239 (5.348) | -22.409 (5.045) | -22.239 (5.348) |
+| materialD | -33.329 (5.362) | -33.327 (5.361) | -33.514 (5.052) | -33.327 (5.361) |
+| Precision for the Gaussian observations | 0.022319 (0.01159) | 0.022307 (0.01158) | 0.022258 (0.008928) | 0.022307 (0.01158) |
+| Precision for run | 0.019356 (0.02007) | 0.019346 (0.02003) | 0.015372 (0.00802) | 0.019346 (0.02003) |
+| Precision for position | 0.012212 (0.01115) | 0.012208 (0.01114) | 0.010438 (0.005089) | 0.012208 (0.01114) |
+| log marginal likelihood | -80.63 | -81.94 | -82.65 | -81.94 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, these two
-and the other four. The official build differs from the forked one by
-less than 1e-3 posterior standard deviations, except for the crossed
-effects (0.64), through fixes that the R vignette’s section “Official
-and forked R-INLA” names. The default numerics differ from R-INLA by
-less than 0.03 posterior standard deviations in the fixed effects, and
-by up to 0.6 in the upper quantiles of the random effects’ precisions,
-whose posteriors have long upper tails. Their log marginal likelihoods
-are 0.45 to 2.2 above R-INLA’s, as R-INLA’s estimate includes an offset
-that depends on its integration design (see [numerics and
+and the other four. The official build differs from the forked one by up
+to 0.1 posterior standard deviations, and by 0.6 for the crossed
+effects, through fixes that the R vignette’s section “Official and
+forked R-INLA” names. The default numerics differ from the forked build
+by less than 0.03 posterior standard deviations in the fixed effects,
+and by less than 0.05 in the random effects’ precisions. Their log
+marginal likelihoods are 0.45 to 2.2 above R-INLA’s, as R-INLA’s
+estimate includes an offset that depends on its integration design (see
+[numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

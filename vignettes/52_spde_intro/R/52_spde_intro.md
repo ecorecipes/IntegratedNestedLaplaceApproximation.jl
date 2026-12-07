@@ -91,7 +91,9 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids R-INLA’s default solver, sTiles, whose evaluation licence has
+expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -246,7 +248,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 1.45, Running = 1.27, Post = 0.113, Total = 2.84 
+        Pre = 2.82, Running = 1.18, Post = 0.0988, Total = 4.1 
     Fixed effects:
            mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     beta0 9.529 0.717      8.027    9.543     10.951 9.541   0
@@ -493,7 +495,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -518,19 +520,25 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 
 |                         | estimation | estimation and prediction |
 |:------------------------|-----------:|--------------------------:|
-| log marginal likelihood |    4.7e-06 |                  -5.8e-06 |
-| fixed effects (sd)      |    7.1e-07 |                   1.9e-06 |
-| hyperparameters (sd)    |    1.9e-06 |                   9.3e-06 |
+| log marginal likelihood |   -4.4e-05 |                   1.2e-04 |
+| fixed effects (sd)      |    3.2e-05 |                   9.0e-05 |
+| hyperparameters (sd)    |    1.4e-04 |                   3.6e-04 |
 
-One fix explains them. The skewness correction of the hyperparameters’
+Two fixes explain them. The skewness correction of the hyperparameters’
 standard deviations starts one of its two evaluations of the posterior
 of the hyperparameters from the latent field that the other left
 ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program with that fix alone gives the forked build’s
-estimation fit to the last digit, with fmesher’s fixes changing nothing
-here, and the differences of the fit with predictions are of the same
-size. All are far smaller than the posterior uncertainty.
+the official program with that fix alone reproduces to the last digit
+the forked build’s fits without its fix of R-INLA bug 131, with
+fmesher’s fixes changing nothing here. That fix takes the log posterior
+of the hyperparameters of all-Gaussian data from the log densities at
+the mode, rather than from an expansion about zero whose large terms
+cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the same in exact arithmetic, it moves the fits through rounding, by up
+to 4e-4 posterior standard deviations. All are far smaller than the
+posterior uncertainty.
 
 ## Summary
 

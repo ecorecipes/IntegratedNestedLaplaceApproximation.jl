@@ -246,15 +246,18 @@ the AR(1) model (red points).
 ### Leave-one-out cross-validation
 
 The CPO and the LOOCV predictive densities are computed by different
-approximations, which agree to within 2e-5 for the linear model and 8%
-for the AR(1) model:
+approximations, which agree to within 2e-5 for the linear model and 5%
+for the AR(1) model. For three of the AR(1) model’s 2000 observations
+the package flags the CPO as a failure and takes the LOOCV density in
+its place (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)):
 
 ``` julia
 (linear = maximum(abs.(loo_linear.gcpo.gcpo ./ loo_linear.cpo.cpo .- 1)),
  ar1 = maximum(abs.(loo_ar1.gcpo.gcpo ./ loo_ar1.cpo.cpo .- 1)))
 ```
 
-    (linear = 1.5460338252282213e-5, ar1 = 0.0779059453501787)
+    (linear = 1.5460338252282213e-5, ar1 = 0.04297975594575543)
 
 The scores are the logarithmic score and the mean squared error of the
 predictive means:
@@ -448,8 +451,8 @@ comparison_table(loo_linear, loo_linear_compat, "linear")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 30.024 (0.007927) | 30.024 (0.007926) | 30.024 (0.007926) | 30.024 (0.007926) |
-| radiation_sq | 0.58348 (0.00548) | 0.58348 (0.005479) | 0.58348 (0.00548) | 0.58348 (0.005479) |
+| (Intercept) | 30.024 (0.007927) | 30.024 (0.007927) | 30.024 (0.007926) | 30.024 (0.007927) |
+| radiation_sq | 0.58348 (0.00548) | 0.58348 (0.00548) | 0.58348 (0.00548) | 0.58348 (0.00548) |
 | Precision for the Gaussian observations | 8.0797 (0.2555) | 8.0797 (0.2555) | 8.0797 (0.2555) | 8.0797 (0.2555) |
 | log marginal likelihood | -771.46 | -771.07 | -771.07 | -771.07 |
 
@@ -459,9 +462,9 @@ comparison_table(loo_ar1, loo_ar1_compat, "ar1")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 30.13 (0.09337) | 30.13 (0.09336) | 30.13 (0.09336) | 30.13 (0.09336) |
-| Precision for time | 1.2872 (0.1338) | 1.2866 (0.1341) | 1.2866 (0.1341) | 1.2866 (0.1341) |
-| Rho for time | 0.91299 (0.009378) | 0.91297 (0.009407) | 0.91297 (0.009407) | 0.91297 (0.009407) |
+| (Intercept) | 30.13 (0.09337) | 30.13 (0.09345) | 30.13 (0.09336) | 30.13 (0.09345) |
+| Precision for time | 1.2872 (0.1338) | 1.2876 (0.1342) | 1.2866 (0.1341) | 1.2876 (0.1342) |
+| Rho for time | 0.91299 (0.009378) | 0.91301 (0.009398) | 0.91297 (0.009407) | 0.91301 (0.009398) |
 | log marginal likelihood | -1238.64 | -1239.09 | -1239.09 | -1239.09 |
 
 The cross-validation scores under `INLACompat()`, beside those of
@@ -492,12 +495,12 @@ DataFrame(fit = collect(String.(keys(compat_fits))),
 | Row | fit              | LS_compat | LS_official | LS_forked | largest_difference |
 |----:|:-----------------|----------:|------------:|----------:|-------------------:|
 |     | String           |   Float64 |     Float64 |   Float64 |            Float64 |
-|   1 | loo_linear       |  0.376928 |    0.376928 |  0.376928 |        5.55112e-17 |
-|   2 | loo_ar1          |  0.349073 |    0.349073 |  0.349073 |                0.0 |
-|   3 | prior_linear     |  0.383782 |    0.383782 |  0.383782 |        1.11022e-16 |
-|   4 | prior_ar1        |   0.82498 |     0.82498 |   0.82498 |        4.77396e-15 |
-|   5 | posterior_linear |  0.383782 |    0.383782 |  0.383782 |        1.11022e-16 |
-|   6 | posterior_ar1    |  0.824071 |    0.824071 |  0.824071 |        4.88498e-15 |
+|   1 | loo_linear       |  0.376928 |    0.376928 |  0.376928 |        1.38778e-17 |
+|   2 | loo_ar1          |  0.349038 |    0.349073 |  0.349038 |        1.38778e-17 |
+|   3 | prior_linear     |  0.383781 |    0.383782 |  0.383781 |        1.11022e-16 |
+|   4 | prior_ar1        |   0.82504 |     0.82498 |   0.82504 |        3.10862e-15 |
+|   5 | posterior_linear |   0.38378 |    0.383782 |   0.38378 |        1.11022e-16 |
+|   6 | posterior_ar1    |   0.82413 |    0.824071 |   0.82413 |        3.10862e-15 |
 
 </div>
 
@@ -506,16 +509,15 @@ their DIC and WAIC. Its cross-validation scores agree with the forked
 build’s to within 5e-15: the group predictive densities come from dense
 solves that the package computes with its own linear algebra rather than
 R-INLA’s libraries, which round differently. The official build differs
-from the forked one by up to 2e-4 posterior standard deviations, through
-a fix that the R vignette’s section “Official and forked R-INLA” names.
+from the forked one by up to 8e-3 posterior standard deviations, through
+fixes that the R vignette’s section “Official and forked R-INLA” names.
 The default numerics differ from R-INLA by less than 1e-3 posterior
-standard deviations for the linear model, and by up to 0.02 for the
-AR(1) model, whose DIC they put 0.9 lower: its posterior is flat near
-the mode in the correlation, where R-INLA’s stopping point depends on
-the rounding of its finite differences. Their log marginal likelihoods
-differ from R-INLA’s by about 0.4, in opposite directions for the two
-models, as R-INLA’s estimate includes an offset that depends on its
-integration design (see [numerics and
+standard deviations for the linear model, and by up to 0.024 for the
+AR(1) model, in the upper tail of its precision; their DIC and WAIC are
+within 0.25 of R-INLA’s. Their log marginal likelihoods differ from
+R-INLA’s by about 0.4, in opposite directions for the two models, as
+R-INLA’s estimate includes an offset that depends on its integration
+design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

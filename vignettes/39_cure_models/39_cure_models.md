@@ -182,10 +182,11 @@ cure_likelihood = Likelihood(Weibull; survival = true, cure = 2, beta1 = vague, 
 
 ## Fitting the model
 
-`waic` asks for the widely applicable information criterion:
+`dic` and `waic` ask for the deviance and widely applicable information
+criteria:
 
 ``` julia
-fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, waic = true)
+fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true, waic = true)
 ```
 
     INLAResult (ExactNumerics, 3 hyperparameters)
@@ -208,6 +209,7 @@ fit_cure = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likeliho
                                                                    3 columns omitted
 
     log marginal likelihood: -408.3854448653879 (integration), -408.3688574902924 (Gaussian)
+    DIC: 769.2482325416006 (effective parameters 6.426762894101103)
     WAIC: 770.0332328520792 (effective parameters 6.91221871394947)
 
 ## Results
@@ -389,7 +391,7 @@ shape and by the treatment’s effect on the hazard:
 
 ``` julia
 formula = @inlaformula(SurvivalTime(FAILTIME, FAILCENS) ~ TRT + AGE + SEX)
-fit_weibull = inla(formula, e1684; family = Likelihood(Weibull; survival = true), waic = true)
+fit_weibull = inla(formula, e1684; family = Likelihood(Weibull; survival = true), dic = true, waic = true)
 fit_weibull.summary_fixed
 ```
 
@@ -421,14 +423,25 @@ fit_weibull.summary_hyperpar
 Its shape is much smaller, a hazard that falls steeply, and the
 treatment now lowers the hazard of all patients, by about a third, as
 Gómez-Rubio (2020) found: the effect that the cure model gives the
-incidence moves to the latency. WAIC prefers the cure model by about 60,
-smaller being better (Watanabe 2010):
+incidence moves to the latency. DIC and WAIC prefer the cure model by
+about 62, smaller being better (Spiegelhalter et al. 2002; Watanabe
+2010):
 
 ``` julia
-(mixture_cure = fit_cure.waic.waic, Weibull = fit_weibull.waic.waic)
+criteria(fits) = DataFrame(model = first.(fits), DIC = [last(f).dic.dic for f in fits],
+                           WAIC = [last(f).waic.waic for f in fits])
+criteria(["mixture cure" => fit_cure, "Weibull" => fit_weibull])
 ```
 
-    (mixture_cure = 770.0332328520792, Weibull = 832.1625329280098)
+<div><div style = "float: left;"><span>2×3 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+
+| Row | model        |     DIC |    WAIC |
+|----:|:-------------|--------:|--------:|
+|     | String       | Float64 | Float64 |
+|   1 | mixture cure | 769.248 | 770.033 |
+|   2 | Weibull      | 831.584 | 832.163 |
+
+</div>
 
 ## The defective Gompertz model
 
@@ -443,7 +456,7 @@ in years it is vague:
 
 ``` julia
 gompertz = Likelihood(Gompertz; defective = true, survival = true)
-fit_gompertz = inla(formula, e1684; family = gompertz, waic = true)
+fit_gompertz = inla(formula, e1684; family = gompertz, dic = true, waic = true)
 fit_gompertz.summary_fixed
 ```
 
@@ -493,14 +506,22 @@ insertcols!(gompertz_cured[:, ["mean", "q0.025", "q0.975"]], 1, :group => last.(
 
 </div>
 
-They are close to the mixture model’s, and WAIC prefers the defective
-Gompertz model, with fewer parameters:
+They are close to the mixture model’s, and DIC and WAIC prefer the
+defective Gompertz model, with fewer parameters:
 
 ``` julia
-(mixture_cure = fit_cure.waic.waic, defective_Gompertz = fit_gompertz.waic.waic)
+criteria(["mixture cure" => fit_cure, "defective Gompertz" => fit_gompertz])
 ```
 
-    (mixture_cure = 770.0332328520792, defective_Gompertz = 760.2135729707824)
+<div><div style = "float: left;"><span>2×3 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+
+| Row | model              |     DIC |    WAIC |
+|----:|:-------------------|--------:|--------:|
+|     | String             | Float64 | Float64 |
+|   1 | mixture cure       | 769.248 | 770.033 |
+|   2 | defective Gompertz | 759.887 | 760.214 |
+
+</div>
 
 ## Allogeneic and autologous transplants
 
@@ -617,8 +638,8 @@ companion package INLACompatGPL (Frost 2026a):
 using INLACompatGPL
 include("../comparison.jl")
 compat = INLACompat()
-fit_cure_compat = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, waic = true,
-                       numerics = compat)
+fit_cure_compat = inla(@inlaformula(y ~ TRT + AGE + SEX), e1684; family = cure_likelihood, cmin = 0, dic = true,
+                       waic = true, numerics = compat)
 comparison_table(fit_cure, fit_cure_compat, "cure")
 ```
 
@@ -634,7 +655,7 @@ comparison_table(fit_cure, fit_cure_compat, "cure")
 | log marginal likelihood | -408.39 | -409.68 | -406.29 | -409.68 |
 
 ``` julia
-fit_gompertz_compat = inla(formula, e1684; family = gompertz, waic = true, numerics = compat)
+fit_gompertz_compat = inla(formula, e1684; family = gompertz, dic = true, waic = true, numerics = compat)
 comparison_table(fit_gompertz, fit_gompertz_compat, "gompertz")
 ```
 
@@ -654,25 +675,26 @@ comparison_table(fit_bmt, fit_bmt_compat, "bmt")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | -6.0553 (0.5945) | -6.042 (0.5924) | -6.0464 (0.5921) | -6.042 (0.5924) |
+| (Intercept) | -6.0553 (0.5945) | -6.0421 (0.5924) | -6.0464 (0.5921) | -6.0421 (0.5924) |
 | TRT | 0.71563 (0.2548) | 0.71506 (0.2548) | 0.71555 (0.2548) | 0.71506 (0.2548) |
 | alpha parameter for weibullsurv | 1.1018 (0.1113) | 1.1022 (0.1118) | 1.1019 (0.1112) | 1.1022 (0.1118) |
-| beta1 for Weibull-Cure | -0.99128 (0.3398) | -0.99149 (0.3398) | -0.99134 (0.3398) | -0.99149 (0.3398) |
-| beta2 for Weibull-Cure | -0.40012 (0.5043) | -0.39973 (0.5043) | -0.40011 (0.5043) | -0.39973 (0.5043) |
+| beta1 for Weibull-Cure | -0.99128 (0.3398) | -0.99144 (0.3398) | -0.99134 (0.3398) | -0.99144 (0.3398) |
+| beta2 for Weibull-Cure | -0.40012 (0.5043) | -0.39968 (0.5043) | -0.40011 (0.5043) | -0.39968 (0.5043) |
 | log marginal likelihood | -488.16 | -489.46 | -486.07 | -489.46 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
-their WAIC, and that of the Weibull model without a cure fraction too.
-The official build differs from the forked one by up to 7e-3 posterior
-standard deviations, in the transplant model, and its log marginal
-likelihoods of the Weibull models are 3.39 higher, through fixes that
-the R vignette’s section “Official and forked R-INLA” names. The default
-numerics differ from R-INLA by up to 0.035 posterior standard
-deviations, in the upper tails of the marginals of the mixture cure
-models’ hyperparameters, and by less than 1e-3 for the other models.
-Their log marginal likelihoods are 1.3 above R-INLA’s for the mixture
-cure models, with three hyperparameters, and 0.39 below for the others,
-as R-INLA’s estimate includes an offset that depends on its integration
+their DIC and WAIC, and that of the Weibull model without a cure
+fraction too. The official build differs from the forked one by up to
+7e-3 posterior standard deviations, in the transplant model, and its log
+marginal likelihoods of the Weibull models are 3.39 higher, through
+fixes that the R vignette’s section “Official and forked R-INLA” names.
+The default numerics differ from R-INLA by up to 0.035 posterior
+standard deviations, in the upper tails of the marginals of the mixture
+cure models’ hyperparameters, and by less than 1e-3 for the other
+models, and their DIC and WAIC by less than 0.03. Their log marginal
+likelihoods are 1.3 above R-INLA’s for the mixture cure models, with
+three hyperparameters, and 0.38 to 0.39 below for the others, as
+R-INLA’s estimate includes an offset that depends on its integration
 design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
@@ -691,7 +713,7 @@ In this vignette we:
 5.  Showed how a Weibull model without a cure fraction moves the
     treatment’s effect to the hazard.
 6.  Fitted a defective Gompertz model, whose negative shape gives a cure
-    fraction, and compared the models with WAIC.
+    fraction, and compared the models with DIC and WAIC.
 7.  Separated the effects of two kinds of bone marrow transplant on the
     cure and on the time to death of the uncured.
 8.  Compared the fits with R-INLA’s official and forked builds.
@@ -835,6 +857,15 @@ Review.” *Annual Review of Statistics and Its Application* 4 (1):
 Rustand, Denis, Janet van Niekerk, Elias Krainski, and Håvard Rue. 2026.
 *Bayesian Survival, Longitudinal, and Joint Models with INLA*. Chapman &
 Hall/CRC. <https://doi.org/10.1201/9781003646822>.
+
+</div>
+
+<div id="ref-spiegelhalter2002bayesian" class="csl-entry">
+
+Spiegelhalter, David J., Nicola G. Best, Bradley P. Carlin, and Angelika
+Van Der Linde. 2002. “Bayesian Measures of Model Complexity and Fit.”
+*Journal of the Royal Statistical Society Series B: Statistical
+Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 
 </div>
 

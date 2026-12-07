@@ -136,7 +136,7 @@ fit_flea = inla(formula_flea, nitrofen; family = Poisson(), contrasts = factors,
                 cpo = true)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name          mean        sd        0.025quant  0.5quant    0.975quant  ⋯
@@ -157,9 +157,9 @@ fit_flea = inla(formula_flea, nitrofen; family = Poisson(), contrasts = factors,
        1 │ Precision for id  13.1717  6.05102     5.78556   11.8571     28.4352  9 ⋯
                                                                     1 column omitted
 
-    log marginal likelihood: -435.1124117980135 (integration), -435.1399080041569 (Gaussian)
-    DIC: 786.493754230214 (effective parameters 36.78321170623883)
-    WAIC: 795.5429105901864 (effective parameters 39.0456819182177)
+    log marginal likelihood: -435.11241179801357 (integration), -435.1399080041503 (Gaussian)
+    DIC: 786.4937542302164 (effective parameters 36.78321170624179)
+    WAIC: 795.542910590188 (effective parameters 39.04568191821919)
 
 ## Results
 
@@ -230,7 +230,7 @@ fit_flea.summary_hyperpar
 expectation(x -> 1 / sqrt(x), fit_flea.marginals_hyperpar["Precision for id"])
 ```
 
-    0.29334968369589753
+    0.2933496836958892
 
 The fleas differ: the posterior mean of the standard deviation of their
 effects is about 0.29, so that a flea one standard deviation above the
@@ -371,11 +371,11 @@ fit_ar1.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | (Intercept) | -2.75902 | 0.220538 | -3.20873 | -2.75376 | -2.34095 | -2.74461 | 0.00196424 |
-| 2 | agef8 | 0.081133 | 0.192246 | -0.295587 | 0.0810911 | 0.458091 | 0.0810077 | 3.85856e-7 |
-| 3 | agef9 | -0.0454153 | 0.19561 | -0.429028 | -0.0453577 | 0.337867 | -0.0452449 | 6.98572e-7 |
-| 4 | agef10 | -0.564718 | 0.209718 | -0.977009 | -0.564308 | -0.15477 | -0.563503 | 1.25909e-5 |
-| 5 | smoke | 0.387198 | 0.242018 | -0.0854999 | 0.386378 | 0.864561 | 0.384765 | 7.17561e-5 |
+| 1 | (Intercept) | -2.75902 | 0.220538 | -3.20873 | -2.75376 | -2.34095 | -2.74461 | 0.00196417 |
+| 2 | agef8 | 0.081133 | 0.192246 | -0.295587 | 0.0810912 | 0.458091 | 0.0810077 | 3.85852e-7 |
+| 3 | agef9 | -0.0454153 | 0.19561 | -0.429028 | -0.0453576 | 0.337867 | -0.0452449 | 6.98561e-7 |
+| 4 | agef10 | -0.564718 | 0.209718 | -0.977009 | -0.564308 | -0.15477 | -0.563503 | 1.25907e-5 |
+| 5 | smoke | 0.387198 | 0.242018 | -0.0855001 | 0.386378 | 0.864562 | 0.384765 | 7.17555e-5 |
 
 </div>
 
@@ -388,8 +388,8 @@ fit_ar1.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for visit | 0.263097 | 0.0459136 | 0.184994 | 0.259002 | 0.364355 | 0.250866 |
-| 2 | Rho for visit | 0.984842 | 0.0160383 | 0.942297 | 0.989699 | 0.998983 | 0.997263 |
+| 1 | Precision for visit | 0.263097 | 0.0459137 | 0.184995 | 0.259002 | 0.364356 | 0.250865 |
+| 2 | Rho for visit | 0.984842 | 0.0160389 | 0.942295 | 0.989699 | 0.998983 | 0.997263 |
 
 </div>
 
@@ -408,7 +408,7 @@ select(fit_ar1.summary_fixed[2:end, :], :name, ["0.025quant", "0.5quant", "0.975
 |   1 | agef8  |   0.744095 |  1.08447 |    1.58105 |
 |   2 | agef9  |   0.651142 | 0.955656 |    1.40195 |
 |   3 | agef10 |   0.376435 | 0.568754 |   0.856612 |
-|   4 | smoke  |   0.918053 |  1.47164 |    2.37396 |
+|   4 | smoke  |   0.918053 |  1.47164 |    2.37397 |
 
 </div>
 
@@ -490,9 +490,10 @@ vignette’s section “Official and forked R-INLA” names. The default
 numerics differ from R-INLA by up to 0.04 posterior standard deviations
 for the Poisson models, and by 0.12 for the AR(1) model, in the lower
 tail of the correlation’s marginal, which is skewed towards 1. Their log
-marginal likelihoods differ from R-INLA’s by about 0.4, up or down, as
-R-INLA’s estimate includes an offset that depends on its integration
-design (see [numerics and
+marginal likelihoods are 0.38 to 0.39 below R-INLA’s for the models with
+one hyperparameter, and 0.48 above for those with two, as R-INLA’s
+estimate includes an offset that depends on its integration design (see
+[numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

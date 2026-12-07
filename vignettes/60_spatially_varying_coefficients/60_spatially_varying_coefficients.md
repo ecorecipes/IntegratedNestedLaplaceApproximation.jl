@@ -153,15 +153,15 @@ sites, at 200 km and 500 km, bound an inner region, where the triangles’
 edges are at most 100 km, and an outer one, where they are at most 600
 km. `nonconvex_hulls`, fmesher’s `fm_extensions`, gives the hulls as
 boundary segments. The inner region’s vertices start from a hexagonal
-lattice with edges of 70 km in the inner hull’s polygon
-(`hexagon_lattice` of `polygons`), which makes its triangles regular.
-The sites are not vertices:
+lattice with edges of 70 km in the inner hull (`hexagon_lattice`,
+fmesher’s `fm_hexagon_lattice`), which makes its triangles regular. The
+sites are not vertices:
 
 ``` julia
 loc = Matrix(robins[:, [:easting, :northing]])
 function robins_mesh(; numerics = ExactNumerics())
     hulls = nonconvex_hulls(loc; convex = [200, 500], concave = [350, 500], numerics)
-    lattice = hexagon_lattice(only(polygons(hulls[1])); edge_len = 70)
+    lattice = hexagon_lattice(hulls[1]; edge_len = 70)
     return mesh_2d(lattice; boundary = hulls, max_edge = [100, 600], cutoff = 25, offset = [100, 300], numerics)
 end
 mesh = robins_mesh()

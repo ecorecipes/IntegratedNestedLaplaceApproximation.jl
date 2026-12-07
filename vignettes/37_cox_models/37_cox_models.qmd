@@ -76,7 +76,6 @@ compares them with the classical fits of the survival package
 
 ```{julia}
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: StatsModels
 using CSV, DataFrames, JSON, Plots, Statistics
 ```
 
@@ -164,16 +163,15 @@ cut-points), and strata. `coxph_expansion`, R-INLA's `inla.coxph`, shows
 the Poisson data that it builds: one row per interval that a patient is
 at risk in, with the time at risk `E..coxph`, the event indicator
 `y..coxph`, and the start of the interval `baseline.hazard`, which
-indexes the random walk. It takes a StatsModels formula and a column of
-`SurvivalTime` responses. The first patient with an event, on day 206,
+indexes the random walk. It takes the model's formula, with its
+`SurvivalTime` response. The first patient with an event, on day 206,
 has twelve rows:
 
 ```{julia}
 formula = @inlaformula(SurvivalTime(time, censor) ~ tx + age + sex + priorzdv)
 hazard = RW1(; precision = PCPrecision(0.5, 0.01))
 cox = CoxPH(; hazard, n_intervals = 20)
-actg.y = SurvivalTime.(actg.time, actg.censor)
-expansion = coxph_expansion(StatsModels.@formula(y ~ tx + age + sex + priorzdv), actg, cox)
+expansion = coxph_expansion(formula, actg, cox)
 first_event = findfirst(==(1), actg.censor)
 expansion.data[expansion.subject .== first_event, ["y..coxph", "E..coxph", "baseline.hazard", "baseline.hazard.idx"]]
 ```
@@ -457,29 +455,11 @@ data put $\alpha$ near 7, and with that prior its posterior mean would be
 prior on $\log \alpha$, which we use instead. The second is the Weibull
 proportional hazards model, with its default PC prior on its shape.
 
-The package's default numerics cannot fit these two models yet: far from
-the data, at the initial values, the second derivative that they compute
-of an interval's log-likelihood is not a number. The fits therefore use
-`INLACompat()`, which computes the likelihood as R-INLA does, and needs
-the companion package INLACompatGPL [@frost2026inlacompatgpl].
-
-As in the R vignette, `cmin = 0` bounds below the curvature of each
-observation's log-likelihood. R-INLA computes an interval's probability
-as a difference of two values of the distribution function, and the
-second derivative of its logarithm by finite differences, which, far from
-the data, can come out positive, although the log-likelihood is concave;
-without the bound, the forked build of R-INLA stops on a negative
-precision for the log-logistic model.
-
 ```{julia}
-using INLACompatGPL
-compat = INLACompat()
 tooth_formula = @inlaformula(y ~ SEX + DMF)
 loglogistic = Likelihood(LogLogistic; survival = true, alpha = GaussianPrior(0, 0.001))
-fit_loglogistic = inla(tooth_formula, tooth; family = loglogistic, cmin = 0, dic = true, waic = true,
-                       numerics = compat)
-fit_weibull = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), cmin = 0, dic = true,
-                   waic = true, numerics = compat)
+fit_loglogistic = inla(tooth_formula, tooth; family = loglogistic, dic = true, waic = true)
+fit_weibull = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), dic = true, waic = true)
 fit_loglogistic.summary_fixed
 ```
 
@@ -520,12 +500,14 @@ DataFrame(model = ["log-logistic", "Weibull"], DIC = [fit_loglogistic.dic.dic, f
 
 The [R vignette](R/37_cox_models.qmd) fits the models with R-INLA's
 official build and with the forked build that carries the fixes of the
-R-INLA bugs that this package fixes. Here the Cox models are also fitted
-with `INLACompat()`, which reproduces R-INLA's approximations, as the
-interval-censored models were:
+R-INLA bugs that this package fixes. Here they are also fitted with
+`INLACompat()`, which reproduces R-INLA's approximations and needs the
+companion package INLACompatGPL [@frost2026inlacompatgpl]:
 
 ```{julia}
+using INLACompatGPL
 include("../comparison.jl")
+compat = INLACompat()
 fit_cox_compat = inla(formula, actg; family = cox, dic = true, waic = true, lincombs = reference_hazard(21),
                       numerics = compat)
 comparison_table(fit_cox, fit_cox_compat, "cox")
@@ -537,28 +519,15 @@ fit_tv_compat = inla(@inlaformula(y ~ tx_early + tx_late + age + sex + priorzdv)
 comparison_table(fit_tv, fit_tv_compat, "tv")
 ```
 
-The interval-censored models were fitted with `INLACompat()` alone:
-
 ```{julia}
-function compat_table(fit, name)
-    official, forked = (rinla_results(build)["fits"][name] for build in ("official", "fixes"))
-    rows = DataFrame(quantity = String[], julia = String[], compat = String[], official = String[], forked = String[])
-    for (part, table) in (("fixed", fit.summary_fixed), ("hyperpar", fit.summary_hyperpar))
-        for (k, q) in enumerate(table.name)
-            push!(rows, (q, "—", entry(table.mean[k], table.sd[k]), rinla_entry(official[part], q),
-                         rinla_entry(forked[part], q)))
-        end
-    end
-    mlik(x) = @sprintf("%.2f", x)
-    push!(rows, ("log marginal likelihood", "—", mlik(fit.mlik.integration), mlik(official["mlik"]["integration"]),
-                 mlik(forked["mlik"]["integration"])))
-    return ComparisonTable(rows)
-end
-compat_table(fit_loglogistic, "loglogistic")
+fit_loglogistic_compat = inla(tooth_formula, tooth; family = loglogistic, dic = true, waic = true, numerics = compat)
+comparison_table(fit_loglogistic, fit_loglogistic_compat, "loglogistic")
 ```
 
 ```{julia}
-compat_table(fit_weibull, "weibull")
+fit_weibull_compat = inla(tooth_formula, tooth; family = Likelihood(Weibull; survival = true), dic = true, waic = true,
+                          numerics = compat)
+comparison_table(fit_weibull, fit_weibull_compat, "weibull")
 ```
 
 `INLACompat()` reproduces the forked build's fits bit for bit, with their
@@ -570,13 +539,14 @@ likelihood is 3.39 higher, through fixes that the R vignette's section
 "Official and forked R-INLA" names; the official build also names the
 log-logistic's $\alpha$ after the quantile family, `qloglogisticsurv`,
 hence the missing entry. The default numerics agree with R-INLA on the
-fixed effects to within 2e-3 posterior standard deviations. The
-posterior of the random walk's precision has a long right tail, where
-their standard deviations and upper quantiles differ from R-INLA's by up
-to 0.5 posterior standard deviations (by more for the RW2's precision,
-whose tail is longer still). Their log marginal likelihoods are about 0.37
-below R-INLA's, whose estimate includes an offset that depends on its
-integration design (see
+fixed effects of the Cox models to within 2e-3 posterior standard
+deviations, and on those of the interval-censored models to within
+0.04. The posterior of the random walk's precision has a long right
+tail, where their standard deviations and upper quantiles differ from
+R-INLA's by up to 0.5 posterior standard deviations (by more for the
+RW2's precision, whose tail is longer still). Their log marginal
+likelihoods are 0.35 to 0.39 below R-INLA's, whose estimate includes an
+offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

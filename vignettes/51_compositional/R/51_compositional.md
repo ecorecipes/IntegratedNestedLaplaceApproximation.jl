@@ -67,7 +67,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -208,9 +209,11 @@ transform of the coordinates’ means,
 $y_d = e^{\mu_d}/(1 + \sum_k e^{\mu_k})$ for $d < D$ and
 $y_D = 1/(1 + \sum_k e^{\mu_k})$, the centre of the logistic-normal
 distribution there. Its posterior comes from joint posterior samples of
-the coefficients (R-INLA’s sampler takes a seed of its own):
+the coefficients, with seeds for reproducibility (R’s, for the sampler’s
+choice of the hyperparameters’ values, and the sampler’s own):
 
 ``` r
+set.seed(1)
 samples <- inla.posterior.sample(1000, fit, seed = 1)
 draws <- sapply(samples, function(s) s$latent[c("coordinate:1", "coordinate:2", "coordinate_x:1", "coordinate_x:2"), 1])
 grid <- seq(-0.5, 0.5, by = 0.05)
@@ -226,19 +229,19 @@ fitted[fitted$x %in% c(-0.5, 0, 0.5), ]
 ```
 
           x part       mean      lower      upper
-    1  -0.5   y1 0.07494418 0.06919485 0.08126769
-    2  -0.5   y2 0.02603549 0.02380014 0.02824330
-    3  -0.5   y3 0.89902033 0.89181731 0.90569680
-    31  0.0   y1 0.21375924 0.20633259 0.22131173
-    32  0.0   y2 0.21029172 0.20335597 0.21669569
-    33  0.0   y3 0.57594903 0.56872108 0.58311487
-    61  0.5   y1 0.22786234 0.20965344 0.24770795
-    62  0.5   y2 0.63438574 0.61132117 0.65629214
-    63  0.5   y3 0.13775193 0.12949113 0.14614586
+    1  -0.5   y1 0.07498845 0.06867038 0.08142662
+    2  -0.5   y2 0.02598209 0.02389667 0.02817880
+    3  -0.5   y3 0.89902945 0.89229875 0.90603915
+    31  0.0   y1 0.21420821 0.20693891 0.22170911
+    32  0.0   y2 0.21014985 0.20347461 0.21715337
+    33  0.0   y3 0.57564195 0.56822235 0.58290185
+    61  0.5   y1 0.22842636 0.21126701 0.24792884
+    62  0.5   y2 0.63411633 0.61131001 0.65437644
+    63  0.5   y3 0.13745731 0.12909535 0.14539901
 
 As $x$ grows from $-0.5$ to 0.5, the share of the second part rises from
 about 3% to about 63%, that of the third falls from about 90% to about
-14%, and that of the first rises to about 26% and then falls a little
+14%, and that of the first rises to about 25% and then falls a little
 (<a href="#fig-compositions" class="quarto-xref">Figure 1</a>).
 
 ``` r
@@ -304,7 +307,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -324,14 +327,21 @@ knitr::kable(data.frame(difference = ifelse(differences == 0, "0", sprintf("%.1e
 
 |                         | difference |
 |:------------------------|-----------:|
-| log marginal likelihood |   -3.5e-06 |
-| hyperparameters (sd)    |    2.3e-07 |
+| log marginal likelihood |   -1.5e-06 |
+| hyperparameters (sd)    |    3.1e-05 |
 
-The differences are tiny, and one fix explains them: the skewness
-correction of the hyperparameters’ standard deviations starts one of its
-evaluations of their posterior from a stale latent field ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-The official program plus that fix reproduces the forked build’s fit.
+The differences are tiny, and two fixes explain them, as refits with the
+official program plus one fix, and with earlier forks, show. The
+skewness correction of the hyperparameters’ standard deviations starts
+one of its evaluations of their posterior from a stale latent field
+([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which changes the fit by 2e-7 posterior standard deviations. The fix of
+the log posterior of the hyperparameters for Gaussian data ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+which takes the log densities at the mode rather than the likelihood’s
+expansion about zero, whose terms cancel and lose digits, changes it by
+3e-5.
 
 ## Summary
 

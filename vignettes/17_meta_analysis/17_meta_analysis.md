@@ -10,6 +10,7 @@ Simon Frost
   - [Sensitivity and specificity](#sensitivity-and-specificity)
   - [Between-study variation](#between-study-variation)
 - [Summary measures](#summary-measures)
+- [Separate priors](#separate-priors)
 - [Comparison with R-INLA](#comparison-with-r-inla)
 - [Summary](#summary)
 - [References](#references)
@@ -388,6 +389,44 @@ points are well determined, but a new study of the same test could
 report a sensitivity and specificity far from them, as the between-study
 standard deviations show.
 
+## Separate priors
+
+Jamil (2025) first fits the model with a prior for each hyperparameter
+rather than the Wishart prior: log-gamma priors with shape 0.25 and rate
+0.025 for the two log precisions, and a normal prior with mean 0 and
+precision 0.4 for the correlation’s internal value,
+$\log\{(1 + \rho)/(1 - \rho)\}$, roughly uniform on $\rho$. R-INLA’s
+`iid2d` takes only the Wishart prior, and fits this model as `2diid`,
+which its documentation calls obsolete. In the package, the `hyper` of
+`IID2D` gives the priors of its hyperparameters in their order, the
+precisions’ and then the correlation’s (`GaussianPrior` takes a mean and
+a precision):
+
+``` julia
+separate = [LogGamma(0.25, 0.025), LogGamma(0.25, 0.025), GaussianPrior(0, 0.4)]
+formula_separate = @inlaformula(y ~ 0 + lag_se + ct_se + mr_se + lag_sp + ct_sp + mr_sp +
+                                    f(id, IID2D(2k; hyper = separate)))
+fit_separate = inla(formula_separate, long; family = Binomial(), Ntrials = :n)
+fit_separate.summary_hyperpar
+```
+
+<div><div style = "float: left;"><span>3×7 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+
+| Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
+|---:|:---|---:|---:|---:|---:|---:|---:|
+|  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
+| 1 | Precision for id (component 1) | 1.35742 | 0.512802 | 0.625098 | 1.26808 | 2.60204 | 1.10793 |
+| 2 | Precision for id (component 2) | 1.64925 | 0.610542 | 0.767374 | 1.54621 | 3.12315 | 1.35937 |
+| 3 | Rho1:2 for id | -0.428692 | 0.191893 | -0.74852 | -0.446484 | -0.00903504 | -0.487244 |
+
+</div>
+
+The precisions, with posterior means of about 1.36 and 1.65, and the
+correlation, about -0.43 with a 95% interval from -0.75 to -0.01, are
+close to their posteriors under the Wishart prior, and the sensitivities
+and specificities hardly move: with 46 studies, the data outweigh either
+prior.
+
 ## Comparison with R-INLA
 
 The [R vignette](R/17_meta_analysis.qmd) fits the model with R-INLA’s
@@ -416,13 +455,16 @@ comparison_table(fit, fit_compat, "bivmeta")
 | Rho1:2 for id | -0.43718 (0.1891) | -0.43721 (0.189) | -0.43721 (0.189) | -0.43721 (0.189) |
 | log marginal likelihood | -254.60 | -255.89 | -255.89 | -255.89 |
 
-`INLACompat()` reproduces the forked build’s fit bit for bit. The
-official build differs from the forked one by at most 2e-6 posterior
-standard deviations, through a fix that the R vignette’s section
-“Official and forked R-INLA” names. The default numerics differ from
-R-INLA by less than 0.02 posterior standard deviations. Their log
-marginal likelihood is 1.3 above R-INLA’s, as R-INLA’s estimate includes
-an offset that depends on its integration design (see [numerics and
+`INLACompat()` reproduces the forked build’s fit bit for bit. It follows
+R-INLA’s `iid2d`, whose only prior is the Wishart prior, and so does not
+fit the model with separate priors. The official build differs from the
+forked one by at most 2e-5 posterior standard deviations, through a fix
+that the R vignette’s section “Official and forked R-INLA” names. The
+default numerics differ from R-INLA by less than 0.02 posterior standard
+deviations, under either prior (R-INLA’s `2diid` for separate priors).
+Their log marginal likelihoods are 1.3 above R-INLA’s, as R-INLA’s
+estimate includes an offset that depends on its integration design (see
+[numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -439,7 +481,9 @@ In this vignette we:
 4.  Derived likelihood ratios, diagnostic odds ratios, comparisons of
     the tests and credible regions of their summary points from joint
     posterior samples.
-5.  Compared the fit with R-INLA’s official and forked builds.
+5.  Fitted the model with a prior for each hyperparameter (R-INLA’s
+    `2diid`).
+6.  Compared the fits with R-INLA’s official and forked builds.
 
 ## References
 

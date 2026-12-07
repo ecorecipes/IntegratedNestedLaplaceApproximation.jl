@@ -62,12 +62,8 @@ vignette](R/08_prior_sensitivity.qmd) fits the same models with R-INLA.
 
 ``` julia
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: logdensity
 using CSV, DataFrames, Plots, Statistics
 ```
-
-`logdensity`, the log density of a prior on the internal scale, is
-public, but not exported.
 
 ## Data
 
@@ -162,7 +158,7 @@ fit = inla(formula, salm; family = Poisson(), control_fixed = fixed)
        1 │ Precision for rand  20.3334  17.1112     5.23491   15.9427     62.8072  ⋯
                                                                     1 column omitted
 
-    log marginal likelihood: -96.63653387072381 (integration), -96.68516693297923 (Gaussian)
+    log marginal likelihood: -96.63653387072381 (integration), -96.68516693298099 (Gaussian)
 
 ## Results
 
@@ -207,7 +203,7 @@ sd_marginal(fit) = transform_marginal(t -> 1 / sqrt(t), fit.marginals_hyperpar["
 summarise(sd_marginal(fit))
 ```
 
-    (mean = 0.2585551280483339, sd = 0.07891163048221717, quant0_025 = 0.12618133428386427, quant0_25 = 0.2040508255378612, quant0_5 = 0.2504486497888451, quant0_75 = 0.30390186152637055, quant0_975 = 0.4370643553084821)
+    (mean = 0.2585551280483351, sd = 0.07891163048221198, quant0_025 = 0.12618133428387784, quant0_25 = 0.2040508255378624, quant0_5 = 0.2504486497888441, quant0_75 = 0.3039018615263686, quant0_975 = 0.4370643553084814)
 
 The standard deviation $\sigma = 1/\sqrt{\tau}$ of the plates’ effects
 has a posterior mean of about 0.26: plates at the same dose differ by
@@ -247,20 +243,13 @@ DataFrame(prior = first.(priors), sigma_mean = mean.(sigmas), sigma_lower = quan
 
 </div>
 
-The density of $\sigma = e^{-\theta/2}$ is that of $\theta$ at
-$-2\log\sigma$, times $|d\theta/d\sigma| = 2/\sigma$:
+The transformed marginals also give the posterior densities of $\sigma$:
 
 ``` julia
-function sigma_density(fit, σ)
-    m = fit.internal_marginals_hyperpar["Log precision for rand"]
-    θ = -2 * log(σ)
-    return quantile(m, 1e-6) <= θ <= quantile(m, 1 - 1e-6) ? pdf(m, θ) * 2 / σ : 0.0
-end
 sigma = range(0.002, 0.8; length = 400)
 p = plot(; xlabel = "σ", ylabel = "posterior density", size = (650, 330))
 for (k, (label, _)) in enumerate(priors)
-    plot!(p, sigma, sigma_density.(Ref(fits[k]), sigma); label = label, color = palette(:viridis, 6)[k],
-          linewidth = 2)
+    plot!(p, sigma, pdf.(Ref(sigmas[k]), sigma); label = label, color = palette(:viridis, 6)[k], linewidth = 2)
 end
 p
 ```
@@ -432,7 +421,7 @@ fit_second = inla(@inlaformula(y ~ ldose + dose1000 + f(rand, IID())), salm[salm
        1 │ Precision for rand  105.462  251.016     7.51231   37.7895     729.034  ⋯
                                                                     1 column omitted
 
-    log marginal likelihood: -69.18576125182479 (integration), -69.34579060237124 (Gaussian)
+    log marginal likelihood: -69.18576125182177 (integration), -69.34579060236882 (Gaussian)
 
 Fitting both experiments at once, with a curve for each, gives nearly
 the same posterior of the precision:
@@ -470,12 +459,12 @@ in the first model.
 
 A prior can also be given for several hyperparameters jointly, by its
 log density on the internal scale: R-INLA takes it as
-`control.expert = list(jp = inla.jp.define(...))`, and the package as
-`control_update = (result = UserPrior(f, n),)`, the log density `f(θ)`
-of the `n` hyperparameters, in place of all their own priors. Add to the
-model an effect $u_i \sim N(0, \tau_u^{-1})$ of each dose, for lack of
-fit of the dose–response curve, beside the plates’ effects. A natural
-joint prior is on the total standard deviation
+`control.expert = list(jp = inla.jp.define(f))`, and the package as
+`control_expert = (jp = f,)`, the log density `f(θ)` of all the
+hyperparameters, in place of their own priors. Add to the model an
+effect $u_i \sim N(0, \tau_u^{-1})$ of each dose, for lack of fit of the
+dose–response curve, beside the plates’ effects. A natural joint prior
+is on the total standard deviation
 $s = (\sigma_\lambda^2 + \sigma_u^2)^{1/2}$ and the share of the
 variance between doses, $p = \sigma_u^2/s^2$, in the spirit of Fuglstad
 et al. (2020): here a PC prior on $s$ with $P(s > 1) = 0.01$, an
@@ -496,7 +485,7 @@ function joint_prior(θ)
     return log(κ) - κ * s - θ[1] - θ[2] - log(2) - 3 * log(s)
 end
 fit_joint = inla(@inlaformula(y ~ ldose + dose1000 + f(rand, IID()) + f(dose_id, IID())), salm; family = Poisson(),
-                 control_fixed = fixed, control_update = (result = UserPrior(joint_prior, 2),))
+                 control_fixed = fixed, control_expert = (jp = joint_prior,))
 fit_joint.summary_hyperpar
 ```
 
@@ -531,7 +520,7 @@ prior of one hyperparameter that reproduces the package’s own
 ``` julia
 pc_by_hand(θ) = log(-log(0.01) / 2) - θ[1] / 2 + log(0.01) * exp(-θ[1] / 2)
 fit_by_hand = inla(@inlaformula(y ~ ldose + dose1000 + f(rand, IID())), salm; family = Poisson(), control_fixed = fixed,
-                   control_update = (result = UserPrior(pc_by_hand, 1),))
+                   control_expert = (jp = pc_by_hand,))
 compare(label, fit) = (prior = label, mean = only(fit.summary_hyperpar.mean), sd = only(fit.summary_hyperpar.sd),
                        mlik = fit.mlik.integration)
 DataFrame([compare("joint prior", fit_by_hand), compare("PCPrecision", fits[4])])
@@ -593,7 +582,7 @@ comparison_table(fit_second, fit_second_compat, "second")
 ``` julia
 fit_joint_compat = inla(@inlaformula(y ~ ldose + dose1000 + f(rand, IID()) + f(dose_id, IID())), salm;
                         family = Poisson(), control_fixed = fixed,
-                        control_update = (result = UserPrior(joint_prior, 2),), numerics = compat)
+                        control_expert = (jp = joint_prior,), numerics = compat)
 comparison_table(fit_joint, fit_joint_compat, "joint")
 ```
 
@@ -615,10 +604,11 @@ posterior standard deviations. The default numerics differ from R-INLA
 by less than 0.07 posterior standard deviations in the fixed effects,
 but by up to 1.6 in the upper quantiles of the precisions whose
 posteriors have long upper tails (under R-INLA’s default prior and the
-PC prior with $U = 0.1$, and in the updated fit), which R-INLA’s
-marginals cut short. Their log marginal likelihoods differ from R-INLA’s
-by $-0.38$ to $+0.46$, as R-INLA’s estimate includes an offset that
-depends on its integration design (see [numerics and
+PC prior with $U = 0.1$, in the updated fit and in the fit of both
+experiments at once), which R-INLA’s marginals cut short. Their log
+marginal likelihoods differ from R-INLA’s by $-0.38$ to $+0.46$, as
+R-INLA’s estimate includes an offset that depends on its integration
+design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -633,8 +623,8 @@ In this vignette we:
     measured the sensitivity by Hellinger distances.
 4.  Updated a fit with new data through `control_update`, and compared
     the result with a joint fit.
-5.  Gave two hyperparameters a joint prior with `UserPrior`, and checked
-    the construction against a built-in prior.
+5.  Gave two hyperparameters a joint prior with `control_expert`, and
+    checked the construction against a built-in prior.
 6.  Compared the fits with R-INLA’s official and forked builds.
 
 ## References

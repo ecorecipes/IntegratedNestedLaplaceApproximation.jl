@@ -85,7 +85,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -666,7 +667,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -689,26 +690,37 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| scaled_0.01 | -4.5e-08 | 2.2e-09 | 8.8e-08 |
-| unscaled_0.01 | 4.4e-07 | 2.4e-07 | 3.6e-06 |
-| scaled_1 | 3.4e-08 | 3.3e-09 | 8.6e-08 |
-| unscaled_1 | -3.5e-08 | 1.2e-09 | 7.3e-08 |
-| scaled_10 | -1.8e-07 | 1.7e-09 | 5.3e-08 |
-| unscaled_10 | 2.6e-08 | 2.7e-10 | 9.5e-08 |
-| munich_unscaled | -7.6e-05 | 3.6e-06 | 5.2e-05 |
-| munich_scaled | 3.3e-05 | 7.6e-06 | 5.4e-05 |
-| U_0.001 | 5.7e-05 | 1.3e-05 | 5.1e-05 |
-| U_0.1 | -1.3e-06 | 1.0e-05 | 8.7e-05 |
-| U_10 | -2.8e-05 | 5.1e-06 | 9.5e-05 |
-| U_30 | 5.1e-05 | 1.5e-06 | 4.3e-05 |
-| munich_pc | -3.0e-05 | 2.2e-06 | 7.1e-05 |
-| munich_generic | -2.7e-05 | 4.9e-06 | 4.3e-05 |
+| scaled_0.01 | -8.7e-07 | 6.2e-08 | 7.4e-06 |
+| unscaled_0.01 | -6.6e-04 | 5.1e-05 | 5.1e-03 |
+| scaled_1 | 3.6e-07 | 5.4e-07 | 7.8e-06 |
+| unscaled_1 | 1.3e-06 | 7.9e-07 | 1.5e-05 |
+| scaled_10 | 2.3e-06 | 1.0e-07 | 2.1e-05 |
+| unscaled_10 | 7.6e-07 | 1.0e-07 | 2.1e-06 |
+| munich_unscaled | -3.1e-02 | 5.5e-02 | 2.1e-01 |
+| munich_scaled | 6.0e-03 | 5.6e-03 | 1.6e-02 |
+| U_0.001 | -3.6e-05 | 8.7e-04 | 2.1e-02 |
+| U_0.1 | -1.4e-02 | 1.3e-02 | 5.8e-02 |
+| U_10 | -4.1e-03 | 5.7e-03 | 1.0e-01 |
+| U_30 | 4.9e-04 | 1.7e-03 | 1.3e-02 |
+| munich_pc | -9.0e-04 | 1.0e-03 | 3.0e-03 |
+| munich_generic | 3.6e-03 | 2.1e-03 | 2.0e-02 |
 
-The differences are tiny, below 1e-4 posterior standard deviations. As
-refits with the official program plus one fix show, they all come from
-the fix of the skewness correction of the hyperparameters’ standard
-deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+As refits with the official program plus one fix and with earlier forks
+show, the differences come from two fixes. The fix of the skewness
+correction of the hyperparameters’ standard deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the fits by less than 1e-4 posterior standard deviations. The
+rest comes from the fix of the log posterior of the hyperparameters for
+Gaussian data ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+R-INLA computes it from the likelihood’s expansion about zero, whose
+terms cancel and lose digits; the fix takes the log densities at the
+mode, the same in exact arithmetic. The lost digits change the simulated
+function’s fits by less than 0.006 posterior standard deviations, and
+the rents’ by up to 0.2, most of all for the unscaled model, where the
+precision of the year effect has a heavy upper tail: its posterior
+standard deviation is 147 with the official build and 187 with the
+forked one.
 
 ## Summary
 

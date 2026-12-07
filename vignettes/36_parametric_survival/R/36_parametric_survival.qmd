@@ -86,8 +86,11 @@ R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -435,8 +438,8 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-Five fixes explain them, as refits with the official program plus one
-fix show:
+Seven fixes explain them, as refits with the official program plus one
+fix, and with earlier forks, show:
 
 * The log marginal likelihoods of the two Weibull models are higher by
   $\lambda - \log \lambda \approx 3.39$, for the PC prior's rate
@@ -444,22 +447,31 @@ fix show:
   $\lambda$ where its density has $\log \lambda$
   ([R-INLA bug 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
   The constant does not change the posterior.
-* The fixed effects differ by up to 2e-5 posterior standard deviations:
-  R-INLA's variational Bayes correction of the means [@vanniekerk2024low]
-  adds `FLT_EPSILON` to its matrix in the units of the nodes' variances
+* The log-normal model differs by up to 0.006 posterior standard
+  deviations, and by 0.005 in its log marginal likelihood, through the
+  likelihood of the censored times. The official build's `lognormalsurv`
+  takes their probabilities from an approximation of the normal CDF
+  whose tails are wrong
+  ([R-INLA bug 127](https://github.com/ecorecipes/r-inla/tree/fix/127-lognormalsurv-approximate-normal-cdf)),
+  and every family's censored terms from differences of its CDF, which
+  lose digits where the survival function is small
+  ([R-INLA bug 126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss));
+  the forked build takes them from the log survival function.
+* The other models' fixed effects differ by up to 4e-5 posterior
+  standard deviations, mostly because R-INLA's variational Bayes
+  correction of the means [@vanniekerk2024low] adds `FLT_EPSILON` to its
+  matrix in the units of the nodes' variances
   ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
-* The hyperparameters of the log-normal and log-logistic models differ in
-  the last digits, through the skewness correction of their standard
-  deviations
+* The log-logistic model's hyperparameter differs in the last digits,
+  through the skewness correction of its standard deviation
   ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 * The hyperparameters of the Weibull and Gompertz models differ by up to
-  about 3e-4 posterior standard deviations, by amounts that change from
-  run to run: R-INLA chooses a few of its routines at start-up by timing
-  them, and for these models the choice changes the last digits of the
-  mode, in both builds. With R-INLA's clock held constant, as in the
-  package's tests, single fixes account for them: fix 029 for the
-  Weibull models, through the last digits of R-INLA's search for the
-  mode, and for the Gompertz model a portability bug of the official
+  3e-4 posterior standard deviations, through the last digits of R-INLA's
+  search for the mode. R-INLA chooses a few of its routines at start-up
+  by timing them, and for these models the choice changes the last digits
+  of the mode, in both builds; with R-INLA's clock held constant, as in
+  these renders, fixes 029 and 126 account for those of the Weibull
+  models, and for the Gompertz model a portability bug of the official
   macOS build
   ([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
   with the default `cmin = -Inf` it takes the adaptive step of the

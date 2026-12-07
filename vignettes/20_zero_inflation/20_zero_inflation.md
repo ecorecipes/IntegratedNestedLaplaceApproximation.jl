@@ -294,7 +294,7 @@ p_zip, p_zinb = hyper(last(fits[4]), "zero-probability"), hyper(fit_zinb, "zero-
  ZINB1 = sum(p_zinb .+ (1 - p_zinb) .* nb_zero.(hyper(fit_zinb, "size"), λ(fit_zinb))))
 ```
 
-    (observed = 275, Poisson = 191.92566619249925, negative_binomial = 276.205048642816, ZIP1 = 263.62139012581116, ZINB1 = 278.85013541754495)
+    (observed = 275, Poisson = 191.92566619249928, negative_binomial = 276.205048642816, ZIP1 = 263.62139012581116, ZINB1 = 278.85013541754495)
 
 The Poisson model predicts about 192 zeros of the 275 observed. The
 negative binomial predicts about 276 without any inflation, while the
@@ -408,16 +408,16 @@ Its response is built by `mdata`: the counts, then the covariates of the
 zero probability, here an intercept and the mentor’s articles in tens
 (`ment10`); the offsets $E$ are 1, as by default. The coefficients of
 that predictor are hyperparameters, found by numerical optimisation and
-best kept on a scale of order 1, hence the tens. `covariates = 2` names
-them `beta1` and `beta2`, whose default priors, normal with precision 10
-and the intercept’s mean at -4, favour a small zero probability; vaguer
-normal priors with precision 0.1 let the data speak:
+best kept on a scale of order 1, hence the tens. The likelihood takes
+their number from the responses and names them `beta1` and `beta2`;
+their default priors, normal with precision 10 and the intercept’s mean
+at -4, favour a small zero probability, and vaguer normal priors with
+precision 0.1 let the data speak:
 
 ``` julia
 articles.ment10 = articles.ment ./ 10
 articles.Y = mdata(articles.art, 1, articles.ment10)
-zero_inflated = Likelihood(Inflated(Poisson()); covariates = 2, beta1 = GaussianPrior(0, 0.1),
-                           beta2 = GaussianPrior(0, 0.1))
+zero_inflated = Likelihood(Inflated(Poisson()); beta1 = GaussianPrior(0, 0.1), beta2 = GaussianPrior(0, 0.1))
 fit_0poisson = inla(@inlaformula(Y ~ 1 + fem + mar + kid5 + phd + ment), articles; family = zero_inflated, criteria...)
 fit_0poisson.summary_hyperpar
 ```

@@ -349,13 +349,13 @@ comparison_table(fit, fit_compat, "spde")
 ```
 
 `INLACompat()` reproduces the forked build's fit bit for bit. The official
-build differs from it by less than 1e-5 posterior standard deviations,
-through the fix that the R vignette's section "Official and forked
-R-INLA" names. The default numerics differ by up to about 4e-3 posterior
-standard deviations, in the summaries that R-INLA computes from tabulated
-marginals and the package exactly, and their log marginal likelihood is
-1.3 above R-INLA's, whose estimate includes an offset that depends on its
-integration design (see
+build differs from it by less than 6e-4 posterior standard deviations,
+through the two fixes that the R vignette's section "Official and forked
+R-INLA" names. The default numerics differ by up to 0.03 posterior
+standard deviations, in the upper tail of the range, whose quantiles
+R-INLA computes from a tabulated marginal and the package exactly, and
+their log marginal likelihood is 1.3 above R-INLA's, whose estimate
+includes an offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

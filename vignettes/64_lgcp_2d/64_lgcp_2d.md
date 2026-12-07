@@ -401,11 +401,11 @@ comparison_table(fit, fit_compat, "lgcp")
 `INLACompat()` reproduces the forked builds’ fit bit for bit. The
 official builds differ from them by less than 1e-6 posterior standard
 deviations, through fixes that the R vignette’s section “Official and
-forked R-INLA” names. The default numerics differ most in the
-intercept’s mean, by about 1e-3 of its posterior standard deviation, and
-their log marginal likelihood is about 0.4 above R-INLA’s, whose
-estimate includes an offset that depends on its integration design (see
-[numerics and
+forked R-INLA” names. The default numerics differ by up to 0.011
+posterior standard deviations, in the upper tail of the field’s range,
+and their log marginal likelihood is 0.44 above R-INLA’s, whose estimate
+includes an offset that depends on its integration design (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 The densities of <a href="#fig-spde" class="quarto-xref">Figure 2</a>
 are those of normalised marginals. R-INLA’s tabulated marginals of the
@@ -492,7 +492,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>

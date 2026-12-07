@@ -65,8 +65,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -490,20 +493,25 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
              align = "r")
 ```
 
-The differences are small, at most 2.4e-5 posterior standard
-deviations, except for the AR(1) model with covariates. They come from
-the fix of a stale starting value of the skewness correction
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program plus that fix reproduces the forked build's fits.
-The AR(1) model with covariates differs by 0.025 posterior standard
-deviations in its hyperparameters and by 0.70 in the log marginal
-likelihood, through the default prior of its correlation, a PC prior
-(`pc.cor0`) whose density misses a factor ½ in the official build
-([R-INLA bug 028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)):
-its log marginal likelihood is larger by about $\log 2$, and its
-optimiser stops at a slightly different mode. With a normal prior on
-the correlation instead, the two builds agree as closely as for the
-other models.
+The traffic models differ by up to 0.08 posterior standard deviations,
+in their hyperparameters, and the hotel model by 4e-4, through the fix
+of the log posterior of the hyperparameters for Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the official build takes it from the likelihood's expansion about zero,
+whose terms, about $\kappa \sum y^2 / 2$ for the noise's precision
+$\kappa$, here in the tens of thousands, cancel and lose digits, so that
+its optimiser stops at a slightly different mode. The dynamic and static
+regressions differ by at most 2.5e-5, through that fix and the fix of a
+stale starting value of the skewness correction
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+which moves the other models by up to 2.4e-5. The AR(1) model with
+covariates has a log marginal likelihood larger by 0.69, about $\log 2$,
+through the default prior of its correlation, a PC prior (`pc.cor0`)
+whose density misses a factor ½ in the official build
+([R-INLA bug 028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)).
+The constant does not change the posterior, and the builds'
+hyperparameters differ by 6e-4 posterior standard deviations; without
+fix 131 the constant moved the forked build's optimiser, by 0.025.
 
 ## Summary
 

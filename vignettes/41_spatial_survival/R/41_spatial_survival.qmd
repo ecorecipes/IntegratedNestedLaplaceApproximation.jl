@@ -68,8 +68,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -445,8 +448,13 @@ prior's rate $\lambda = 5$: the official build's PC prior on the Weibull
 shape adds $\lambda$ where its density has $\log \lambda$
 ([R-INLA bug 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
 Through the rounding of R-INLA's optimisation, the constant also moves
-the hyperparameters by up to 5e-4 posterior standard deviations. The
-forked fmesher builds the same mesh, of 900 nodes.
+the hyperparameters by up to 5e-4 posterior standard deviations, and
+the fix of the censored terms of survival likelihoods, which the forked
+build takes from the log survival function rather than from differences
+of the distribution function
+([R-INLA bug 126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)),
+moves them back by about as much. The forked fmesher builds the same
+mesh, of 900 nodes.
 
 ## Summary
 

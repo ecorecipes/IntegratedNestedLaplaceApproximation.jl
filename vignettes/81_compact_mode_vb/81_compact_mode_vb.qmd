@@ -288,20 +288,20 @@ accurate [@fong2010bayesian].
 A fit can start from another's mode. `control_mode = (result = fit,
 restart = true)`, R-INLA's `control.mode`, starts the search for the
 hyperparameters' mode there, which helps when a model is fitted again
-with a small change. Restarted from the fit's own mode, the search
-checks that it had converged. R-INLA's `inla.rerun` restarts it so with
-tighter settings of its optimiser, which `refit` applies under
-`INLACompat()` (see the comparison with R-INLA below); the default
-numerics' search ends at tight tolerances already. With `fixed = true`,
-the hyperparameters are known, fixed at the mode, rather than
-integrated over. The model of Epil is a Poisson regression with a random
-effect for each patient and one for each count:
+with a small change. `refit`, R-INLA's `inla.rerun`, restarts a fit from
+its own mode, so that the search checks that it had converged; under
+`INLACompat()` it also tightens the settings of R-INLA's optimiser, as
+`inla.rerun` does (see the comparison with R-INLA below), while the
+default numerics' search ends at tight tolerances already. With
+`control_mode`'s `fixed = true`, the hyperparameters are known, fixed at
+the mode, rather than integrated over. The model of Epil is a Poisson
+regression with a random effect for each patient and one for each count:
 
 ```{julia}
 epil_formula(prior) = @inlaformula(y ~ ClBase4 + CTrt + CBT + ClAge + CV4 + f(Ind, IID(; precision = prior)) +
                                    f(rand, IID(; precision = prior)))
 fit_epil = inla(epil_formula(pc), epil; family = Poisson())
-fit_rerun = inla(epil_formula(pc), epil; family = Poisson(), control_mode = (result = fit_epil, restart = true))
+fit_rerun = refit(fit_epil)
 fit_fixed = inla(epil_formula(pc), epil; family = Poisson(), control_mode = (result = fit_epil, fixed = true))
 ```
 

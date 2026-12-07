@@ -128,14 +128,14 @@ through which it flows.
 
 The mesh covers the square, extended by 1, with triangles of edges up to
 0.4, and follows the wall’s edges, which are given as interior lines, so
-that each triangle is either in the wall or out of it (Bakka 2019). The
-barrier is the triangles whose centroids are in the wall:
+that each triangle is either in the wall or out of it (Bakka 2019).
+`mesh_contains`, fmesher’s `fm_contains`, finds the triangles whose
+centroids are in the wall, the barrier:
 
 ``` julia
 corners = [0.0 0.0; 10.0 0.0; 0.0 10.0; 10.0 10.0]
 mesh = mesh_2d(corners; interior = wall, max_edge = 0.4, offset = 1)
-centroids(mesh) = [Tuple(sum(mesh.vertices[mesh.triangles[t, :], 1:2]; dims = 1) ./ 3) for t in axes(mesh.triangles, 1)]
-barrier = findall(c -> c in wall, centroids(mesh))
+barrier = only(mesh_contains(wall, mesh))
 (nodes = nbasis(mesh), triangles = size(mesh.triangles, 1), barrier = length(barrier))
 ```
 
@@ -422,7 +422,7 @@ using INLACompatGPL
 include("../comparison.jl")
 compat = INLACompat()
 mesh_compat = mesh_2d(corners; interior = wall, max_edge = 0.4, offset = 1, numerics = compat)
-barrier_compat = findall(c -> c in wall, centroids(mesh_compat))
+barrier_compat = only(mesh_contains(wall, mesh_compat; numerics = compat))
 spde_compat = spde2_pcmatern(mesh_compat; prior_range = (1, 0.5), prior_sigma = (1, 0.5), numerics = compat)
 barrier_model_compat = barrier_pcmatern(mesh_compat, barrier_compat; prior_range = (1, 0.5), prior_sigma = (1, 0.5),
                                         range_fraction = 0.1)
@@ -440,7 +440,7 @@ comparison_table(fit_stationary, fit_stationary_compat, "stationary")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| intercept | 0.0045339 (0.5705) | 0.0045861 (0.5692) | 0.0045861 (0.5692) | 0.0045861 (0.5692) |
+| intercept | 0.0045339 (0.5705) | 0.004586 (0.5692) | 0.0045861 (0.5692) | 0.004586 (0.5692) |
 | Precision for the Gaussian observations | 30.719 (3.365) | 30.716 (3.364) | 30.716 (3.364) | 30.716 (3.364) |
 | Range for s | 3.2862 (0.7488) | 3.29 (0.7546) | 3.29 (0.7546) | 3.29 (0.7546) |
 | Stdev for s | 1.299 (0.2517) | 1.3005 (0.2535) | 1.3005 (0.2535) | 1.3005 (0.2535) |
@@ -462,8 +462,8 @@ comparison_table(fit_barrier, fit_barrier_compat, "barrier")
 Barrier model’s included, on fmesher’s mesh, which its `mesh_2d`
 reproduces; the default numerics build a slightly different mesh, of
 2620 nodes rather than 2624, with as many barrier triangles. The
-official build differs from the forked one by less than 3e-7 posterior
-standard deviations, through the fix that the R vignette’s section
+official build differs from the forked one by up to 1.2e-5 posterior
+standard deviations, through the fixes that the R vignette’s section
 “Official and forked R-INLA” names. The default numerics’ fits differ
 from R-INLA’s by up to 0.043 posterior standard deviations, in the upper
 tail of the stationary model’s range, by up to 0.025 in the Barrier

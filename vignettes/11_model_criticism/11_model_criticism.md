@@ -247,7 +247,7 @@ filter(row -> row.pit < 0.01 || row.pit > 0.99, rats)[:, [:rat, :day, :weight, :
 |     | Int64 | Int64 |  Int64 |    Float64? |
 |   1 |     3 |     8 |    147 | 0.000756654 |
 |   2 |     3 |    29 |    312 |      0.9966 |
-|   3 |     3 |    36 |    328 |   5.9559e-5 |
+|   3 |     3 |    36 |    328 |  5.34894e-5 |
 |   4 |     4 |    36 |    297 |  0.00615776 |
 |   5 |     9 |    29 |    350 |    0.999117 |
 |   6 |    15 |    15 |    216 |    0.993349 |
@@ -258,12 +258,17 @@ filter(row -> row.pit < 0.01 || row.pit > 0.99, rats)[:, [:rat, :day, :weight, :
 (failures = count(>(0), fit.cpo.failure), log_score = -sum(log, fit.cpo.cpo))
 ```
 
-    (failures = 0, log_score = 523.9163989445615)
+    (failures = 1, log_score = 524.0291208799208)
 
 Six weights have PIT values below 0.01 or above 0.99: three of rat 3’s,
 whose weights at 8 and 36 days are low for its line and at 29 days high,
 and single weights of rats 4, 9 and 15. Rat 9’s weight at 29 days is
-higher than the model predicts from its other weights. No CPO failed.
+higher than the model predicts from its other weights. One CPO is
+flagged as a failure, that of rat 3’s weight at 36 days, so far below
+its line that the CPO computed from the fit to all the data is
+unreliable: the package gives it the value of the Gaussian approximation
+without the observation, as GCPO does (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
 
 The CPOs are computed from the fit to all the data. `refit_cpo`
 (R-INLA’s `inla.cpo`) refits the model without each observation whose
@@ -274,11 +279,11 @@ refit = refit_cpo(fit; force = true)
 (log_score = -sum(log, refit.cpo.cpo), largest_change = maximum(abs.(log.(refit.cpo.cpo) .- log.(fit.cpo.cpo))))
 ```
 
-    (log_score = 524.677169354009, largest_change = 0.4680968716852494)
+    (log_score = 524.677169354009, largest_change = 0.35537493632593886)
 
-The refits change the logarithmic score by less than 2.5, and no log CPO
-by more than 1: for this Gaussian model the CPOs computed from the full
-fit are good approximations.
+The refits change the logarithmic score by less than 0.7, and no log CPO
+by more than 0.4: for this Gaussian model the CPOs computed from the
+full fit are good approximations.
 
 ## Checking groups: node-splitting
 
@@ -364,13 +369,13 @@ comparison_table(fit, fit_compat, "rats")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 106.57 (2.286) | 106.57 (2.231) | 106.57 (2.245) | 106.57 (2.231) |
-| day | 6.1857 (0.1032) | 6.1857 (0.1027) | 6.1857 (0.102) | 6.1857 (0.1027) |
-| Precision for the Gaussian observations | 0.027444 (0.004158) | 0.027249 (0.003774) | 0.027295 (0.003835) | 0.027249 (0.003774) |
-| Precision for rat (component 1) | 0.010026 (0.003623) | 0.0099417 (0.002351) | 0.0098798 (0.002318) | 0.0099417 (0.002351) |
-| Precision for rat (component 2) | 4.5666 (1.566) | 4.5823 (1.267) | 4.4755 (1.024) | 4.5823 (1.267) |
-| Rho1:2 for rat | -0.10002 (0.2341) | -0.088776 (0.1303) | -0.099146 (0.1374) | -0.088776 (0.1303) |
-| log marginal likelihood | -575.41 | -577.99 | -578.06 | -577.99 |
+| (Intercept) | 106.57 (2.286) | 106.57 (2.286) | 106.57 (2.245) | 106.57 (2.286) |
+| day | 6.1857 (0.1032) | 6.1857 (0.1032) | 6.1857 (0.102) | 6.1857 (0.1032) |
+| Precision for the Gaussian observations | 0.027444 (0.004158) | 0.027432 (0.004159) | 0.027295 (0.003835) | 0.027432 (0.004159) |
+| Precision for rat (component 1) | 0.010026 (0.003623) | 0.01004 (0.003626) | 0.0098798 (0.002318) | 0.01004 (0.003626) |
+| Precision for rat (component 2) | 4.5666 (1.566) | 4.5714 (1.567) | 4.4755 (1.024) | 4.5714 (1.567) |
+| Rho1:2 for rat | -0.10002 (0.2341) | -0.10006 (0.2343) | -0.099146 (0.1374) | -0.10006 (0.2343) |
+| log marginal likelihood | -575.41 | -577.63 | -578.06 | -577.63 |
 
 The conflict p-values of the five rats with the smallest:
 
@@ -387,32 +392,26 @@ DataFrame(rat = order[1:5], julia = conflict[order[1:5]], compat = conflict_comp
 | Row |   rat |      julia |     compat |   official |     forked |
 |----:|------:|-----------:|-----------:|-----------:|-----------:|
 |     | Int64 |    Float64 |    Float64 |    Float64 |    Float64 |
-|   1 |     9 | 0.00259521 | 0.00309506 | 0.00251791 | 0.00310403 |
-|   2 |    25 |   0.016638 |  0.0174769 |   0.016101 |  0.0180789 |
-|   3 |     2 |  0.0494482 |  0.0535359 |  0.0450377 |   0.055127 |
-|   4 |    15 |  0.0590792 |  0.0592511 |  0.0580858 |  0.0609184 |
-|   5 |     4 |  0.0944201 |  0.0916297 |   0.105106 |  0.0930989 |
+|   1 |     9 | 0.00259521 | 0.00260715 | 0.00251791 | 0.00260715 |
+|   2 |    25 |   0.016638 |  0.0166767 |   0.016101 |  0.0166767 |
+|   3 |     2 |  0.0494482 |  0.0490895 |  0.0450377 |  0.0490895 |
+|   4 |    15 |  0.0590792 |  0.0597901 |  0.0580858 |  0.0597901 |
+|   5 |     4 |  0.0944201 |  0.0946221 |   0.105106 |  0.0946221 |
 
 </div>
 
-`INLACompat()` reproduces the forked build’s fit bit for bit, and its
-refitted CPOs; its conflict p-values differ from the forked build’s by
-up to 0.004. Its refits without each rat are R-INLA’s bit for bit, but
-those of each rat alone, five weights and four hyperparameters, start
-from R-INLA’s initial values far from the mode and part from R-INLA’s
-over a flat posterior, on which R-INLA’s optimiser stops with a large
-gradient. The official build differs from the forked one by 0.19
-posterior standard deviations in the hyperparameters, and by up to 0.08
-in the p-values, through a fix that the R vignette’s section “Official
-and forked R-INLA” names. For this model R-INLA’s optimiser does not
-reach the mode of the hyperparameters’ posterior: it falls back on a
-local search, so that its posterior standard deviations depend on where
-the search ends. The default numerics find the mode, where the
-correlation has a posterior standard deviation of 0.23, against R-INLA’s
-0.13, and differ from R-INLA by up to 1.6 posterior standard deviations
-in the upper tails of the precisions; the means, and the p-values (to
-within 0.03), are close. Their log marginal likelihood is 2.6 above
-R-INLA’s (see [numerics and
+`INLACompat()` reproduces the forked build’s fit bit for bit, its
+refitted CPOs, and its conflict p-values to within 1e-15. The official
+build differs from the forked one by 0.4 posterior standard deviations
+in the hyperparameters, and by up to 0.08 in the p-values, through fixes
+that the R vignette’s section “Official and forked R-INLA” names: its
+optimiser stops short of the mode of the hyperparameters, and it gives
+the correlation a posterior standard deviation of 0.14, against 0.23 in
+the forked build. The default numerics differ from the forked build by
+less than 0.02 posterior standard deviations, and their p-values by less
+than 0.001. Their log marginal likelihood is 2.2 above R-INLA’s, as
+R-INLA’s estimate includes an offset that depends on its integration
+design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -98,7 +98,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -455,7 +456,7 @@ joint models with the forked builds, in a separate R process. The helper
 `rinla_builds.R` finds the forked builds through the environment
 variable `INLA_FORK_LIB` (see the vignettes’ README), and writes the
 summaries of both builds’ fits for the Julia vignette’s comparison, with
-the official build’s estimates of the counties’ exposures.
+their estimates of the counties’ exposures.
 
 ``` r
 source("../../rinla_builds.R")
@@ -505,15 +506,17 @@ forked <- with_rinla_fork(function(vertices, stations, cases, counties) {
                       family = c("gaussian", "poisson"), data = inla.stack.data(stack_joint),
                       E = inla.stack.data(stack_joint)$E, control.predictor = list(A = inla.stack.A(stack_joint)))
     list(fits = list(exposure = fit_exposure, plugin = fit_plugin, joint = fit_joint), build = rinla_build(),
-         nodes = mesh$n, points = nrow(points))
+         nodes = mesh$n, points = nrow(points), x_hat = cases$x_hat)
 }, vertices = vertices, stations = stations, cases = cases[, c("county", "y", "E")], counties = counties)
 write_rinla_results(forked$fits, "fixes", info = forked$build)
+jsonlite::write_json(list(x_hat = cases$x_hat, x_sd = cases$x_sd, x_hat_fixes = forked$x_hat), "results_counties.json",
+                     digits = I(17), pretty = TRUE)
 str(forked$build)
 ```
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -543,20 +546,28 @@ knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align 
 
 |                         | exposure |  plugin |    joint |
 |:------------------------|---------:|--------:|---------:|
-| log marginal likelihood | -2.4e-08 | 4.0e-07 | -2.5e-07 |
-| fixed effects (sd)      |  1.1e-07 | 2.6e-05 |  2.9e-06 |
-| hyperparameters (sd)    |  2.7e-06 | 9.4e-08 |  3.3e-05 |
+| log marginal likelihood |  7.9e-05 | 4.4e-05 | -2.5e-07 |
+| fixed effects (sd)      |  1.8e-04 | 6.2e-05 |  2.9e-06 |
+| hyperparameters (sd)    |  3.7e-04 | 7.7e-06 |  3.3e-05 |
 
-The differences are small, and two fixes explain them. The skewness
-correction of the hyperparameters’ standard deviations starts one of its
-evaluations of their posterior from a stale latent field ([R-INLA bug
+The differences are small, and three fixes explain them. The forked
+build takes the log posterior of the hyperparameters for Gaussian data
+from the log densities at the mode, where the official build sums an
+expansion whose terms cancel and lose digits ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+the exposure model moves by up to 3.7e-4 posterior standard deviations,
+and the plug-in model, through its covariate, the exposure model’s
+estimates, by 6.3e-5; the joint model, whose data are not all Gaussian,
+does not move. The skewness correction of the hyperparameters’ standard
+deviations starts one of its evaluations of their posterior from a stale
+latent field ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program plus that fix reproduces the forked build’s
-exposure model, the joint model to 2e-8 posterior standard deviations,
-and the log marginal likelihoods. The plug-in model’s fixed effects move
-by 2.6e-5 posterior standard deviations through the fix of the units of
-the variational Bayes correction of the means (van Niekerk and Rue 2024)
-([R-INLA bug
+the official program plus that fix reproduces the exposure model of the
+forked build without fix 131, its joint model to 2e-8 posterior standard
+deviations, and its log marginal likelihoods. The plug-in model’s fixed
+effects also move by 2.6e-5 posterior standard deviations through the
+fix of the units of the variational Bayes correction of the means (van
+Niekerk and Rue 2024) ([R-INLA bug
 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
 The forked fmesher builds the same mesh, of 2875 nodes, and the same
 3331 integration points.

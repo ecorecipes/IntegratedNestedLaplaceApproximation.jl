@@ -430,27 +430,27 @@ comparison_table(fit, fit_compat, "coregional")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| intercept1 | -4.7425 (0.4063) | -4.7426 (0.4052) | -4.7426 (0.4052) | -4.7426 (0.4052) |
-| intercept2 | 3.3227 (0.2818) | 3.3231 (0.2815) | 3.3231 (0.2815) | 3.3231 (0.2815) |
-| intercept3 | 9.6437 (0.1526) | 9.6437 (0.1524) | 9.6437 (0.1524) | 9.6437 (0.1524) |
-| Precision for the Gaussian observations | 13.402 (3.003) | 13.404 (3) | 13.404 (3) | 13.404 (3) |
-| Precision for the Gaussian observations\[2\] | 22.456 (8.485) | 22.341 (8.382) | 22.341 (8.382) | 22.341 (8.382) |
-| Precision for the Gaussian observations\[3\] | 89.305 (56.92) | 89.177 (56.47) | 89.177 (56.47) | 89.177 (56.47) |
-| Range for s1 | 4.5905 (1.142) | 4.5854 (1.142) | 4.5854 (1.142) | 4.5854 (1.142) |
-| Stdev for s1 | 0.74443 (0.134) | 0.7449 (0.134) | 0.7449 (0.134) | 0.7449 (0.134) |
-| Range for s2 | 2.1526 (0.7686) | 2.152 (0.7635) | 2.152 (0.7635) | 2.152 (0.7635) |
-| Stdev for s2 | 0.39819 (0.07703) | 0.39793 (0.07708) | 0.39793 (0.07708) | 0.39793 (0.07708) |
-| Range for s3 | 1.6959 (0.3647) | 1.6928 (0.3635) | 1.6928 (0.3635) | 1.6928 (0.3635) |
-| Stdev for s3 | 0.49012 (0.07091) | 0.48986 (0.0706) | 0.48986 (0.0706) | 0.48986 (0.0706) |
-| Beta for s12 | 0.63763 (0.1332) | 0.63778 (0.1327) | 0.63778 (0.1327) | 0.63778 (0.1327) |
-| Beta for s13 | 0.19521 (0.1347) | 0.19525 (0.1344) | 0.19525 (0.1344) | 0.19525 (0.1344) |
-| Beta for s23 | -0.47727 (0.2317) | -0.47572 (0.2319) | -0.47572 (0.2319) | -0.47572 (0.2319) |
+| intercept1 | -4.7425 (0.4063) | -4.7425 (0.4056) | -4.7426 (0.4052) | -4.7425 (0.4056) |
+| intercept2 | 3.3227 (0.2818) | 3.3228 (0.281) | 3.3231 (0.2815) | 3.3228 (0.281) |
+| intercept3 | 9.6437 (0.1526) | 9.6437 (0.1525) | 9.6437 (0.1524) | 9.6437 (0.1525) |
+| Precision for the Gaussian observations | 13.402 (3.003) | 13.397 (3) | 13.404 (3) | 13.397 (3) |
+| Precision for the Gaussian observations\[2\] | 22.456 (8.485) | 22.371 (8.414) | 22.341 (8.382) | 22.371 (8.414) |
+| Precision for the Gaussian observations\[3\] | 89.305 (56.92) | 89.214 (56.6) | 89.177 (56.47) | 89.214 (56.6) |
+| Range for s1 | 4.5905 (1.142) | 4.587 (1.143) | 4.5854 (1.142) | 4.587 (1.143) |
+| Stdev for s1 | 0.74443 (0.134) | 0.74496 (0.1341) | 0.7449 (0.134) | 0.74496 (0.1341) |
+| Range for s2 | 2.1526 (0.7686) | 2.1498 (0.7635) | 2.152 (0.7635) | 2.1498 (0.7635) |
+| Stdev for s2 | 0.39819 (0.07703) | 0.39798 (0.07709) | 0.39793 (0.07708) | 0.39798 (0.07709) |
+| Range for s3 | 1.6959 (0.3647) | 1.6921 (0.3638) | 1.6928 (0.3635) | 1.6921 (0.3638) |
+| Stdev for s3 | 0.49012 (0.07091) | 0.48989 (0.07072) | 0.48986 (0.0706) | 0.48989 (0.07072) |
+| Beta for s12 | 0.63763 (0.1332) | 0.63713 (0.1332) | 0.63778 (0.1327) | 0.63713 (0.1332) |
+| Beta for s13 | 0.19521 (0.1347) | 0.19507 (0.1346) | 0.19525 (0.1344) | 0.19507 (0.1346) |
+| Beta for s23 | -0.47727 (0.2317) | -0.4761 (0.2307) | -0.47572 (0.2319) | -0.4761 (0.2307) |
 | log marginal likelihood | -193.86 | -205.20 | -205.20 | -205.20 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit. The
-official build differs from it by less than 1e-5 posterior standard
-deviations, through the fix that the R vignette’s section “Official and
-forked R-INLA” names. The default numerics differ by less than 0.02
+official build differs from it by up to 6e-3 posterior standard
+deviations, through the fixes that the R vignette’s section “Official
+and forked R-INLA” names. The default numerics differ by up to 0.02
 posterior standard deviations. Their log marginal likelihood is 11.3
 above R-INLA’s, whose estimate includes an offset that depends on its
 integration design, here the single point of empirical Bayes (see

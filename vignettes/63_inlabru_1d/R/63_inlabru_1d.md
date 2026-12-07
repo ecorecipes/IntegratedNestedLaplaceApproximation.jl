@@ -91,7 +91,8 @@ R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. inlabru
-passes these settings on to R-INLA.
+passes these settings on to R-INLA. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -225,7 +226,7 @@ summary(fit_counts)
         Additive/Linear/Rowwise: TRUE/TRUE/TRUE
         Used components: effect[field, Intercept], latent[] 
     Time used:
-        Pre = 3.38, Running = 0.359, Post = 0.15, Total = 3.89 
+        Pre = 1.23, Running = 0.721, Post = 0.111, Total = 2.06 
     Fixed effects:
                mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     Intercept 0.631 0.469      -0.41    0.663      1.506 0.733   0
@@ -364,21 +365,21 @@ fit_points <- bru(components_points,
 fit_points$summary.fixed
 ```
 
-                   mean       sd 0.025quant  0.5quant 0.975quant    mode
-    Intercept 0.5815157 0.121009  0.3412821 0.5825677  0.8157532 0.58257
+                   mean        sd 0.025quant  0.5quant 0.975quant      mode
+    Intercept 0.5815146 0.1210091  0.3412809 0.5825666  0.8157525 0.5825689
                        kld
-    Intercept 1.974505e-08
+    Intercept 1.974321e-08
 
 ``` r
 fit_points$summary.hyperpar
 ```
 
                           mean         sd 0.025quant   0.5quant 0.975quant
-    Range for field 32.9446331 20.6547225  9.5958267 27.7874903  87.187207
-    Stdev for field  0.5661368  0.1989546  0.2756158  0.5332479   1.048484
+    Range for field 32.9457377 20.6559953  9.5955958 27.7882500  87.191629
+    Stdev for field  0.5661471  0.1989653  0.2756102  0.5332564   1.048519
                           mode
-    Range for field 20.1332644
-    Stdev for field  0.4729934
+    Range for field 20.1334835
+    Stdev for field  0.4729994
 
 `family = "cp"` is the Poisson process likelihood, and `x ~ .` says that
 the points are in the column `x` and that the log intensity is the sum
@@ -386,6 +387,7 @@ of the components. inlabru’s `lgcp` function is a shortcut for this
 call.
 
 ``` r
+set.seed(20261205)
 intensity_points <- predict(fit_points, grid, ~ exp(field + Intercept), n.samples = 1000, seed = 20261205L)
 ggplot(intensity_points, aes(x)) +
     geom_ribbon(aes(ymin = q0.025, ymax = q0.975), alpha = 0.25) +
@@ -420,13 +422,14 @@ $\Lambda$ as a weighted sum over those points:
 
 ``` r
 ips <- fm_int(mesh_points, name = "x")
+set.seed(20261206)
 Lambda <- as.vector(generate(fit_points, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
                              seed = 20261206L))
 c(mean = mean(Lambda), sd = sd(Lambda), quantile(Lambda, c(0.025, 0.975)))
 ```
 
          mean        sd      2.5%     97.5% 
-    130.07438  11.40327 108.88375 153.12048 
+    130.09643  11.65878 109.27641 153.84240 
 
 The posterior of $\Lambda$ allows only for our uncertainty about the
 intensity. The number of points $N$ that a new realisation of the
@@ -442,7 +445,7 @@ c(observed = nrow(points), mean = sum(predictive$N * predictive$probability),
 ```
 
      observed      mean        sd 
-    130.00000 130.07424  16.12369 
+    130.00000 130.09635  16.30596 
 
 ``` r
 ggplot() +
@@ -464,7 +467,7 @@ realisation (line), and the number observed (dashed).
 </div>
 
 The posterior mean of $\Lambda$ is about 130, the number of points
-observed, with a standard deviation of about 11. The predictive
+observed, with a standard deviation of about 12. The predictive
 distribution of $N$ is wider, with a standard deviation of about 16: a
 new realisation adds Poisson variation, and
 $\operatorname{Var}(N) = E(\Lambda) + \operatorname{Var}(\Lambda)$.
@@ -516,7 +519,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -539,11 +542,11 @@ colnames(differences) <- c("counts", "points")
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-|                         |   counts |   points |
-|:------------------------|---------:|---------:|
-| log marginal likelihood | -1.6e-10 | -2.2e-06 |
-| fixed effects (sd)      |  7.8e-09 |  9.3e-07 |
-| hyperparameters (sd)    |  1.7e-08 |  7.1e-06 |
+|                         |   counts |  points |
+|:------------------------|---------:|--------:|
+| log marginal likelihood | -1.6e-10 | 1.4e-05 |
+| fixed effects (sd)      |  7.8e-09 | 6.3e-06 |
+| hyperparameters (sd)    |  1.7e-08 | 4.7e-05 |
 
 The differences are tiny. For the counts, two fixes explain them, as
 refits with the official program plus one fix show: that of the skewness

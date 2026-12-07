@@ -643,29 +643,33 @@ comparison_table(fit_ar1c, fit_ar1c_compat, "ar1c")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Precision for the Gaussian observations | 1.6385 (0.1562) | 1.6395 (0.1561) | 1.6389 (0.1561) | 1.6395 (0.1561) |
-| Precision for t | 13.369 (7.972) | 13.226 (7.713) | 13.338 (7.907) | 13.226 (7.713) |
-| Rho for t | 0.60271 (0.009416) | 0.60271 (0.009417) | 0.60271 (0.009419) | 0.60271 (0.009417) |
+| Precision for the Gaussian observations | 1.6385 (0.1562) | 1.6388 (0.156) | 1.6389 (0.1561) | 1.6388 (0.156) |
+| Precision for t | 13.369 (7.972) | 13.339 (7.904) | 13.338 (7.907) | 13.339 (7.904) |
+| Rho for t | 0.60271 (0.009416) | 0.60271 (0.009418) | 0.60271 (0.009419) | 0.60271 (0.009418) |
 | log marginal likelihood | -646.67 | -647.98 | -647.29 | -647.98 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, this one
 and the other seven. The official build differs from the forked one by
-up to 2.4e-5 posterior standard deviations in the other models, and in
-this one by 0.025 in the hyperparameters and 0.70 in the log marginal
-likelihood, through the default PC prior of the correlation, whose
-density misses a factor ½ in the official build (see the R vignette’s
-section “Official and forked R-INLA”). The harmonics are rounded to
-eight decimals in both vignettes: unrounded, the sines of R and Julia
-differ in their last digits, which is enough to move R-INLA’s optimiser
-to another point of the flat posterior of the noise’s precision. The
-default numerics differ from the forked build by less than 0.02
-posterior standard deviations in the fixed effects. The upper quantiles
-of the noise’s precision, whose posterior has a long right tail, differ
-by up to 0.9 posterior standard deviations in the traffic models. The
-log marginal likelihoods are 0.39 below R-INLA’s for the model with one
-hyperparameter and 0.44 to 3.2 above for those with two to five, as
-R-INLA’s estimate includes an offset that depends on its integration
-design (see [numerics and
+up to 0.08 posterior standard deviations in the traffic models, whose
+noise has a precision in the tens of thousands, through the fix of a
+loss of digits in the log posterior of the hyperparameters for Gaussian
+data, and by 0.69 in this model’s log marginal likelihood, through the
+default PC prior of the correlation, whose density misses a factor ½ in
+the official build (see the R vignette’s section “Official and forked
+R-INLA”). The harmonics are rounded to eight decimals in both vignettes:
+unrounded, the sines of R and Julia differ in their last digits, which
+would keep `INLACompat()` from reproducing R-INLA bit for bit, and which
+is enough to move the official build’s optimiser to another point of the
+flat posterior of the noise’s precision, whose posterior mean grows from
+about 25,000 to 42,000 (the forked build’s fit moves by less than 0.01
+posterior standard deviations). The default numerics differ from the
+forked build by less than 0.02 posterior standard deviations in the
+fixed effects. The upper quantiles of the noise’s precision, whose
+posterior has a long right tail, differ by up to 1.0 posterior standard
+deviation in the traffic models. The log marginal likelihoods are 0.39
+below R-INLA’s for the model with one hyperparameter and 0.44 to 3.1
+above for those with two to five, as R-INLA’s estimate includes an
+offset that depends on its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

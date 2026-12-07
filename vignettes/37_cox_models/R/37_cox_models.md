@@ -86,7 +86,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -616,22 +617,12 @@ on $\log
 \alpha$, which we use instead. The second is the Weibull proportional
 hazards model, with its default PC prior on its shape.
 
-`cmin = 0` bounds below the curvature of each observation’s
-log-likelihood that R-INLA uses. R-INLA computes an interval’s
-probability as a difference of two values of the distribution function,
-and the second derivative of its logarithm by finite differences, which,
-far from the data, can come out positive, although the log-likelihood is
-concave. Without the bound, the official build on macOS fits these
-models, but the forked build stops on a negative precision (see
-“Official and forked R-INLA”).
-
 ``` r
 tooth_formula <- inla.surv(LEFT, cens, RIGHT) ~ SEX + DMF
 vague_alpha <- list(hyper = list(alpha = list(prior = "normal", param = c(0, 0.001))))
 fit_loglogistic <- inla(tooth_formula, family = "loglogisticsurv", data = tooth, control.family = vague_alpha,
-                        control.inla = list(cmin = 0), control.compute = list(dic = TRUE, waic = TRUE))
-fit_weibull <- inla(tooth_formula, family = "weibullsurv", data = tooth, control.inla = list(cmin = 0),
-                    control.compute = list(dic = TRUE, waic = TRUE))
+                        control.compute = list(dic = TRUE, waic = TRUE))
+fit_weibull <- inla(tooth_formula, family = "weibullsurv", data = tooth, control.compute = list(dic = TRUE, waic = TRUE))
 fit_loglogistic$summary.fixed[, 1:5]
 ```
 
@@ -755,9 +746,8 @@ forked <- with_rinla_fork(function(actg, split, tooth) {
         tv = inla(inla.surv(time, censor, truncation = tstart) ~ tx_early + tx_late + age + sex + priorzdv,
                   family = "coxph", data = split, control.hazard = hazard, control.compute = compute),
         loglogistic = inla(tooth_formula, family = "loglogisticsurv", data = tooth, control.family = vague_alpha,
-                           control.inla = list(cmin = 0), control.compute = compute),
-        weibull = inla(tooth_formula, family = "weibullsurv", data = tooth, control.inla = list(cmin = 0),
-                       control.compute = compute))
+                           control.compute = compute),
+        weibull = inla(tooth_formula, family = "weibullsurv", data = tooth, control.compute = compute))
     list(fits = fits, build = rinla_build())
 }, actg = actg, split = split, tooth = tooth)
 write_rinla_results(forked$fits, "fixes", info = forked$build)
@@ -766,7 +756,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -790,15 +780,15 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |  | cox | rw2 | rw1_50 | strata | tv | loglogistic | weibull |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | -9.0e-08 | 7.2e-08 | 7.2e-08 | -2.0e-08 | 2.8e+00 | 4.3e-08 | 3.4e+00 |
-| DIC | 1.5e-05 |  |  | -2.5e-06 | -5.6e+00 | 4.1e-08 | -1.3e-07 |
-| fixed effects (sd) | 3.7e-05 | 3.4e-05 | 3.9e-05 | 7.3e-05 | 3.3e-03 | 1.9e-08 | 1.0e-07 |
-| hyperparameters (sd) | 7.2e-07 | 2.1e-07 | 3.8e-07 | 1.8e-07 | 8.4e-03 | 1.7e-09 | 2.5e-09 |
+| log marginal likelihood | -9.0e-08 | 7.2e-08 | 7.2e-08 | -2.0e-08 | 2.8e+00 | 3.3e-08 | 3.4e+00 |
+| DIC | 1.5e-05 |  |  | -2.5e-06 | -5.6e+00 | 5.4e-09 | 3.9e-06 |
+| fixed effects (sd) | 3.7e-05 | 3.4e-05 | 3.9e-05 | 7.3e-05 | 3.3e-03 | 2.4e-08 | 2.9e-06 |
+| hyperparameters (sd) | 7.2e-07 | 2.1e-07 | 3.8e-07 | 1.8e-07 | 8.4e-03 | 2.7e-09 | 1.9e-09 |
 
 Most fits differ only in their last digits, as refits with the official
-program plus one fix show: the fixed effects through the fix of the
-units of the variational Bayes correction of the means (van Niekerk and
-Rue 2024) ([R-INLA bug
+program plus one fix, and with earlier forks, show: the fixed effects
+through the fix of the units of the variational Bayes correction of the
+means (van Niekerk and Rue 2024) ([R-INLA bug
 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
 and the log marginal likelihoods through the fix of the skewness
 correction of the hyperparameters’ standard deviations ([R-INLA bug
@@ -824,14 +814,6 @@ Three fixes account for the rest:
   quantile family, “alpha for qloglogisticsurv observations” ([R-INLA
   bug
   057](https://github.com/ecorecipes/r-inla/tree/fix/057-hyperparameter-labels)).
-
-Without `cmin = 0`, the official build on macOS fits the
-interval-censored models through a portability bug that changes the
-steps of its finite differences ([R-INLA bug
-054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent));
-the forked build, without the bug, stops on a negative precision for the
-log-logistic model, and needs a second start, from better initial
-values, for the Weibull model.
 
 ## Summary
 

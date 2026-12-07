@@ -72,8 +72,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -215,7 +218,7 @@ data.frame(model = c("inla.spde2.matern", "inla.spde2.pcmatern"), DIC = c(fit_ma
 The two parameterisations fit the data equally well, by DIC and WAIC,
 but their priors differ, and so do the posteriors of the range and the
 standard deviation. Under the PC priors the posterior of the range is
-narrower, with a 95% credible interval from about 16 to 41 million years
+narrower, with a 95% credible interval from about 16 to 40 million years
 against 15 to 57, and the standard deviation smaller, with a posterior
 mean of about 2.4 against 3.3: the PC prior puts only 5% of its
 probability on standard deviations above 2.
@@ -371,11 +374,12 @@ $$
 mesh's knots, and `inla.spde2.matern.sd.basis` turns these bases into the
 matrices `B.tau` and `B.kappa` of `inla.spde2.matern`. The coefficients
 have independent standard normal priors, around $\sigma_0$, the standard
-deviation of the data, and $\rho_0 = 0.25$:
+deviation of the data rounded to two digits (so that the Julia vignette
+takes the same value), and $\rho_0 = 0.25$:
 
 ```{r}
 splines <- as.matrix(fm_raw_basis(mesh_ns, type = "b.spline", n = 3, degree = 2))
-sigma0_ns <- sd(nonstationary$y)
+sigma0_ns <- round(sd(nonstationary$y), 2)
 rho0_ns <- 0.25
 B <- inla.spde2.matern.sd.basis(mesh_ns, B.sd = cbind(log(sigma0_ns), splines), B.range = cbind(log(rho0_ns), splines))
 spde_ns <- inla.spde2.matern(mesh_ns, alpha = 2, B.tau = B$B.tau, B.kappa = B$B.kappa, theta.prior.mean = rep(0, 6),
@@ -440,7 +444,7 @@ ggplot(bands, aes(x)) +
     theme_minimal()
 ```
 
-The local standard deviation grows along the interval, from about 0.15
+The local standard deviation grows along the interval, from about 0.17
 near 0, where the function is flat, to about 0.6 near 1, and the local
 range falls, from about 0.45 to about 0.15, where the function
 oscillates fastest. The bands are wide: 100 noisy points say only
@@ -516,7 +520,7 @@ forked <- with_rinla_fork(function(fossil, larynx, nonstationary) {
                            effects = list(field = seq_len(fm_dof(mesh_ns))), tag = "est")
     spde_stationary <- inla.spde2.pcmatern(mesh_ns, alpha = 2, prior.range = c(0.05, 0.1), prior.sigma = c(2, 0.05))
     splines <- as.matrix(fm_raw_basis(mesh_ns, type = "b.spline", n = 3, degree = 2))
-    B <- inla.spde2.matern.sd.basis(mesh_ns, B.sd = cbind(log(sd(nonstationary$y)), splines),
+    B <- inla.spde2.matern.sd.basis(mesh_ns, B.sd = cbind(log(round(sd(nonstationary$y), 2)), splines),
                                     B.range = cbind(log(0.25), splines))
     spde_ns <- inla.spde2.matern(mesh_ns, alpha = 2, B.tau = B$B.tau, B.kappa = B$B.kappa, theta.prior.mean = rep(0, 6),
                                  theta.prior.prec = 1)
@@ -553,12 +557,14 @@ differences <- sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-Most fits differ only in their last digits, through the fix of the
+Most fits differ only in their last digits, through the fixes of the
 skewness correction of the hyperparameters' standard deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-Two other fixes account for the larger differences, as refits with the
-official program plus one fix, or with the forked R package and the
-official program, show:
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+and, for Gaussian data, of the log posterior of the hyperparameters
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+Three other fixes account for the larger differences, as refits with
+the official program plus one fix, with earlier forks, or with the
+forked R package and the official program, show:
 
 * The Weibull model's log marginal likelihood is higher by
   $\lambda - \log \lambda \approx 3.39$, for the PC prior's rate
@@ -567,7 +573,12 @@ official program, show:
   ([R-INLA bug 029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
   The constant does not change the posterior, but through the rounding of
   R-INLA's optimisation it moves the summaries of the flat posterior of
-  the range, by up to 0.05 posterior standard deviations.
+  the range, by up to 0.04 posterior standard deviations. The fix of the
+  censored terms of survival likelihoods, which the forked build takes
+  from the log survival function rather than from differences of the
+  distribution function
+  ([R-INLA bug 126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss)),
+  moves them back by about as much, so that the builds differ by 8e-3.
 * The fit of `inla.spde2.matern` differs by up to 6e-3 posterior standard
   deviations: in one dimension, the official R package computes the
   default prior mean of $\theta$ with the $4\pi$ of the two-dimensional

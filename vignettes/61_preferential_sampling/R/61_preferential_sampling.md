@@ -89,7 +89,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -387,7 +388,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -415,21 +416,28 @@ differences <- sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-|                         |    usual |    joint |
-|:------------------------|---------:|---------:|
-| log marginal likelihood | -3.4e-06 | -2.7e-07 |
-| fixed effects (sd)      |  7.9e-07 |  1.6e-06 |
-| hyperparameters (sd)    |  1.9e-06 |  1.3e-05 |
+|                         |   usual |    joint |
+|:------------------------|--------:|---------:|
+| log marginal likelihood | 4.2e-05 | -2.7e-07 |
+| fixed effects (sd)      | 1.1e-04 |  1.6e-06 |
+| hyperparameters (sd)    | 4.7e-04 |  1.3e-05 |
 
-The differences are small, and two fixes account for nearly all of them.
-The skewness correction of the hyperparameters’ standard deviations
-starts one of its evaluations of their posterior from a stale latent
-field ([R-INLA bug
+The differences are small, and three fixes account for nearly all of
+them, as refits with the official program plus one fix, and with earlier
+forks, show. The skewness correction of the hyperparameters’ standard
+deviations starts one of its evaluations of their posterior from a stale
+latent field ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program plus that fix reproduces the forked build’s usual
-model, and its joint model to 3e-6 posterior standard deviations. Most
-of the joint model’s difference in the log marginal likelihood comes
-from a portability bug of R-INLA’s official macOS build ([R-INLA bug
+the official program plus that fix reproduces the forked build’s joint
+model to 3e-6 posterior standard deviations. The usual model, with
+Gaussian data alone, differs by up to 5e-4 posterior standard deviations
+through the fix of the log posterior of the hyperparameters for Gaussian
+data ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+which takes the log densities at the mode rather than the likelihood’s
+expansion about zero, whose terms cancel and lose digits. Most of the
+joint model’s difference in the log marginal likelihood comes from a
+portability bug of R-INLA’s official macOS build ([R-INLA bug
 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
 with the default `cmin = -Inf` it takes the adaptive step of the
 likelihood’s finite differences that other builds take only for

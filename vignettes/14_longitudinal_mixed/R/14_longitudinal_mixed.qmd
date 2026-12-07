@@ -68,8 +68,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -390,11 +393,23 @@ differences <- sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-The differences are small, and one fix accounts for all of them, as a
-refit with the official program plus that fix alone shows: that of the
+As refits with the official program plus one fix, and with earlier
+forks, show, the differences come from two fixes. The fix of the
 skewness correction of the hyperparameters' standard deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-The reading model's DIC and WAIC differ by up to 3e-3.
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the fits by less than 4e-4 posterior standard deviations, and
+the reading model's DIC and WAIC by up to 3e-3. The fix of the log
+posterior of the hyperparameters for Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits))
+changes the reading models' fits by up to 0.19 posterior standard
+deviations, and the reading model's DIC and WAIC by up to 0.03: R-INLA
+computes it from the likelihood's expansion about zero, whose terms
+cancel and lose digits, and the fix takes the log densities at the mode,
+the same in exact arithmetic. With the two new children, the official
+build's marginal of the correlation is lighter in its lower tail, with a
+2.5% quantile of 0.84 against the forked build's 0.81, close to the 0.82
+of the fit without them. The reaction times, in seconds, lose almost
+none: their fits change by less than 2e-6.
 
 ## Summary
 

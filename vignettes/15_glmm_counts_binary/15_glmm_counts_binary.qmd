@@ -296,8 +296,9 @@ section "Official and forked R-INLA" names. The default numerics differ
 from R-INLA by up to 0.04 posterior standard deviations for the Poisson
 models, and by 0.12 for the AR(1) model, in the lower tail of the
 correlation's marginal, which is skewed towards 1. Their log marginal
-likelihoods differ from R-INLA's by about 0.4, up or down, as R-INLA's
-estimate includes an offset that depends on its integration design (see
+likelihoods are 0.38 to 0.39 below R-INLA's for the models with one
+hyperparameter, and 0.48 above for those with two, as R-INLA's estimate
+includes an offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

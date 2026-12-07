@@ -299,9 +299,9 @@ comparison_table(fit, fit_compat, "coregional")
 ```
 
 `INLACompat()` reproduces the forked build's fit bit for bit. The
-official build differs from it by less than 1e-5 posterior standard
-deviations, through the fix that the R vignette's section "Official and
-forked R-INLA" names. The default numerics differ by less than 0.02
+official build differs from it by up to 6e-3 posterior standard
+deviations, through the fixes that the R vignette's section "Official
+and forked R-INLA" names. The default numerics differ by up to 0.02
 posterior standard deviations. Their log marginal likelihood is 11.3
 above R-INLA's, whose estimate includes an offset that depends on its
 integration design, here the single point of empirical Bayes (see

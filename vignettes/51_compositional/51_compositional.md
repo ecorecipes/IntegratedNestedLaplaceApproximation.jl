@@ -266,7 +266,7 @@ filter(:x => in((-0.5, 0.0, 0.5)), fitted)
 
 As $x$ grows from $-0.5$ to 0.5, the share of the second part rises from
 about 3% to about 63%, that of the third falls from about 90% to about
-14%, and that of the first rises to about 26% and then falls a little
+14%, and that of the first rises to about 25% and then falls a little
 (<a href="#fig-compositions" class="quarto-xref">Figure 1</a>).
 
 ``` julia
@@ -306,14 +306,14 @@ comparison_table(fit, fit_compat, "compositional")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Precision for the Gaussian observations | 2.0881 (0.1182) | 2.0878 (0.1181) | 2.0878 (0.1181) | 2.0878 (0.1181) |
+| Precision for the Gaussian observations | 2.0881 (0.1182) | 2.0879 (0.1181) | 2.0878 (0.1181) | 2.0879 (0.1181) |
 | Precision for the Gaussian observations\[2\] | 2.609 (0.1625) | 2.6093 (0.1626) | 2.6093 (0.1626) | 2.6093 (0.1626) |
 | Precision for unit | 9.3981 (1.516) | 9.3999 (1.516) | 9.3999 (1.516) | 9.3999 (1.516) |
 | log marginal likelihood | -2237.28 | -2238.57 | -2238.57 | -2238.57 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit, the
 coefficients’ posteriors too. The official build differs from it by less
-than 1e-6 posterior standard deviations, through the fix that the R
+than 4e-5 posterior standard deviations, through the fixes that the R
 vignette’s section “Official and forked R-INLA” names. The default
 numerics differ by less than 0.02 posterior standard deviations, and
 their log marginal likelihood is 1.29 above R-INLA’s, whose estimate

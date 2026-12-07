@@ -67,11 +67,8 @@ with figures drawn by Plots.jl [@christ2023plots]. The
 
 ```{julia}
 using IntegratedNestedLaplaceApproximation
-using IntegratedNestedLaplaceApproximation: scale_model_internal
 using CSV, DataFrames, Plots, SparseArrays, Statistics
 ```
-
-`scale_model_internal` is public, but not exported.
 
 ## Data
 
@@ -209,6 +206,7 @@ $x$ times 0.01, 1 or 10, and $f$ is scaled (`scale_model = true`) or not
 ## Fitting the model
 
 ```{julia}
+#| warning: false
 smooth_fits = Dict{String, Any}()
 for (label, h) in spacings, scaled in (true, false)
     data = DataFrame(y = smooth.y, x = smooth.x .* h)
@@ -217,6 +215,16 @@ for (label, h) in spacings, scaled in (true, false)
 end
 sort(collect(keys(smooth_fits)))
 ```
+
+The cell hides a warning: for the unscaled walk at spacing 0.01, the
+Laplace approximation failed at two of the 45 points of the integration
+design, which the package leaves out. Both are at the edge of the
+design, where the precision of $f$ is about $e^{12.7}$ and the posterior
+density is about $e^{-12}$ times that at the mode, so that leaving them
+out changes nothing visible. There the precision matrix of the latent
+field has entries of about $2 \times 10^{12}$, against the data's
+precision of about 2, and its Cholesky factorisation can fail: another
+inconvenience of a model whose scale follows the units of its covariate.
 
 ## Results
 
@@ -482,17 +490,20 @@ comparison_table(munich_scaled, munich_scaled_compat, "munich_scaled")
 
 `INLACompat()` reproduces the forked build's fits bit for bit, these two
 and the other twelve. The official build differs from the forked one by
-less than 1e-4 posterior standard deviations, through a fix that the R
+up to 0.2 posterior standard deviations, through two fixes that the R
 vignette's section "Official and forked R-INLA" names. The default
 numerics compute the generalised variances and the scaling constants
 exactly, where R-INLA adds a small ridge to the structure matrix (so
 that its `inla.scale.model` gives the random walk of second order on 100
 nodes a generalised variance of 1691 rather than 1713). They differ from
-R-INLA by up to 0.03 posterior standard deviations for the simulated
-function, and by up to 0.4 for the rents, in the upper tails of the
-precisions' marginals. Their log marginal likelihoods are 0.45 and 2.2
-above R-INLA's, as R-INLA's estimate includes an offset that depends on
-its integration design (see
+R-INLA by up to 0.04 posterior standard deviations for the simulated
+function, and by up to 0.7 for the rents, in the upper tails of the
+precisions' marginals. The largest is in the heavy upper tail of the
+unscaled model's precision of the year effect, whose 97.5% quantile is
+618 here, 628 with R-INLA's official build and 756 with the forked one.
+Their log marginal likelihoods are 0.45 to 0.48 and 2.2 above R-INLA's,
+as R-INLA's estimate includes an offset that depends on its integration
+design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -66,8 +66,11 @@ default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
 with many likelihood terms.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -391,18 +394,26 @@ differences <- t(sapply(names(official_fits), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-The differences are tiny but for the crossed effects, whose fit differs
-from the forked build's by 0.64 posterior standard deviations in the
-hyperparameters and by 0.7 in the log marginal likelihood. There R-INLA's
-optimiser stops short of the mode of the hyperparameters, and falls back
-on a "stupid" local search, whose step the official build grows only once
-([R-INLA bug 111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)):
-with that fix alone, 0.006 posterior standard deviations remain. As
-refits with the official program plus one fix show, the other
-differences come from the fix of the skewness correction of the
-hyperparameters' standard deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
-which alone reproduces the forked build's other fits.
+As refits with the official program plus one fix, and with earlier
+forks, show, the differences come from three fixes. For the crossed
+effects, R-INLA's optimiser stops short of the mode of the
+hyperparameters, and falls back on a "stupid" local search, whose step
+the official build grows only once
+([R-INLA bug 111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
+That fix brings the official fit's differences from the forked build's
+down from 0.6 to 0.26 posterior standard deviations in the
+hyperparameters, and from 0.7 to 0.01 in the log marginal likelihood.
+The fix of the skewness correction of the hyperparameters' standard
+deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the fits by less than 0.007 posterior standard deviations. The
+fix of the log posterior of the hyperparameters for Gaussian data
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits))
+changes them by up to 0.1, and the crossed effects' by 0.26: R-INLA
+computes it from the likelihood's expansion about zero, whose terms
+cancel and lose digits, and the fix takes the log densities at the mode,
+the same in exact arithmetic. The eggs' fat contents, about 0.4, lose
+almost none: their fit changes by less than 1e-5.
 
 ## Summary
 

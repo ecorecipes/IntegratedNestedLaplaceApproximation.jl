@@ -258,7 +258,7 @@ DataFrame(model = ["spde2_matern", "spde2_pcmatern"], DIC = [fit_matern.dic.dic,
 The two parameterisations fit the data equally well, by DIC and WAIC,
 but their priors differ, and so do the posteriors of the range and the
 standard deviation. Under the PC priors the posterior of the range is
-narrower, with a 95% credible interval from about 16 to 41 million years
+narrower, with a 95% credible interval from about 16 to 40 million years
 against 15 to 57, and the standard deviation smaller, with a posterior
 mean of about 2.4 against 3.3: the PC prior puts only 5% of its
 probability on standard deviations above 2.
@@ -454,11 +454,12 @@ on the interval, at the mesh’s knots, and `spde2_matern_sd_basis`,
 R-INLA’s `inla.spde2.matern.sd.basis`, turns these bases into the
 matrices `B_tau` and `B_kappa` of `spde2_matern`. The coefficients have
 independent standard normal priors, around $\sigma_0$, the standard
-deviation of the data, and $\rho_0 = 0.25$:
+deviation of the data rounded to two digits (so that the R vignette
+takes the same value), and $\rho_0 = 0.25$:
 
 ``` julia
 splines = Matrix(raw_basis(mesh_ns; type = :bspline, n = 3, degree = 2))
-σ0_ns = std(nonstationary.y)
+σ0_ns = round(std(nonstationary.y); digits = 2)
 ρ0_ns = 0.25
 B = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
                           [fill(log(ρ0_ns), nbasis(mesh_ns)) splines])
@@ -473,13 +474,13 @@ fit_ns.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations | 23.6005 | 3.58335 | 17.2657 | 23.3724 | 31.2751 | 22.9579 |
-| 2 | Theta1 for field | -0.947166 | 0.836336 | -2.56248 | -0.957341 | 0.715336 | -0.990519 |
-| 3 | Theta2 for field | 0.0705866 | 0.666465 | -1.23082 | 0.0685062 | 1.38164 | 0.0617297 |
-| 4 | Theta3 for field | 0.307745 | 0.582117 | -0.814768 | 0.299909 | 1.46661 | 0.27435 |
-| 5 | Theta4 for field | 0.556617 | 0.805006 | -0.982477 | 0.54028 | 2.17158 | 0.486881 |
-| 6 | Theta5 for field | 0.545358 | 0.714515 | -0.863191 | 0.54888 | 1.93758 | 0.560354 |
-| 7 | Theta6 for field | -0.504597 | 0.522481 | -1.51568 | -0.51013 | 0.532142 | -0.528167 |
+| 1 | Precision for the Gaussian observations | 23.6002 | 3.58332 | 17.2654 | 23.372 | 31.2746 | 22.9576 |
+| 2 | Theta1 for field | -0.945365 | 0.836095 | -2.56023 | -0.95553 | 0.716643 | -0.988678 |
+| 3 | Theta2 for field | 0.0741031 | 0.666281 | -1.22699 | 0.0720389 | 1.38476 | 0.0653153 |
+| 4 | Theta3 for field | 0.311379 | 0.581918 | -0.810752 | 0.303546 | 1.46984 | 0.277998 |
+| 5 | Theta4 for field | 0.555291 | 0.804858 | -0.983493 | 0.538946 | 2.16998 | 0.48552 |
+| 6 | Theta5 for field | 0.54476 | 0.714425 | -0.863621 | 0.548286 | 1.9368 | 0.559772 |
+| 7 | Theta6 for field | -0.505015 | 0.522408 | -1.51598 | -0.510535 | 0.531554 | -0.528532 |
 
 </div>
 
@@ -494,7 +495,7 @@ DataFrame(model = ["stationary", "non-stationary"], DIC = [fit_stationary.dic.di
 |----:|:---------------|---------:|---------:|
 |     | String         |  Float64 |  Float64 |
 |   1 | stationary     | -6.23869 | -5.10214 |
-|   2 | non-stationary | -11.5299 | -12.1243 |
+|   2 | non-stationary | -11.5297 | -12.1247 |
 
 </div>
 
@@ -556,7 +557,7 @@ deviation and range of the non-stationary process.
 
 </div>
 
-The local standard deviation grows along the interval, from about 0.15
+The local standard deviation grows along the interval, from about 0.17
 near 0, where the function is flat, to about 0.6 near 1, and the local
 range falls, from about 0.45 to about 0.15, where the function
 oscillates fastest. The bands are wide: 100 noisy points say only
@@ -584,8 +585,8 @@ comparison_table(fit_matern, fit_matern_compat, "matern")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | Precision for the Gaussian observations | 16.598 (2.483) | 16.599 (2.485) | 16.596 (2.487) | 16.599 (2.485) |
-| Theta1 for field | 0.60357 (0.2838) | 0.60354 (0.2842) | 0.60365 (0.2832) | 0.60354 (0.2842) |
-| Theta2 for field | -1.3118 (0.3391) | -1.3124 (0.3398) | -1.3109 (0.3377) | -1.3124 (0.3398) |
+| Theta1 for field | 0.60357 (0.2838) | 0.60349 (0.2843) | 0.60365 (0.2832) | 0.60349 (0.2843) |
+| Theta2 for field | -1.3118 (0.3391) | -1.3123 (0.3398) | -1.3109 (0.3377) | -1.3123 (0.3398) |
 | log marginal likelihood | -48.86 | -50.19 | -50.19 | -50.19 |
 
 ``` julia
@@ -599,50 +600,46 @@ comparison_table(fit_survival, fit_survival_compat, "survival")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | alpha parameter for weibullsurv | 1.0003 (0.02253) | 1.0003 (0.0226) | 1.0003 (0.0226) | 1.0003 (0.0226) |
-| Range for field | 229.25 (229) | 191.36 (154.7) | 195.38 (161.8) | 191.36 (154.7) |
-| Stdev for field | 1.7441 (1.221) | 1.5969 (0.918) | 1.6027 (0.9202) | 1.5969 (0.918) |
-| log marginal likelihood | -156.97 | -158.79 | -155.39 | -158.79 |
+| Range for field | 229.25 (229) | 196.59 (163.2) | 195.38 (161.8) | 196.59 (163.2) |
+| Stdev for field | 1.7441 (1.221) | 1.6081 (0.9263) | 1.6027 (0.9202) | 1.6081 (0.9263) |
+| log marginal likelihood | -156.97 | -158.78 | -155.39 | -158.78 |
 
-`INLACompat()` cannot fit the non-stationary model yet (see below), so
-its fit with the default numerics is set beside R-INLA’s alone:
+For the non-stationary model, `spde2_matern_sd_basis` also takes
+`numerics = compat`, so that the marginal variances behind its matrices
+follow R-INLA’s arithmetic:
 
 ``` julia
-nonstationary_rinla(build) = rinla_results(build)["fits"]["nonstationary"]["hyperpar"]
-names_ns = fit_ns.summary_hyperpar.name
-DataFrame(name = names_ns, Julia = entry.(fit_ns.summary_hyperpar.mean, fit_ns.summary_hyperpar.sd),
-          official = rinla_entry.(Ref(nonstationary_rinla("official")), names_ns),
-          forked = rinla_entry.(Ref(nonstationary_rinla("fixes")), names_ns))
+B_compat = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
+                                 [fill(log(ρ0_ns), nbasis(mesh_ns)) splines]; numerics = compat)
+spde_ns_compat = spde2_matern(mesh_ns; alpha = 2, B_tau = B_compat.B_tau, B_kappa = B_compat.B_kappa,
+                              theta_prior_mean = zeros(6), theta_prior_prec = 1, numerics = compat)
+fit_ns_compat = fit_stack(spde_ns_compat, stack_ns; dic = true, waic = true, numerics = compat)
+comparison_table(fit_ns, fit_ns_compat, "nonstationary")
 ```
 
-<div><div style = "float: left;"><span>7×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+|  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
+|:---|---:|---:|---:|---:|
+| Precision for the Gaussian observations | 23.6 (3.583) | 23.603 (3.588) | 23.603 (3.588) | 23.603 (3.588) |
+| Theta1 for field | -0.94537 (0.8361) | -0.94687 (0.8383) | -0.94688 (0.8383) | -0.94687 (0.8383) |
+| Theta2 for field | 0.074103 (0.6663) | 0.067013 (0.664) | 0.067013 (0.664) | 0.067013 (0.664) |
+| Theta3 for field | 0.31138 (0.5819) | 0.30659 (0.5773) | 0.3066 (0.5773) | 0.30659 (0.5773) |
+| Theta4 for field | 0.55529 (0.8049) | 0.55586 (0.8061) | 0.55586 (0.8061) | 0.55586 (0.8061) |
+| Theta5 for field | 0.54476 (0.7144) | 0.541 (0.713) | 0.541 (0.713) | 0.541 (0.713) |
+| Theta6 for field | -0.50501 (0.5224) | -0.51036 (0.5209) | -0.51036 (0.5209) | -0.51036 (0.5209) |
+| log marginal likelihood | -15.05 | -20.06 | -20.06 | -20.06 |
 
-| Row | name | Julia | official | forked |
-|---:|:---|:---|:---|:---|
-|  | String | String | String | String |
-| 1 | Precision for the Gaussian observations | 23.601 (3.583) | 23.599 (3.583) | 23.599 (3.583) |
-| 2 | Theta1 for field | -0.94717 (0.8363) | -0.95099 (0.8388) | -0.95099 (0.8388) |
-| 3 | Theta2 for field | 0.070587 (0.6665) | 0.062693 (0.6652) | 0.062693 (0.6652) |
-| 4 | Theta3 for field | 0.30774 (0.5821) | 0.30638 (0.5791) | 0.30638 (0.5791) |
-| 5 | Theta4 for field | 0.55662 (0.805) | 0.56002 (0.8059) | 0.56002 (0.8059) |
-| 6 | Theta5 for field | 0.54536 (0.7145) | 0.54534 (0.7129) | 0.54534 (0.7129) |
-| 7 | Theta6 for field | -0.5046 (0.5225) | -0.50977 (0.5223) | -0.50977 (0.5223) |
-
-</div>
-
-`INLACompat()` reproduces the forked builds’ fits of the stationary
-models bit for bit, with their DIC and WAIC. It cannot fit the
-non-stationary model yet: it reproduces the arithmetic of R-INLA’s ArmPL
-library for the products $B\theta$ that give the SPDE’s parameters at
-each node only for fields with at most two parameters, and this field
-has six. The official builds differ from the forked ones by up to 0.05
-posterior standard deviations, through fixes that the R vignette’s
-section “Official and forked R-INLA” names. The default numerics differ
-from R-INLA by up to 0.03 posterior standard deviations, apart from the
-survival model: there they differ by up to 1.4, in the upper quantiles
-of the field’s range, whose posterior is flat and long-tailed, and the
-default numerics’ interval reaches further. Their log marginal
-likelihoods are 0.6 to 1.8 above R-INLA’s, whose estimate includes an
-offset that depends on its integration design (see [numerics and
+`INLACompat()` reproduces the forked builds’ fits bit for bit, with
+their DIC and WAIC, the non-stationary model’s included. The official
+builds differ from the forked ones by up to 8e-3 posterior standard
+deviations, through fixes that the R vignette’s section “Official and
+forked R-INLA” names. The default numerics differ from R-INLA by up to
+0.03 posterior standard deviations, apart from the survival model: there
+they differ by up to 1.2, in the upper quantiles of the field’s range,
+whose posterior is flat and long-tailed, and the default numerics’
+interval reaches further. Their log marginal likelihoods are 0.6 to 1.8
+above R-INLA’s, and 5.0 for the non-stationary model, with seven
+hyperparameters, as R-INLA’s estimate includes an offset that depends on
+its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

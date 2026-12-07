@@ -84,8 +84,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms. R-INLA’s sampler ignores `set.seed`,
-so the posterior samples below are drawn with a `seed`.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -237,7 +237,7 @@ summary(fit_wine)
 ```
 
     Time used:
-        Pre = 41.8, Running = 13.7, Post = 6.58, Total = 62.1 
+        Pre = 1.03, Running = 1.03, Post = 0.081, Total = 2.14 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     warm        2.024 0.466      1.132    2.015      2.963 2.014   0
@@ -343,12 +343,15 @@ The cut points are $\alpha_1 = \theta_1$ and
 $\alpha_k = \alpha_{k-1} + e^{\theta_k}$, so their posteriors, and those
 of the class probabilities, come from joint samples of the
 hyperparameters and the coefficients. `inla.posterior.sample()` draws
-4000, with a seed. Its samples of the hyperparameters are on R-INLA’s
-user scale, which for `pom` is $\theta_1$ and the increments
-$e^{\theta_k}$, $k \ge 2$ (the summary above shows the $\theta_k$
-themselves), so the cut points are their cumulative sums:
+4000, with seeds for reproducibility (R’s, for its choice of the
+hyperparameters’ values, and its own). Its samples of the
+hyperparameters are on R-INLA’s user scale, which for `pom` is
+$\theta_1$ and the increments $e^{\theta_k}$, $k \ge 2$ (the summary
+above shows the $\theta_k$ themselves), so the cut points are their
+cumulative sums:
 
 ``` r
+set.seed(1)
 samples <- inla.posterior.sample(4000, fit_wine, seed = 1)
 increments <- t(sapply(samples, function(s) s$hyperpar[paste0("theta", 1:4, " for POM")]))
 alpha <- t(apply(increments, 1, cumsum))
@@ -357,8 +360,8 @@ rbind(mean = colMeans(alpha), sd = apply(alpha, 2, sd))
 ```
 
          theta1 for POM theta2 for POM theta3 for POM theta4 for POM
-    mean     -1.9721847      0.3374705      2.2970586      3.8114201
-    sd        0.5348094      0.4265372      0.4924761      0.5952682
+    mean     -1.9803745      0.3362359      2.2923078       3.814008
+    sd        0.5193875      0.4308971      0.4981442       0.603347
 
 The class probabilities of the four conditions, for an average judge
 ($b_j = 0$), are differences of the cumulative probabilities
@@ -531,7 +534,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

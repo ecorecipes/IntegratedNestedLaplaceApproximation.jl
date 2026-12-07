@@ -72,7 +72,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -383,7 +384,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -405,9 +406,9 @@ knitr::kable(data.frame(
 
 | quantity                | difference |
 |:------------------------|:-----------|
-| log marginal likelihood | -6.9e-02   |
-| fixed effects (sd)      | 6.9e-03    |
-| hyperparameters (sd)    | 1.9e-01    |
+| log marginal likelihood | -4.3e-01   |
+| fixed effects (sd)      | 1.8e-02    |
+| hyperparameters (sd)    | 4.1e-01    |
 | conflict p-values       | 8.0e-02    |
 
 In the forked build `inla.cpo` refits the observations in compact mode
@@ -417,19 +418,33 @@ too, with a logarithmic score of:
 forked$log_score
 ```
 
-    [1] 523.9751
+    [1] 524.6568
 
-The official build’s fit differs from the forked one by 0.19 posterior
-standard deviations in the hyperparameters, and its conflict p-values by
-up to 0.08. For this model R-INLA’s optimiser stops short of the mode of
-the hyperparameters, and falls back on a “stupid” local search, whose
-step the official build grows only once ([R-INLA bug
+The official build’s fit differs from the forked one by 0.41 posterior
+standard deviations in the hyperparameters and by 0.43 in the log
+marginal likelihood, and its conflict p-values by up to 0.08. For
+Gaussian data R-INLA computes the log posterior of the hyperparameters
+from the likelihood’s expansion about zero, whose terms cancel and lose
+digits. With them, the official program’s optimiser does not find the
+mode of the hyperparameters accurately enough, and falls back on a
+“stupid” local search, whose step it grows only once ([R-INLA bug
 111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
-As refits show, the forked program accounts for all the differences, and
-the official program with fix 111 alone for all but 0.024 posterior
-standard deviations and 0.003 in the p-values, which the program’s other
-fixes account for. The fix of `inla.cut`’s degrees of freedom ([R-INLA
-bug
+The fix of that log posterior, which takes the log densities at the
+mode, the same in exact arithmetic ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+lets the forked build’s optimiser find the mode without the local
+search. As refits with the official program plus fix 111, and with
+earlier forks, show, fix 111 changes the fit by 0.23 posterior standard
+deviations and the p-values by up to 0.08, and fix 131 then changes the
+fit by 0.8 posterior standard deviations, the log marginal likelihood by
+0.36 and the p-values by up to 0.02. In the refits of each rat alone,
+`control.update` gives the hyperparameters the posterior of the refit
+without that rat as their prior, to which the official build adds the
+Jacobian of the Wishart prior ([R-INLA bug
+129](https://github.com/ecorecipes/r-inla/tree/fix/129-update-prior-keeps-wishart-jacobian)):
+its fix changes the p-values by up to 0.004. The program’s other fixes
+change the fit by 0.024 posterior standard deviations and the p-values
+by up to 0.003. The fix of `inla.cut`’s degrees of freedom ([R-INLA bug
 097](https://github.com/ecorecipes/r-inla/tree/fix/097-inla-cut-df)), in
 the forked R package, changes nothing here: its two rules keep the same
 eigenvalues of $\boldsymbol\Sigma_j$. That of `inla.cpo` in compact mode

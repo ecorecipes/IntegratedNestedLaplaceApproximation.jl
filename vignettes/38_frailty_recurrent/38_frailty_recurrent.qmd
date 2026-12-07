@@ -325,16 +325,8 @@ formula_joint = @inlaformula(Y ~ 0 + mu1 + female_r + chemo_r + dukesC_r + dukes
                              dukesC_d + dukesD_d + f(id1, frailty) + f(id2, association))
 ```
 
-The package's default numerics do not fit this model reliably yet: their
-optimisation of the hyperparameters stops at different points from
-different starts, all below R-INLA's mode. The fit therefore uses
-`INLACompat()`, which reproduces R-INLA's approximations, and needs the
-companion package INLACompatGPL [@frost2026inlacompatgpl]:
-
 ```{julia}
-using INLACompatGPL
-compat = INLACompat()
-fit_joint = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true, numerics = compat)
+fit_joint = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true)
 fit_joint.summary_fixed
 ```
 
@@ -366,11 +358,14 @@ vline!([0]; color = :grey50, linestyle = :dash, label = "")
 
 The [R vignette](R/38_frailty_recurrent.qmd) fits the models with
 R-INLA's official build and with the forked build that carries the fixes
-of the R-INLA bugs that this package fixes. Here the models are also
-fitted with `INLACompat()`, as the joint model was:
+of the R-INLA bugs that this package fixes. Here they are also fitted
+with `INLACompat()`, which reproduces R-INLA's approximations and needs
+the companion package INLACompatGPL [@frost2026inlacompatgpl]:
 
 ```{julia}
+using INLACompatGPL
 include("../comparison.jl")
+compat = INLACompat()
 fit_weibull_compat = inla(formula, kidney; family = weibull, dic = true, waic = true, numerics = compat)
 comparison_table(fit_weibull, fit_weibull_compat, "weibull")
 ```
@@ -387,44 +382,30 @@ comparison_table(fit_gamma, fit_gamma_compat, "gamma")
 ```
 
 ```{julia}
-function compat_table(fit, name)
-    official, forked = (rinla_results(build)["fits"][name] for build in ("official", "fixes"))
-    rows = DataFrame(quantity = String[], julia = String[], compat = String[], official = String[], forked = String[])
-    for (part, table) in (("fixed", fit.summary_fixed), ("hyperpar", fit.summary_hyperpar))
-        for (k, q) in enumerate(table.name)
-            push!(rows, (q, "—", entry(table.mean[k], table.sd[k]), rinla_entry(official[part], q),
-                         rinla_entry(forked[part], q)))
-        end
-    end
-    mlik(x) = @sprintf("%.2f", x)
-    push!(rows, ("log marginal likelihood", "—", mlik(fit.mlik.integration), mlik(official["mlik"]["integration"]),
-                 mlik(forked["mlik"]["integration"])))
-    return ComparisonTable(rows)
-end
-compat_table(fit_joint, "joint")
+fit_joint_compat = inla(formula_joint, joint_data; family = [weibull, weibull], dic = true, waic = true,
+                        numerics = compat)
+comparison_table(fit_joint, fit_joint_compat, "joint")
 ```
 
 `INLACompat()` reproduces the forked build's fits bit for bit, with their
-DIC and WAIC: those of the joint model, the readmission models and the
-kidney models without a frailty and with the Cox baseline. The kidney
-model with a frailty and a Weibull baseline it reproduces only to within
-0.014 posterior standard deviations, in the long tail of the frailty's
-precision; with the kind of disease as a factor, its Newton iterations
-fail at one of the design's points, where R-INLA's succeed. The official
-build differs from the forked one by up to 0.02 posterior standard
-deviations, and its log marginal likelihoods are 3.39 higher for each
-Weibull shape, through the differences that the R vignette's section
-"Official and forked R-INLA" describes. The default numerics differ from
-R-INLA by up to 0.015 posterior standard deviations for the readmission
-models, and by more for the kidney models, whose posteriors are awkward:
-by up to 0.75 in the summaries of the Cox model's frailty precision,
-whose posterior has a very long right tail, and by 0.36 in the upper
-quantile of the Weibull shape of the model without a frailty, whose PC
-prior has a kink at 1, close to the posterior. Their log marginal
-likelihoods differ from R-INLA's by −0.14 to 0.64, as R-INLA's estimate
-includes an offset that depends on its integration design (see [numerics
-and
-parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
+DIC and WAIC: these four, and the kidney models without a frailty and
+with the Cox baseline. The official build differs from the forked one by
+up to 0.04 posterior standard deviations, and its log marginal
+likelihoods are 3.39 higher for each Weibull shape, through the
+differences that the R vignette's section "Official and forked R-INLA"
+describes. The default numerics differ from R-INLA by up to 0.015
+posterior standard deviations for the models of the readmissions alone,
+and by 0.06 for the joint model, in the upper tail of the death model's
+Weibull shape. They differ by more for the kidney models, whose
+posteriors are awkward: by up to 0.75 in the summaries of the Cox
+model's frailty precision, whose posterior has a very long right tail,
+and by 0.37 in the upper quantile of the Weibull shape of the model
+without a frailty, whose PC prior has a kink at 1, close to the
+posterior. Their log marginal likelihoods differ from R-INLA's by -0.14
+to 0.64 for the single models, and by 2.2 for the joint model, with four
+hyperparameters, as R-INLA's estimate includes an offset that depends on
+its integration design (see
+[numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
 

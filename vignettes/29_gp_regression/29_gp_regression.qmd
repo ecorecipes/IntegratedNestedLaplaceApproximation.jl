@@ -188,7 +188,7 @@ DataFrame(model = ["spde2_matern", "spde2_pcmatern"], DIC = [fit_matern.dic.dic,
 The two parameterisations fit the data equally well, by DIC and WAIC,
 but their priors differ, and so do the posteriors of the range and the
 standard deviation. Under the PC priors the posterior of the range is
-narrower, with a 95% credible interval from about 16 to 41 million years
+narrower, with a 95% credible interval from about 16 to 40 million years
 against 15 to 57, and the standard deviation smaller, with a posterior
 mean of about 2.4 against 3.3: the PC prior puts only 5% of its
 probability on standard deviations above 2.
@@ -335,11 +335,12 @@ the interval, at the mesh's knots, and `spde2_matern_sd_basis`, R-INLA's
 `inla.spde2.matern.sd.basis`, turns these bases into the matrices
 `B_tau` and `B_kappa` of `spde2_matern`. The coefficients have
 independent standard normal priors, around $\sigma_0$, the standard
-deviation of the data, and $\rho_0 = 0.25$:
+deviation of the data rounded to two digits (so that the R vignette
+takes the same value), and $\rho_0 = 0.25$:
 
 ```{julia}
 splines = Matrix(raw_basis(mesh_ns; type = :bspline, n = 3, degree = 2))
-σ0_ns = std(nonstationary.y)
+σ0_ns = round(std(nonstationary.y); digits = 2)
 ρ0_ns = 0.25
 B = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
                           [fill(log(ρ0_ns), nbasis(mesh_ns)) splines])
@@ -396,7 +397,7 @@ panel(band, title) = plot(band.x, band.median; ribbon = (band.median .- band.low
 plot(panel(bands.sd, "standard deviation"), panel(bands.range, "range"); layout = (1, 2), size = (700, 320))
 ```
 
-The local standard deviation grows along the interval, from about 0.15
+The local standard deviation grows along the interval, from about 0.17
 near 0, where the function is flat, to about 0.6 near 1, and the local
 range falls, from about 0.45 to about 0.15, where the function
 oscillates fastest. The bands are wide: 100 noisy points say only
@@ -429,31 +430,31 @@ fit_survival_compat = fit_stack(spde_age_compat, stack_age; family = Likelihood(
 comparison_table(fit_survival, fit_survival_compat, "survival")
 ```
 
-`INLACompat()` cannot fit the non-stationary model yet (see below), so
-its fit with the default numerics is set beside R-INLA's alone:
+For the non-stationary model, `spde2_matern_sd_basis` also takes
+`numerics = compat`, so that the marginal variances behind its matrices
+follow R-INLA's arithmetic:
 
 ```{julia}
-nonstationary_rinla(build) = rinla_results(build)["fits"]["nonstationary"]["hyperpar"]
-names_ns = fit_ns.summary_hyperpar.name
-DataFrame(name = names_ns, Julia = entry.(fit_ns.summary_hyperpar.mean, fit_ns.summary_hyperpar.sd),
-          official = rinla_entry.(Ref(nonstationary_rinla("official")), names_ns),
-          forked = rinla_entry.(Ref(nonstationary_rinla("fixes")), names_ns))
+B_compat = spde2_matern_sd_basis(mesh_ns, [fill(log(σ0_ns), nbasis(mesh_ns)) splines],
+                                 [fill(log(ρ0_ns), nbasis(mesh_ns)) splines]; numerics = compat)
+spde_ns_compat = spde2_matern(mesh_ns; alpha = 2, B_tau = B_compat.B_tau, B_kappa = B_compat.B_kappa,
+                              theta_prior_mean = zeros(6), theta_prior_prec = 1, numerics = compat)
+fit_ns_compat = fit_stack(spde_ns_compat, stack_ns; dic = true, waic = true, numerics = compat)
+comparison_table(fit_ns, fit_ns_compat, "nonstationary")
 ```
 
-`INLACompat()` reproduces the forked builds' fits of the stationary
-models bit for bit, with their DIC and WAIC. It cannot fit the
-non-stationary model yet: it reproduces the arithmetic of R-INLA's ArmPL
-library for the products $B\theta$ that give the SPDE's parameters at each
-node only for fields with at most two parameters, and this field has six.
-The official builds differ from the forked ones by up to 0.05 posterior
-standard deviations, through fixes that the R vignette's section
-"Official and forked R-INLA" names. The default numerics differ from
-R-INLA by up to 0.03 posterior standard deviations, apart from the
-survival model: there they differ by up to 1.4, in the upper quantiles of
-the field's range, whose posterior is flat and long-tailed, and the
-default numerics' interval reaches further. Their log marginal
-likelihoods are 0.6 to 1.8 above R-INLA's, whose estimate includes an
-offset that depends on its integration design (see
+`INLACompat()` reproduces the forked builds' fits bit for bit, with
+their DIC and WAIC, the non-stationary model's included. The official
+builds differ from the forked ones by up to 8e-3 posterior standard
+deviations, through fixes that the R vignette's section "Official and
+forked R-INLA" names. The default numerics differ from R-INLA by up to
+0.03 posterior standard deviations, apart from the survival model: there
+they differ by up to 1.2, in the upper quantiles of the field's range,
+whose posterior is flat and long-tailed, and the default numerics'
+interval reaches further. Their log marginal likelihoods are 0.6 to 1.8
+above R-INLA's, and 5.0 for the non-stationary model, with seven
+hyperparameters, as R-INLA's estimate includes an offset that depends on
+its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

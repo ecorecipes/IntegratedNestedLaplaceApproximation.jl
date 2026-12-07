@@ -78,7 +78,8 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. A tuning
 step at start-up is timed even so; rarely, it changes the last digits of
-a fit with many likelihood terms.
+a fit with many likelihood terms. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -444,7 +445,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -473,21 +474,29 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-|                         |  linear |     ar1 |
-|:------------------------|--------:|--------:|
-| log marginal likelihood | 1.9e-04 | 3.5e-04 |
-| fixed effects (sd)      | 2.5e-06 | 1.7e-07 |
-| hyperparameters (sd)    | 1.8e-04 | 8.8e-05 |
-| scores                  | 2.9e-08 | 8.8e-08 |
+|                         |   linear |     ar1 |
+|:------------------------|---------:|--------:|
+| log marginal likelihood | -1.7e-03 | 1.5e-05 |
+| fixed effects (sd)      |  1.2e-04 | 9.6e-04 |
+| hyperparameters (sd)    |  6.3e-05 | 7.5e-03 |
+| scores                  |  1.6e-06 | 6.0e-05 |
 
-The differences are small, and one fix accounts for all of them, as a
-refit with the official program plus that fix alone shows: that of the
-skewness correction of the hyperparameters’ standard deviations ([R-INLA
-bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-It changes the hyperparameters’ summaries and the log marginal
-likelihoods, and through them the scores in their eighth digits, and DIC
-and WAIC by up to 1e-3.
+The differences are small, and two fixes account for them, as refits
+with the official program plus one fix, and with earlier forks, show.
+The fix of the skewness correction of the hyperparameters’ standard
+deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+changes the hyperparameters’ summaries and the log marginal likelihoods,
+and through them the scores in their eighth digits, and DIC and WAIC by
+up to 1e-3. The fix of the log posterior of the hyperparameters for
+Gaussian data ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits))
+changes the AR(1) model’s hyperparameters by up to 8e-3 posterior
+standard deviations, its scores in their fifth digits, its DIC by 0.86
+and its WAIC by 0.47: R-INLA computes that log posterior from the
+likelihood’s expansion about zero, whose terms cancel and lose digits,
+and the fix takes the log densities at the mode, the same in exact
+arithmetic.
 
 ## Summary
 
