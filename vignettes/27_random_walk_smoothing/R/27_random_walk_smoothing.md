@@ -80,7 +80,8 @@ library(splines)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -168,7 +169,7 @@ summary(fit_rw2)
 ```
 
     Time used:
-        Pre = 1.8, Running = 0.737, Post = 0.0717, Total = 2.61 
+        Pre = 1.62, Running = 0.619, Post = 0.0288, Total = 2.27 
     Random effects:
       Name    Model
         x RW2 model
@@ -549,7 +550,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -576,34 +577,41 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 
 |                    | log marginal likelihood | hyperparameters (sd) | curve (sd) |
 |:-------------------|------------------------:|---------------------:|-----------:|
-| rw1                |                -2.1e-08 |              3.1e-08 |    7.8e-09 |
-| rw2                |                -1.8e-10 |              8.1e-09 |    1.4e-09 |
-| unscaled           |                 3.3e-08 |              1.1e-08 |    1.7e-09 |
-| unscaled_x10       |                -4.1e-02 |              1.8e-01 |    7.1e-03 |
-| unscaled_x10_start |                -7.2e-09 |              2.0e-08 |    5.9e-09 |
-| scaled_x10         |                 3.6e-09 |              2.8e-08 |    1.1e-08 |
-| lidar              |                -4.1e-08 |              2.8e-08 |    1.6e-09 |
-| binned             |                 1.9e-08 |              8.5e-09 |    5.5e-10 |
-| crw2               |                -2.1e-08 |              5.4e-08 |    2.5e-09 |
-| grid               |                -6.7e-09 |              7.1e-08 |    5.6e-09 |
-| bspline            |                 4.7e-08 |              9.7e-09 |    3.1e-09 |
-| pspline            |                -1.3e-08 |              3.0e-08 |    2.1e-09 |
+| rw1                |                -1.3e-07 |              8.1e-07 |    2.0e-07 |
+| rw2                |                -1.1e-07 |              1.8e-06 |    3.8e-07 |
+| unscaled           |                -3.1e-07 |              1.6e-06 |    2.4e-06 |
+| unscaled_x10       |                 7.8e-03 |              1.4e-01 |    1.4e-02 |
+| unscaled_x10_start |                -7.3e-09 |              5.5e-06 |    3.0e-06 |
+| scaled_x10         |                -1.5e-07 |              4.7e-07 |    9.7e-07 |
+| lidar              |                -4.5e-07 |              3.6e-06 |    8.2e-07 |
+| binned             |                 9.0e-09 |              7.7e-07 |    2.6e-07 |
+| crw2               |                -1.2e-08 |              1.0e-07 |    3.3e-08 |
+| grid               |                 1.2e-07 |              5.2e-07 |    4.3e-08 |
+| bspline            |                -2.3e-07 |              1.1e-08 |    1.5e-08 |
+| pspline            |                -2.0e-06 |              2.8e-05 |    1.3e-05 |
 
-The differences are tiny, at most 7e-8 posterior standard deviations,
-except in the unscaled RW2 of $x/10$ started at $\log \tau_f = 4$.
-Refits with the official program plus one fix show that the fix of the
-skewness correction of the hyperparameters’ standard deviations ([R-INLA
-bug
+The differences are small, at most $3 \times 10^{-5}$ posterior standard
+deviations, except in the unscaled RW2 of $x/10$ started at
+$\log \tau_f = 4$. Refits with the official program plus one fix show
+that the fix of the log posterior of the hyperparameters for
+all-Gaussian data, which R-INLA took from an expansion of the likelihood
+whose terms cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+accounts for nearly all the small ones, and the fix of the skewness
+correction of the hyperparameters’ standard deviations ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-accounts for the tiny ones. The fit of $x/10$, which stops at the local
-mode, depends on how R-INLA searches for the mode where its optimiser
-stalls: its “stupid search” steps away from the current point with a
-step that should grow at each attempt, but in the official build grows
-only once ([R-INLA bug
+for the rest. The fit of $x/10$, which stops at the local mode, depends
+on how R-INLA searches for the mode where its optimiser stalls: its
+“stupid search” steps away from the current point with a step that
+should grow at each attempt, but in the official build grows only once
+([R-INLA bug
 111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
-With that fix alone, the official program comes within 3e-4 posterior
-standard deviations of the forked build, and within 1.4e-3 in the log
-marginal likelihood.
+With that fix alone, the official program comes within
+$3 \times 10^{-4}$ posterior standard deviations of the forked build
+without the fix of bug 131, and within $1.4 \times 10^{-3}$ in the log
+marginal likelihood; that fix, which changes the last digits of the
+posterior of the hyperparameters, moves where the search stops by 0.39
+posterior standard deviations.
 
 ## Summary
 
