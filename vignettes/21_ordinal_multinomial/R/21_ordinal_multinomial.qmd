@@ -77,10 +77,11 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. A tuning step at
 start-up is timed even so; rarely, it changes the last digits of a fit
-with many likelihood terms. R-INLA's sampler ignores `set.seed`, so the
-posterior samples below are drawn with a `seed`.
+with many likelihood terms. TAUCS also avoids R-INLA's default solver,
+sTiles, whose evaluation licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -246,12 +247,15 @@ The cut points are $\alpha_1 = \theta_1$ and
 $\alpha_k = \alpha_{k-1} + e^{\theta_k}$, so their posteriors, and those
 of the class probabilities, come from joint samples of the
 hyperparameters and the coefficients. `inla.posterior.sample()` draws
-4000, with a seed. Its samples of the hyperparameters are on R-INLA's
-user scale, which for `pom` is $\theta_1$ and the increments
-$e^{\theta_k}$, $k \ge 2$ (the summary above shows the $\theta_k$
-themselves), so the cut points are their cumulative sums:
+4000, with seeds for reproducibility (R's, for its choice of the
+hyperparameters' values, and its own). Its samples of the
+hyperparameters are on R-INLA's user scale, which for `pom` is
+$\theta_1$ and the increments $e^{\theta_k}$, $k \ge 2$ (the summary
+above shows the $\theta_k$ themselves), so the cut points are their
+cumulative sums:
 
 ```{r}
+set.seed(1)
 samples <- inla.posterior.sample(4000, fit_wine, seed = 1)
 increments <- t(sapply(samples, function(s) s$hyperpar[paste0("theta", 1:4, " for POM")]))
 alpha <- t(apply(increments, 1, cumsum))

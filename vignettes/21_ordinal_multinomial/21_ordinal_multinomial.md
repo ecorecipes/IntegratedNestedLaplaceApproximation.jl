@@ -287,7 +287,7 @@ fit_wine = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_mo
        5 │ Precision for judge   1.79206   1.75091     0.273826   1.27973     6.37 ⋯
                                                                    2 columns omitted
 
-    log marginal likelihood: -105.13839298187578 (integration), -105.18866584485403 (Gaussian)
+    log marginal likelihood: -105.1383929818758 (integration), -105.18866584485411 (Gaussian)
 
 The multinomial logit is a Poisson model whose individual intercepts
 $\phi_i$ are an `IID` effect with its log precision fixed at
@@ -343,7 +343,7 @@ of their standard deviation, from that of their precision,
 (mean = mean(σ), lower = quantile(σ, 0.025), median = quantile(σ, 0.5), upper = quantile(σ, 0.975))
 ```
 
-    (mean = 0.9530433900638251, lower = 0.39610985948375665, median = 0.8839766438212475, upper = 1.911009265534785)
+    (mean = 0.9530433900640078, lower = 0.39610985948355815, median = 0.8839766438212953, upper = 1.9110092655361364)
 
 has a mean of about 0.95 on the logit scale. R’s ordinal package fits
 the same model by maximum likelihood with `clmm()`, with the Laplace
@@ -440,12 +440,12 @@ ratings in each class at $\eta = 0$, where 18 of the 72 ratings lie
 probabilities there towards equal ones, and so the cut points together
 and the coefficients towards zero. With $a = 1$, a uniform distribution
 of the class probabilities, the estimates move towards `clmm()`’s; the
-prior is the hyperparameter `theta1`’s, given with the number of
-classes:
+prior is the hyperparameter `theta1`’s, from which the family also takes
+the number of classes:
 
 ``` julia
 fit_wine_flat = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_model)), wine;
-                     family = Likelihood(CumulativeOrdinal(); classes = 5, theta1 = DirichletCutpoints(1, 5)))
+                     family = Likelihood(CumulativeOrdinal(); theta1 = DirichletCutpoints(1, 5)))
 judge_sd(fit) = mean(transform_marginal(t -> exp(-t / 2), fit.internal_marginals_hyperpar["Log precision for judge"]))
 DataFrame(model = ["Dirichlet(3)", "Dirichlet(1)", "clmm"],
           warm = [fit_wine.summary_fixed.mean[1], fit_wine_flat.summary_fixed.mean[1], clmm["warm"]],
@@ -553,27 +553,25 @@ comparison_table(fit_wine, fit_wine_compat, "wine")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| warm | 2.0189 (0.4646) | 2.024 (0.4656) | 2.0239 (0.4657) | 2.0239 (0.4657) |
-| contact_yes | 1.083 (0.4273) | 1.086 (0.4284) | 1.0859 (0.4284) | 1.0859 (0.4284) |
-| theta1 for POM | -1.9375 (0.5251) | -1.9453 (0.5298) | -1.9455 (0.5301) | -1.9455 (0.5301) |
-| theta2 for POM | 0.82371 (0.1857) | 0.82631 (0.1857) | 0.82646 (0.1857) | 0.82646 (0.1857) |
-| theta3 for POM | 0.6609 (0.1728) | 0.66304 (0.1728) | 0.66311 (0.1728) | 0.66311 (0.1728) |
-| theta4 for POM | 0.38134 (0.2435) | 0.38362 (0.2433) | 0.38363 (0.2433) | 0.38363 (0.2433) |
-| Precision for judge | 1.7921 (1.751) | 1.7836 (1.784) | 1.784 (1.786) | 1.784 (1.786) |
+| warm | 2.0189 (0.4646) | 2.0239 (0.4657) | 2.0239 (0.4657) | 2.0239 (0.4657) |
+| contact_yes | 1.083 (0.4273) | 1.0859 (0.4284) | 1.0859 (0.4284) | 1.0859 (0.4284) |
+| theta1 for POM | -1.9375 (0.5251) | -1.9455 (0.5301) | -1.9455 (0.5301) | -1.9455 (0.5301) |
+| theta2 for POM | 0.82371 (0.1857) | 0.82646 (0.1857) | 0.82646 (0.1857) | 0.82646 (0.1857) |
+| theta3 for POM | 0.6609 (0.1728) | 0.66311 (0.1728) | 0.66311 (0.1728) | 0.66311 (0.1728) |
+| theta4 for POM | 0.38134 (0.2435) | 0.38363 (0.2433) | 0.38363 (0.2433) | 0.38363 (0.2433) |
+| Precision for judge | 1.7921 (1.751) | 1.784 (1.786) | 1.784 (1.786) | 1.784 (1.786) |
 | log marginal likelihood | -105.14 | -108.28 | -108.28 | -108.28 |
 
-`INLACompat()` reproduces the forked build’s multinomial logit fit bit
-for bit, but not quite its proportional odds fits, which differ by up to
-0.002 posterior standard deviations here (0.009 with the Dirichlet(1)
-prior): the package’s reproduction of R-INLA’s `pom` family is not
-exact. The official build differs from the forked one by less than 1e-5
-posterior standard deviations, through fixes that the R vignette’s
-section “Official and forked R-INLA” names. The default numerics differ
-from R-INLA by less than 0.075 posterior standard deviations (0.013 in
-the fixed effects), and their log marginal likelihood is 3.1 above
-R-INLA’s, as R-INLA’s estimate includes an offset that depends on its
-integration design, here a central composite design in five dimensions
-(see [numerics and
+`INLACompat()` reproduces the forked build’s fits bit for bit, this one
+and the other two, the proportional odds model under the Dirichlet(1)
+prior and the multinomial logit. The official build differs from the
+forked one by less than 1e-5 posterior standard deviations, through
+fixes that the R vignette’s section “Official and forked R-INLA” names.
+The default numerics differ from R-INLA by less than 0.075 posterior
+standard deviations (0.013 in the fixed effects), and their log marginal
+likelihood is 3.1 above R-INLA’s, as R-INLA’s estimate includes an
+offset that depends on its integration design, here a central composite
+design in five dimensions (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

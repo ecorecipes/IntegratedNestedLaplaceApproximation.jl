@@ -284,12 +284,12 @@ ratings in each class at $\eta = 0$, where 18 of the 72 ratings lie
 probabilities there towards equal ones, and so the cut points together
 and the coefficients towards zero. With $a = 1$, a uniform distribution
 of the class probabilities, the estimates move towards `clmm()`'s; the
-prior is the hyperparameter `theta1`'s, given with the number of
-classes:
+prior is the hyperparameter `theta1`'s, from which the family also takes
+the number of classes:
 
 ```{julia}
 fit_wine_flat = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, judge_model)), wine;
-                     family = Likelihood(CumulativeOrdinal(); classes = 5, theta1 = DirichletCutpoints(1, 5)))
+                     family = Likelihood(CumulativeOrdinal(); theta1 = DirichletCutpoints(1, 5)))
 judge_sd(fit) = mean(transform_marginal(t -> exp(-t / 2), fit.internal_marginals_hyperpar["Log precision for judge"]))
 DataFrame(model = ["Dirichlet(3)", "Dirichlet(1)", "clmm"],
           warm = [fit_wine.summary_fixed.mean[1], fit_wine_flat.summary_fixed.mean[1], clmm["warm"]],
@@ -358,18 +358,16 @@ fit_wine_compat = inla(@inlaformula(rating ~ 0 + warm + contact_yes + f(judge, j
 comparison_table(fit_wine, fit_wine_compat, "wine")
 ```
 
-`INLACompat()` reproduces the forked build's multinomial logit fit bit
-for bit, but not quite its proportional odds fits, which differ by up
-to 0.002 posterior standard deviations here (0.009 with the Dirichlet(1)
-prior): the package's reproduction of R-INLA's `pom` family is not
-exact. The official build differs from the forked one by less than 1e-5
-posterior standard deviations, through fixes that the R vignette's
-section "Official and forked R-INLA" names. The default numerics differ
-from R-INLA by less than 0.075 posterior standard deviations (0.013 in
-the fixed effects), and their log marginal likelihood is 3.1 above
-R-INLA's, as R-INLA's estimate includes an offset that depends on its
-integration design, here a central composite design in five dimensions
-(see
+`INLACompat()` reproduces the forked build's fits bit for bit, this one
+and the other two, the proportional odds model under the Dirichlet(1)
+prior and the multinomial logit. The official build differs from the
+forked one by less than 1e-5 posterior standard deviations, through
+fixes that the R vignette's section "Official and forked R-INLA" names.
+The default numerics differ from R-INLA by less than 0.075 posterior
+standard deviations (0.013 in the fixed effects), and their log marginal
+likelihood is 3.1 above R-INLA's, as R-INLA's estimate includes an
+offset that depends on its integration design, here a central composite
+design in five dimensions (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
