@@ -337,7 +337,9 @@ function log_parity(what, gap, tol)
     end
 end
 # Whether a standalone comparison's gap is within its tolerance (logged); a
-# gap beyond it is reported, with what it compares and its tolerance.
+# gap beyond it is reported, with what it compares and its tolerance. So a
+# check that values are not R-INLA's uses `differs`, not a negated parity
+# check, whose passing would be reported as a failure.
 function within(what, gap, tol)
     log_parity(what, gap, tol)
     (PARITY_MEASURE || gap <= tol) && return true
@@ -433,6 +435,18 @@ function close_within(ours, r; atol = 0.0, rtol = 0.0, what = "values")
     iszero(rtol) || return parity_match(ours, r; rtol, atol, what) && (agree || PARITY_MEASURE)
     return within(what, maximum(abs.(ours .- r); init = 0.0), atol) && (agree || PARITY_MEASURE)
 end
+
+"""
+    differs(ours, r; atol = 0.0, rtol = 0.0)
+
+Whether `ours` and `r` differ in shape, or somewhere beyond
+`isapprox(a, b; atol, rtol)` (values equal under `isequal`, such as NaN,
+agree): the check that values are not R-INLA's, alike in both runs. Unlike a
+negated parity check, it neither logs a gap nor reports one beyond the
+tolerance, and INLA_PARITY_MEASURE does not lift it.
+"""
+differs(ours, r; atol = 0.0, rtol = 0.0) =
+    size(ours) != size(r) || !all(isequal(a, b) || isapprox(a, b; atol, rtol) for (a, b) in zip(ours, r))
 
 # The tolerances of `test_bit_for_bit` in the standalone run: the summaries
 # (`summary`), the hyperparameters' (`hyper`) and the modes of the marginals

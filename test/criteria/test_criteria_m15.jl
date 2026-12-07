@@ -1,8 +1,8 @@
 # Model criteria of M15 families whose log-likelihood R-INLA approximates
 # (test/reference/R/likelihood_criteria_m15.R): sn (a fast log Φ) and
 # tweedie (a series that can drop its largest terms). Under INLACompat the
-# criteria use R-INLA's log-likelihood. Uses golden_criteria_inputs, agrees
-# and rname (test_criteria.jl) and m15_family_spec
+# criteria use R-INLA's log-likelihood. Uses golden_criteria_inputs, agrees,
+# numeric and rname (test_criteria.jl) and m15_family_spec
 # (likelihoods/family_goldens_m15.jl).
 @isdefined(m15_family_spec) || include(joinpath(@__DIR__, "..", "likelihoods", "family_goldens_m15.jl"))
 @isdefined(family_standalone) || include(joinpath(@__DIR__, "..", "likelihoods", "family_standalone.jl"))
@@ -43,7 +43,7 @@ m15_criteria_tolerances(name) = parity(M15_CRITERIA_TOLERANCES[name], FAMILY_STA
     @test agrees(c.residuals, o.residuals.deviance_residuals; rtol = tol.rtol)
     @test agrees(c.cpo.pit, o.cpo.pit; rtol = 0, atol = tol.pit)
     # The exact skew-normal log-likelihood differs from R-INLA's by up to ~10⁻³.
-    name == "sn" && @test !agrees(criteria(ExactNumerics()).cpo.cpo, o.cpo.cpo; rtol = 1e-4) skip = PARITY_MEASURE
+    name == "sn" && @test differs(numeric(criteria(ExactNumerics()).cpo.cpo), gvec(o.cpo.cpo); rtol = 1e-4)
 end
 
 @testset "Criteria under INLACompat end to end ($name)" for name in ("sn", "tweedie")
