@@ -32,7 +32,8 @@ readxl, faraway (1.0.9), glmm (1.4.5), ordinal, betareg (3.2.4), INLAjoint,
 INLABMA, mice, spatstat.data, terra, excursions, geoR (1.9.6), geodata (0.6.9),
 rnaturalearth (1.2.0), rnaturalearthdata (1.0.0), patchwork (1.3.2),
 spData and rjags with JAGS (4.3.1) installed on the system;
-`export_data.R` also needs sp):
+`export_data.R` also needs sp; INLAspacetime is optional, as 58 runs
+R-INLA's own barrier code without it):
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
@@ -109,6 +110,17 @@ vignette's table shows the official build only. The results record each
 build's R-INLA version, its program's build tag (from the `BUILDINFO` file
 beside the program, if there is one), and the builds of fmesher and
 inlabru (from the `BUILDS.txt` file beside them, if there is one).
+
+The checked-in renders used R-INLA 26.11.21 as the official build. As the
+forked build they used `26.11.21+fixes-0a32e95` or `26.11.21+fixes-8a9f5a1`.
+These two differ only by fix 134, which lets the Newton iterations stop at
+the rounding floor, and it changes none of the vignettes' fits. Each
+vignette's `R/results_fixes.json` records its build. The forked build does
+not yet carry fixes 135 to 139, so neither does `INLACompat()`; they are
+listed under "Known R-INLA bugs not yet followed" in
+[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/).
+Because of one of them, 137, vignette 73 switches off the VB correction of
+the means.
 
 ## Data
 
