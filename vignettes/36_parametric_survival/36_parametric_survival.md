@@ -208,7 +208,7 @@ weibull = Likelihood(Weibull; survival = true)
 fit_weibull = inla(formula, larynx; family = weibull, dic = true, waic = true)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean        sd         0.025quant   0.5quant    0.975quant ⋯
@@ -533,7 +533,7 @@ comparison_table(fit_weibull, fit_compat, "weibull")
 | stage3 | 0.65832 (0.3552) | 0.65832 (0.3552) | 0.65831 (0.3552) | 0.65832 (0.3552) |
 | stage4 | 1.6489 (0.404) | 1.6489 (0.404) | 1.6489 (0.404) | 1.6489 (0.404) |
 | age | 0.020165 (0.01422) | 0.020164 (0.01422) | 0.020164 (0.01422) | 0.020164 (0.01422) |
-| alpha parameter for weibullsurv | 1.0703 (0.07757) | 1.0706 (0.07719) | 1.0706 (0.0772) | 1.0706 (0.07719) |
+| alpha parameter for weibullsurv | 1.0703 (0.07757) | 1.0706 (0.07719) | 1.0706 (0.07719) | 1.0706 (0.07719) |
 | log marginal likelihood | -164.39 | -164.49 | -161.10 | -164.49 |
 
 `INLACompat()` agrees with the forked build to within a few 1e-4
@@ -541,15 +541,16 @@ posterior standard deviations, in $\alpha$: R-INLA chooses a few of its
 routines at start-up by timing them, and for the Weibull models the
 choice changes the last digits of its fits from run to run, by about as
 much. With R-INLA’s clock held constant, as in the package’s tests,
-`INLACompat()` reproduces the forked build’s Weibull fits bit for bit.
-The official build differs from the forked one in its log marginal
-likelihood, by $\lambda - \log \lambda \approx 3.39$ for the PC prior on
-$\alpha$ of rate $\lambda = 5$, and in the last digits of its summaries,
-through fixes that the R vignette’s section “Official and forked R-INLA”
-names. The default numerics differ in the third digit of the summaries
-of $\alpha$, whose marginal they compute exactly rather than from
-R-INLA’s tables, and their log marginal likelihood is 0.1 above R-INLA’s
-(see [numerics and
+`INLACompat()` reproduces the forked build’s fits bit for bit, this one
+and the other five, with their DIC and WAIC. The official build differs
+from the forked one in the Weibull models’ log marginal likelihoods, by
+$\lambda - \log \lambda \approx 3.39$ for the PC prior on $\alpha$ of
+rate $\lambda = 5$, and in its summaries by up to 0.006 posterior
+standard deviations (in the log-normal model), through fixes that the R
+vignette’s section “Official and forked R-INLA” names. The default
+numerics differ in the third digit of the summaries of $\alpha$, whose
+marginal they compute exactly rather than from R-INLA’s tables, and
+their log marginal likelihood is 0.1 above R-INLA’s (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
@@ -622,7 +623,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>
@@ -716,7 +718,7 @@ Methodology* 64 (4): 583–639. <https://doi.org/10.1111/1467-9868.00353>.
 <div id="ref-wang2018bayesian" class="csl-entry">
 
 Wang, Xiaofeng, Yuryan Yue, and Julian J. Faraway. 2018. *Bayesian
-Regression Modeling with Inla*. Chapman & Hall/CRC.
+Regression Modeling with INLA*. Chapman & Hall/CRC.
 <https://doi.org/10.1201/9781351165761>.
 
 </div>

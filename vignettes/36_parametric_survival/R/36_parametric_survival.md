@@ -87,7 +87,9 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids R-INLA’s default solver, sTiles, whose evaluation licence has
+expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -207,7 +209,7 @@ summary(fit_weibull)
 ```
 
     Time used:
-        Pre = 2.2, Running = 0.368, Post = 0.0729, Total = 2.64 
+        Pre = 0.996, Running = 0.591, Post = 0.0488, Total = 1.64 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -3.895 1.001     -5.860   -3.894     -1.933 -3.894   0
@@ -241,17 +243,17 @@ fit_weibull$summary.fixed
 ```
 
                        mean         sd   0.025quant    0.5quant  0.975quant
-    (Intercept) -3.89468882 1.00133495 -5.860407783 -3.89392511 -1.93330520
-    stage2       0.11589459 0.46040575 -0.786889537  0.11588539  1.01873110
-    stage3       0.65831410 0.35524069 -0.038272191  0.65831217  1.35491139
-    stage4       1.64890356 0.40403618  0.857454693  1.64861254  2.44199733
+    (Intercept) -3.89469563 1.00133920 -5.860424131 -3.89393151 -1.93330480
+    stage2       0.11589509 0.46040584 -0.786889197  0.11588589  1.01873177
+    stage3       0.65831427 0.35524074 -0.038272103  0.65831234  1.35491164
+    stage4       1.64890640 0.40403840  0.857453643  1.64861520  2.44200502
     age          0.02016375 0.01421543 -0.007711251  0.02016373  0.04803889
                        mode          kld
-    (Intercept) -3.89391755 1.926973e-10
-    stage2       0.11588535 5.512473e-11
-    stage3       0.65831216 5.525289e-11
-    stage4       1.64860765 1.899044e-10
-    age          0.02016373 5.453741e-11
+    (Intercept) -3.89392394 1.928469e-10
+    stage2       0.11588585 5.512478e-11
+    stage3       0.65831233 5.525283e-11
+    stage4       1.64861031 1.900529e-10
+    age          0.02016373 5.453709e-11
 
 In a PH model, $e^{\beta}$ is a **hazard ratio**. Against stage 1, the
 hazard of death is about 5 times as high at stage 4, with a 95% credible
@@ -280,9 +282,9 @@ fit_weibull$summary.hyperpar
 ```
 
                                         mean         sd 0.025quant 0.5quant
-    alpha parameter for weibullsurv 1.070556 0.07717144  0.9583788 1.059749
+    alpha parameter for weibullsurv 1.070561 0.07718944   0.958357  1.05975
                                     0.975quant     mode
-    alpha parameter for weibullsurv   1.207561 1.010041
+    alpha parameter for weibullsurv   1.207612 1.010044
 
 The posterior mean of $\alpha$ is 1.07, and its 95% credible interval
 contains 1: the hazard grows a little with time, if at all, and the
@@ -395,9 +397,9 @@ fit_aft$summary.hyperpar
 ```
 
                                         mean         sd 0.025quant 0.5quant
-    alpha parameter for weibullsurv 1.017785 0.05308907  0.9322574 1.010106
+    alpha parameter for weibullsurv 1.017785 0.05309087  0.9322536 1.010105
                                     0.975quant     mode
-    alpha parameter for weibullsurv   1.097569 1.001171
+    alpha parameter for weibullsurv   1.097572 1.001171
 
 ``` r
 alpha_aft <- fit_aft$summary.hyperpar[1, "mean"]
@@ -406,11 +408,11 @@ data.frame(PH = fit_weibull$summary.fixed$mean, "AFT times alpha" = fit_aft$summ
 ```
 
                          PH AFT times alpha
-    (Intercept) -3.89468882     -3.88377790
-    stage2       0.11589459      0.11208541
-    stage3       0.65831410      0.66264687
-    stage4       1.64890356      1.64179208
-    age          0.02016375      0.02039763
+    (Intercept) -3.89469563     -3.88377546
+    stage2       0.11589509      0.11208545
+    stage3       0.65831427      0.66264626
+    stage4       1.64890640      1.64179111
+    age          0.02016375      0.02039761
 
 The two fits agree closely, but not exactly: their posteriors of
 $\alpha$ differ a little, with means 1.07 and 1.02, as their vague
@@ -427,7 +429,7 @@ unlist(inla.zmarginal(time_ratio, silent = TRUE))[c("mean", "quant0.025", "quant
 ```
 
           mean quant0.025 quant0.975 
-    0.21547185 0.09073585 0.43155105 
+    0.21547199 0.09073591 0.43155106 
 
 The `survreg` function of the survival package fits the same AFT model
 by maximum likelihood, in the $\mu$, $\sigma$ parameterisation (Therneau
@@ -444,13 +446,13 @@ data.frame(survreg = c(coef(ml), scale = ml$scale),
            row.names = c(names(coef(ml)), "scale"))
 ```
 
-                    survreg       INLA
-    (Intercept)  3.52875996  3.8159120
-    stage2      -0.14770417 -0.1101268
-    stage3      -0.58655845 -0.6510676
-    stage4      -1.54407608 -1.6131031
-    age         -0.01746367 -0.0200412
-    scale        0.88484322  0.9885114
+                    survreg        INLA
+    (Intercept)  3.52875996  3.81591007
+    stage2      -0.14770417 -0.11012686
+    stage3      -0.58655845 -0.65106713
+    stage4      -1.54407608 -1.61310233
+    age         -0.01746367 -0.02004118
+    scale        0.88484322  0.98851194
 
 ## Other distributions
 
@@ -479,9 +481,9 @@ do.call(rbind, lapply(fits[3:5], function(f) f$summary.hyperpar[, c("mean", "sd"
 ```
 
                        mean         sd  0.025quant 0.975quant
-    log-normal   0.58344527 0.12829622 0.360728307  0.8615837
-    log-logistic 1.27184018 0.13227754 1.024889761  1.5429403
-    Gompertz     0.05620055 0.04766148 0.002121697  0.1726527
+    log-normal   0.58344527 0.12829622 0.360728306  0.8615837
+    log-logistic 1.27184018 0.13227754 1.024889763  1.5429403
+    Gompertz     0.05620472 0.04766132 0.002125099  0.1726573
 
 The deviance information criterion (DIC, Spiegelhalter et al. 2002) and
 the widely applicable information criterion (WAIC, Watanabe 2010)
@@ -494,10 +496,10 @@ data.frame(model = names(fits), DIC = sapply(fits, function(f) f$dic$dic),
 
              model      DIC     WAIC
     1  exponential 293.6755 294.3544
-    2      Weibull 293.0912 294.6772
+    2      Weibull 293.0915 294.6774
     3   log-normal 294.9720 295.6256
     4 log-logistic 295.0072 295.1107
-    5     Gompertz 294.0016 295.2770
+    5     Gompertz 294.0015 295.2768
 
 All five fit about equally well: their DIC and WAIC are within 2 of each
 other, and the data cannot tell them apart. The exponential model, the
@@ -554,7 +556,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -581,12 +583,12 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
 
 |  | exponential | weibull | lognormal | loglogistic | gompertz | weibull_aft |
 |:---|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | 0 | 3.4e+00 | -2.4e-09 | 2.1e-08 | 1.9e-05 | 3.4e+00 |
-| fixed effects (sd) | 2.3e-05 | 2.8e-05 | 2.6e-06 | 1.1e-05 | 2.2e-05 | 2.2e-05 |
-| hyperparameters (sd) | — | 2.2e-04 | 1.5e-08 | 1.6e-08 | 3.1e-05 | 2.0e-05 |
+| log marginal likelihood | -5.4e-08 | 3.4e+00 | 4.6e-03 | -6.6e-07 | -7.0e-05 | 3.4e+00 |
+| fixed effects (sd) | 2.3e-05 | 2.3e-05 | 6.3e-03 | 1.1e-05 | 4.4e-05 | 2.5e-05 |
+| hyperparameters (sd) | — | 4.4e-05 | 2.4e-03 | 1.6e-08 | 1.1e-04 | 2.6e-04 |
 
-Five fixes explain them, as refits with the official program plus one
-fix show:
+Seven fixes explain them, as refits with the official program plus one
+fix, and with earlier forks, show:
 
 - The log marginal likelihoods of the two Weibull models are higher by
   $\lambda - \log \lambda \approx 3.39$, for the PC prior’s rate
@@ -594,24 +596,32 @@ fix show:
   $\lambda$ where its density has $\log \lambda$ ([R-INLA bug
   029](https://github.com/ecorecipes/r-inla/tree/fix/029-pc-alphaw-lambda-not-log-lambda)).
   The constant does not change the posterior.
-- The fixed effects differ by up to 2e-5 posterior standard deviations:
-  R-INLA’s variational Bayes correction of the means (van Niekerk and
-  Rue 2024) adds `FLT_EPSILON` to its matrix in the units of the nodes’
-  variances ([R-INLA bug
+- The log-normal model differs by up to 0.006 posterior standard
+  deviations, and by 0.005 in its log marginal likelihood, through the
+  likelihood of the censored times. The official build’s `lognormalsurv`
+  takes their probabilities from an approximation of the normal CDF
+  whose tails are wrong ([R-INLA bug
+  127](https://github.com/ecorecipes/r-inla/tree/fix/127-lognormalsurv-approximate-normal-cdf)),
+  and every family’s censored terms from differences of its CDF, which
+  lose digits where the survival function is small ([R-INLA bug
+  126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss));
+  the forked build takes them from the log survival function.
+- The other models’ fixed effects differ by up to 4e-5 posterior
+  standard deviations, mostly because R-INLA’s variational Bayes
+  correction of the means (van Niekerk and Rue 2024) adds `FLT_EPSILON`
+  to its matrix in the units of the nodes’ variances ([R-INLA bug
   122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
-- The hyperparameters of the log-normal and log-logistic models differ
-  in the last digits, through the skewness correction of their standard
-  deviations ([R-INLA bug
+- The log-logistic model’s hyperparameter differs in the last digits,
+  through the skewness correction of its standard deviation ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 - The hyperparameters of the Weibull and Gompertz models differ by up to
-  about 3e-4 posterior standard deviations, by amounts that change from
-  run to run: R-INLA chooses a few of its routines at start-up by timing
-  them, and for these models the choice changes the last digits of the
-  mode, in both builds. With R-INLA’s clock held constant, as in the
-  package’s tests, single fixes account for them: fix 029 for the
-  Weibull models, through the last digits of R-INLA’s search for the
-  mode, and for the Gompertz model a portability bug of the official
-  macOS build ([R-INLA bug
+  3e-4 posterior standard deviations, through the last digits of
+  R-INLA’s search for the mode. R-INLA chooses a few of its routines at
+  start-up by timing them, and for these models the choice changes the
+  last digits of the mode, in both builds; with R-INLA’s clock held
+  constant, as in these renders, fixes 029 and 126 account for those of
+  the Weibull models, and for the Gompertz model a portability bug of
+  the official macOS build ([R-INLA bug
   054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
   with the default `cmin = -Inf` it takes the adaptive step of the
   likelihood’s finite differences that other builds take only for
@@ -792,7 +802,7 @@ Data: Extending the Cox Model*. Springer New York.
 <div id="ref-wang2018bayesian" class="csl-entry">
 
 Wang, Xiaofeng, Yuryan Yue, and Julian J. Faraway. 2018. *Bayesian
-Regression Modeling with Inla*. Chapman & Hall/CRC.
+Regression Modeling with INLA*. Chapman & Hall/CRC.
 <https://doi.org/10.1201/9781351165761>.
 
 </div>
