@@ -75,7 +75,8 @@ R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
 them, so the last digits of its results vary from run to run. inlabru
-passes these settings on to R-INLA.
+passes these settings on to R-INLA. TAUCS also avoids R-INLA’s default
+solver, sTiles, whose evaluation licence has expired.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -187,7 +188,7 @@ summary(fit)
         Additive/Linear/Rowwise: TRUE/TRUE/TRUE
         Used components: effect[field, Intercept], latent[] 
     Time used:
-        Pre = 3.54, Running = 3.92, Post = 0.185, Total = 7.64 
+        Pre = 0.888, Running = 2.98, Post = 0.295, Total = 4.16 
     Fixed effects:
                mean    sd 0.025quant 0.5quant 0.975quant mode kld
     Intercept 0.853 0.476     -0.132     0.87      1.743 0.87   0
@@ -345,13 +346,14 @@ at the integration points. `generate` draws joint posterior samples of
 it:
 
 ``` r
+set.seed(20261205)
 Lambda <- as.vector(generate(fit, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
                              seed = 20261205L))
 c(mean = mean(Lambda), sd = sd(Lambda), quantile(Lambda, c(0.025, 0.975)))
 ```
 
          mean        sd      2.5%     97.5% 
-    675.67858  26.31495 625.26416 729.10928 
+    675.58646  26.27637 625.26416 728.67670 
 
 The number of nests $N$ in a new survey of the region would be Poisson
 with mean $\Lambda$, so its predictive distribution averages Poisson
@@ -367,7 +369,7 @@ c(observed = nrow(nests), mean = predictive_mean,
 ```
 
      observed      mean        sd 
-    647.00000 675.37929  36.89014 
+    647.00000 675.30267  36.86593 
 
 ``` r
 ggplot() +
@@ -436,7 +438,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

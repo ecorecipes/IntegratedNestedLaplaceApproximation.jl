@@ -70,8 +70,11 @@ internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
 so the last digits of its results vary from run to run. inlabru passes
 these settings on to R-INLA.
+TAUCS also avoids R-INLA's default solver, sTiles, whose evaluation
+licence has expired.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -265,6 +268,7 @@ at the integration points. `generate` draws joint posterior samples of
 it:
 
 ```{r}
+set.seed(20261205)
 Lambda <- as.vector(generate(fit, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
                              seed = 20261205L))
 c(mean = mean(Lambda), sd = sd(Lambda), quantile(Lambda, c(0.025, 0.975)))
