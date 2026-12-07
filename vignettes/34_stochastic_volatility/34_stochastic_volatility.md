@@ -302,23 +302,12 @@ vignette](../33_count_time_series/33_count_time_series.qmd).
 ## Returns of the New York Stock Exchange
 
 Ravishanker et al. (2022, sec. 10.2.4) fit the Student-$t$ model to the
-New York returns; we fit all three error distributions. The default
-numerics cannot yet fit the normal inverse Gaussian model to these
-returns: during the search for the posterior mode, they evaluate the
-derivatives of its density where the Bessel function’s argument is too
-large for SpecialFunctions.jl, which throws an error. That model is
-fitted with `INLACompat()`, which evaluates the density as R-INLA does
-and needs the companion package INLACompatGPL (Frost 2026a). Its log
-marginal likelihood is then R-INLA’s estimate, which for these models is
-1.3 to 2.2 below the default numerics’ (see Comparison with R-INLA); its
-DIC and WAIC are comparable with theirs.
+New York returns; we fit all three error distributions:
 
 ``` julia
-using INLACompatGPL
-fit_nyse(family; options...) = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = family, criteria...,
-                                    options...)
+fit_nyse(family) = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = family, criteria...)
 nyse_fits = ["normal" => fit_nyse(StochVol(Normal)), "Student-t" => fit_nyse(StochVol(TDist)),
-             "normal inverse Gaussian" => fit_nyse(StochVol(NormalInverseGaussian); numerics = INLACompat())]
+             "normal inverse Gaussian" => fit_nyse(StochVol(NormalInverseGaussian))]
 model_criteria(nyse_fits)
 ```
 
@@ -329,7 +318,7 @@ model_criteria(nyse_fits)
 |  | String | Float64 | Float64 | Float64 | Float64 |
 | 1 | normal | -2426.6 | 4744.0 | 180.6 | 4815.4 |
 | 2 | Student-t | -2393.8 | 4724.4 | 51.1 | 4726.8 |
-| 3 | normal inverse Gaussian | -2397.4 | 4722.3 | 54.4 | 4726.3 |
+| 3 | normal inverse Gaussian | -2394.2 | 4722.5 | 54.6 | 4726.2 |
 
 </div>
 
@@ -362,11 +351,11 @@ Dict(nyse_fits)["normal inverse Gaussian"].summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | skewness parameter for stochvol-nig | -0.117796 | 0.0503377 | -0.217024 | -0.117752 | -0.0188263 | -0.117581 |
-| 2 | shape parameter for stochvol-nig | 1.18523 | 0.103281 | 1.04848 | 1.16381 | 1.44166 | 1.12144 |
-| 3 | Precision for t | 3.71444 | 1.0188 | 2.09509 | 3.58635 | 6.07403 | 3.34634 |
-| 4 | Rho for t | 0.983343 | 0.00630628 | 0.968454 | 0.984283 | 0.992891 | 0.986042 |
-| 5 | Mean for t | -0.412062 | 0.133793 | -0.67304 | -0.412888 | -0.146249 | -0.416117 |
+| 1 | skewness parameter for stochvol-nig | -0.117869 | 0.0504414 | -0.216702 | -0.117882 | -0.0189751 | -0.117926 |
+| 2 | shape parameter for stochvol-nig | 1.18594 | 0.102418 | 1.04946 | 1.16644 | 1.43723 | 1.12305 |
+| 3 | Precision for t | 3.70292 | 1.02563 | 2.09083 | 3.57008 | 6.07666 | 3.31853 |
+| 4 | Rho for t | 0.983307 | 0.00638296 | 0.968256 | 0.984238 | 0.992864 | 0.986106 |
+| 5 | Mean for t | -0.412831 | 0.134671 | -0.676124 | -0.413114 | -0.148228 | -0.414036 |
 
 </div>
 
@@ -416,6 +405,7 @@ New York returns with Student-$t$ errors is also fitted with
 companion package INLACompatGPL (Frost 2026a):
 
 ``` julia
+using INLACompatGPL
 include("../comparison.jl")
 fit_nyse_t_compat = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = StochVol(TDist),
                          numerics = INLACompat())
@@ -437,7 +427,7 @@ standard deviations, in the normal inverse Gaussian model, through a fix
 that the R vignette’s section “Official and forked R-INLA” names. The
 default numerics agree with R-INLA to within 4e-2 posterior standard
 deviations; their log marginal likelihoods are 2.2 above R-INLA’s here,
-and 1.3 to 2.2 in the other models, as R-INLA’s estimates include an
+and 1.3 to 3.2 in the other models, as R-INLA’s estimates include an
 offset that depends on the integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 

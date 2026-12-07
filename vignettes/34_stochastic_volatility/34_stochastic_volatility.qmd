@@ -214,24 +214,12 @@ field follows the data, as in the
 ## Returns of the New York Stock Exchange
 
 @ravishanker2022dynamic [sec. 10.2.4] fit the Student-$t$ model to the
-New York returns; we fit all three error distributions. The default
-numerics cannot yet fit the normal inverse Gaussian model to these
-returns: during the search for the posterior mode, they evaluate the
-derivatives of its density where the Bessel function's argument is too
-large for SpecialFunctions.jl, which throws an error. That model is
-fitted with `INLACompat()`, which evaluates the density as R-INLA does
-and needs the companion package INLACompatGPL
-[@frost2026inlacompatgpl]. Its log marginal likelihood is then R-INLA's
-estimate, which for these models is 1.3 to 2.2 below the default
-numerics' (see Comparison with R-INLA); its DIC and WAIC are
-comparable with theirs.
+New York returns; we fit all three error distributions:
 
 ```{julia}
-using INLACompatGPL
-fit_nyse(family; options...) = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = family, criteria...,
-                                    options...)
+fit_nyse(family) = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = family, criteria...)
 nyse_fits = ["normal" => fit_nyse(StochVol(Normal)), "Student-t" => fit_nyse(StochVol(TDist)),
-             "normal inverse Gaussian" => fit_nyse(StochVol(NormalInverseGaussian); numerics = INLACompat())]
+             "normal inverse Gaussian" => fit_nyse(StochVol(NormalInverseGaussian))]
 model_criteria(nyse_fits)
 ```
 
@@ -282,6 +270,7 @@ New York returns with Student-$t$ errors is also fitted with
 companion package INLACompatGPL [@frost2026inlacompatgpl]:
 
 ```{julia}
+using INLACompatGPL
 include("../comparison.jl")
 fit_nyse_t_compat = inla(@inlaformula(r ~ 0 + f(t, volatility)), nyse; family = StochVol(TDist),
                          numerics = INLACompat())
@@ -295,7 +284,7 @@ included. The official build differs from the forked one by at most
 model, through a fix that the R vignette's section "Official and forked
 R-INLA" names. The default numerics agree with R-INLA to within 4e-2
 posterior standard deviations; their log marginal likelihoods are 2.2
-above R-INLA's here, and 1.3 to 2.2 in the other models, as R-INLA's
+above R-INLA's here, and 1.3 to 3.2 in the other models, as R-INLA's
 estimates include an offset that depends on the integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
