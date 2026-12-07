@@ -419,11 +419,28 @@ compact CPOs fail for 129 counts, the log score is then GCPO's, 382.04,
 against 382.31 with refits of those counts (and 862.95 from the failed
 densities). Under `INLACompat` the values are R-INLA's: its gamma-count
 likelihood, whose probabilities are clamped at `2⁻²³`, gives compact CPOs
-without failures, but biased (387.10). Not every wrong compact CPO is
-flagged, in R-INLA or here: in a Poisson model with an `iid` effect for
-each crab, 171 of the 173 fail, and the CPOs of the other two, counts of 14
-and 15, are 3.7 and 115 times below those of refits. GCPO is the safer
-criterion for such models.
+without failures, but biased (387.10).
+
+R-INLA does not flag every compact CPO that fails. Its division by the
+likelihood is regularised, so that the quotient cannot grow without bound
+towards a tail. Where the likelihood falls off faster than the marginal, the
+density is then a bump in the likelihood's tail: in a Poisson model with an
+`iid` effect for each crab, 171 of the 173 CPOs fail, and those of the other
+two, counts of 14 and 15, are 3.7 and 115 times below those of refits. Where
+the predictor without the observation is much wider than with it, the
+regularisation cuts the density's tails off instead, and the CPO comes out
+too large: for Gaussian responses each with its own effect and noise of a
+quarter of its standard deviation, by 39% (median). `ExactNumerics` checks
+how much the regularisation shapes each density: where more than 1% of its
+mass lies where the regularisation is active or rises into it, or where it
+cuts off more than 2% of the Gaussian approximation's mass, the Gaussian
+approximation's CPO and PIT are taken, with the failure flag, if they move
+the observation's CPO by more than 5% (compact CPOs and refits often differ
+by a few percent). Over 20 models, among them R-INLA's examples, this
+flagged 309 more CPOs. Refits of 180 of them confirmed none of the compact
+values to within 2% (one to within 5%), and the Gaussian approximation's
+were never more than 1% further from the refits', and 0.4% from them at the
+median. Under `INLACompat` the values and flags are R-INLA's.
 
 [`conflict_pvalues`](@ref) (R-INLA's `inla.cut`) checks groups of observations for
 conflict with the rest of the data by node splitting: for each value of a

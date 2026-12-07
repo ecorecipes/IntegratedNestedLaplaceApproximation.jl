@@ -37,6 +37,11 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   VB correction of the mean warns where it stops short of its fixed point
   or gives up. (`INLACompat` stops, with an error, where R-INLA's program
   stops.)
+* Compact CPOs that R-INLA's leave-one-out densities get wrong take the CPO
+  and PIT of the Gaussian approximation without the observation, with the
+  failure flag: where the density fails, as R-INLA flags it, and where its
+  regularisation shapes it, if that moves the CPO by more than 5% (see
+  [Model criteria](@ref)). (`INLACompat` keeps R-INLA's values and flags.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
