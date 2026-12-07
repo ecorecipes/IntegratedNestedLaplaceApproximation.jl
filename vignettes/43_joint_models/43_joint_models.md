@@ -72,7 +72,6 @@ R-INLA.
 ``` julia
 using IntegratedNestedLaplaceApproximation
 using CSV, DataFrames, Plots, Random, Statistics
-using StatsModels: @formula
 ```
 
 ## Data
@@ -199,10 +198,10 @@ fit_cv = inla(cv)
     Fixed effects:
      Row │ name           mean       sd         0.025quant  0.5quant   0.975quant  ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Intercept_L1    1.09806   0.0867229    0.928087   1.09803     1.26826   ⋯
-       2 │ time_L1         0.487591  0.0602938    0.370056   0.487336    0.606578
-       3 │ trt_L1         -0.161262  0.122289    -0.401144  -0.161249    0.078544
-       4 │ time.X.trt_L1  -0.622926  0.0824912   -0.784985  -0.622839   -0.461366
+       1 │ Intercept_L1    1.09806   0.086723     0.928087   1.09803    1.26826    ⋯
+       2 │ time_L1         0.487592  0.0602939    0.370056   0.487336   0.606579
+       3 │ trt_L1         -0.161262  0.122289    -0.401145  -0.161249   0.0785441
+       4 │ time.X.trt_L1  -0.622926  0.0824914   -0.784986  -0.622839  -0.461366
                                                                    2 columns omitted
 
     Random effect IDIntercept_L1: 600 nodes
@@ -218,17 +217,17 @@ fit_cv = inla(cv)
     Hyperparameters:
      Row │ name                               mean         sd             0.025qua ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Precision for the Gaussian obser…     4.16832       0.231916     3.7302 ⋯
-       2 │ Precision for baseline1.hazard     3833.49      45646.8         17.355
-       3 │ Theta1 for IDIntercept_L1             0.272758      0.0664296    0.1439
-       4 │ Theta2 for IDIntercept_L1             0.450092      0.050831     0.3504
+       1 │ Precision for the Gaussian obser…     4.16832       0.231915     3.7302 ⋯
+       2 │ Precision for baseline1.hazard     3840.0       45799.5         17.3485
+       3 │ Theta1 for IDIntercept_L1             0.272757      0.0664294    0.1439
+       4 │ Theta2 for IDIntercept_L1             0.450091      0.0508311    0.3504
        5 │ Theta3 for IDIntercept_L1            -1.25923       0.167521    -1.5938 ⋯
-       6 │ Beta for CV_L1_S1                     0.431346      0.0410023    0.3511
+       6 │ Beta for CV_L1_S1                     0.431346      0.041002     0.3511
                                                                    4 columns omitted
 
-    log marginal likelihood: -15708.384304749738 (integration), -15708.494589754926 (Gaussian)
-    DIC: -24376.24888720776 (effective parameters 3868.3840222584768)
-    WAIC: -25433.005408130135 (effective parameters 2061.956094911723)
+    log marginal likelihood: -15708.384279840173 (integration), -15708.494330358439 (Gaussian)
+    DIC: 3513.7255806726416 (effective parameters 451.3853916470104)
+    WAIC: 3505.4874887929577 (effective parameters 353.4579764879089)
 
 ## Results
 
@@ -243,10 +242,10 @@ fit_cv.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Intercept_L1 | 1.09806 | 0.0867229 | 0.928087 | 1.09803 | 1.26826 | 1.09795 | 8.12309e-6 |
-| 2 | time_L1 | 0.487591 | 0.0602938 | 0.370056 | 0.487336 | 0.606578 | 0.486827 | 6.19631e-5 |
-| 3 | trt_L1 | -0.161262 | 0.122289 | -0.401144 | -0.161249 | 0.078544 | -0.161222 | 7.76003e-6 |
-| 4 | time.X.trt_L1 | -0.622926 | 0.0824912 | -0.784985 | -0.622839 | -0.461366 | -0.622665 | 1.42043e-5 |
+| 1 | Intercept_L1 | 1.09806 | 0.086723 | 0.928087 | 1.09803 | 1.26826 | 1.09795 | 8.12352e-6 |
+| 2 | time_L1 | 0.487592 | 0.0602939 | 0.370056 | 0.487336 | 0.606579 | 0.486827 | 6.19654e-5 |
+| 3 | trt_L1 | -0.161262 | 0.122289 | -0.401145 | -0.161249 | 0.0785441 | -0.161222 | 7.76047e-6 |
+| 4 | time.X.trt_L1 | -0.622926 | 0.0824914 | -0.784986 | -0.622839 | -0.461366 | -0.622665 | 1.4205e-5 |
 
 </div>
 
@@ -264,9 +263,9 @@ DataFrame(quantity = ["sd, intercept", "sd, slope", "correlation"], true_value =
 | Row | quantity      | true_value |     mean |        sd |     q025 |     q975 |
 |----:|:--------------|-----------:|---------:|----------:|---------:|---------:|
 |     | String        |    Float64 |  Float64 |   Float64 |  Float64 |  Float64 |
-|   1 | sd, intercept |        1.0 | 0.977092 | 0.0473037 | 0.888469 |  1.07524 |
-|   2 | sd, slope     |        0.7 | 0.638362 | 0.0323556 | 0.577212 | 0.703146 |
-|   3 | correlation   |        0.6 | 0.621866 | 0.0503925 | 0.514846 | 0.714377 |
+|   1 | sd, intercept |        1.0 | 0.977094 | 0.0473037 | 0.888469 |  1.07524 |
+|   2 | sd, slope     |        0.7 | 0.638361 | 0.0323543 | 0.577215 | 0.703142 |
+|   3 | correlation   |        0.6 | 0.621883 | 0.0503954 | 0.514847 | 0.714376 |
 
 </div>
 
@@ -284,12 +283,12 @@ fit_cv.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations | 4.16832 | 0.231916 | 3.73025 | 4.16274 | 4.63903 | 4.15263 |
-| 2 | Precision for baseline1.hazard | 3833.49 | 45646.8 | 17.355 | 404.804 | 24723.0 | 31.8958 |
-| 3 | Theta1 for IDIntercept_L1 | 0.272758 | 0.0664296 | 0.143922 | 0.272176 | 0.404298 | 0.270275 |
-| 4 | Theta2 for IDIntercept_L1 | 0.450092 | 0.050831 | 0.350434 | 0.450105 | 0.549688 | 0.450149 |
-| 5 | Theta3 for IDIntercept_L1 | -1.25923 | 0.167521 | -1.59389 | -1.25645 | -0.937424 | -1.24741 |
-| 6 | Beta for CV_L1_S1 | 0.431346 | 0.0410023 | 0.35111 | 0.431291 | 0.511835 | 0.431114 |
+| 1 | Precision for the Gaussian observations | 4.16832 | 0.231915 | 3.73025 | 4.16274 | 4.63902 | 4.15264 |
+| 2 | Precision for baseline1.hazard | 3840.0 | 45799.5 | 17.3485 | 404.921 | 24760.7 | 31.875 |
+| 3 | Theta1 for IDIntercept_L1 | 0.272757 | 0.0664294 | 0.143923 | 0.272173 | 0.404298 | 0.270271 |
+| 4 | Theta2 for IDIntercept_L1 | 0.450091 | 0.0508311 | 0.350434 | 0.450103 | 0.549688 | 0.450145 |
+| 5 | Theta3 for IDIntercept_L1 | -1.25923 | 0.167521 | -1.59389 | -1.25645 | -0.937434 | -1.2474 |
+| 6 | Beta for CV_L1_S1 | 0.431346 | 0.041002 | 0.351108 | 0.431293 | 0.511832 | 0.431119 |
 
 </div>
 
@@ -336,28 +335,23 @@ vcat(association(fit_sre), association(fit_cs))
 | Row | name                         |     mean |       sd |
 |----:|:-----------------------------|---------:|---------:|
 |     | String                       |  Float64 |  Float64 |
-|   1 | Beta for SRE_Intercept_L1_S1 | 0.298583 | 0.138182 |
-|   2 | Beta for SRE_time_L1_S1      |  1.11991 | 0.233848 |
-|   3 | Beta for CS_L1_S1            |  1.40593 |  0.15219 |
+|   1 | Beta for SRE_Intercept_L1_S1 | 0.298583 | 0.138183 |
+|   2 | Beta for SRE_time_L1_S1      |  1.11991 | 0.233849 |
+|   3 | Beta for CS_L1_S1            |  1.40593 | 0.152207 |
 
 </div>
 
 The current value and the current slope enter the hazard through
 pseudo-observations, Gaussian observations of zero with a large fixed
-precision, that tie copies of the marker’s linear predictor to it. The
-fits’ DIC and WAIC, R-INLA’s, include their likelihood; INLAjoint’s,
-which the R vignette shows, leave it out, and so do these, which sum the
-local DIC and WAIC over the rows of the marker’s and the event’s
-likelihoods:
+precision, that tie copies of the marker’s linear predictor to it.
+R-INLA’s DIC and WAIC include their likelihood, whose terms dominate
+them. The fits report the criteria as INLAjoint does, as the R vignette
+shows them: over the marker’s and the event’s observations only
+(`inla(model; criteria = :all)` gives R-INLA’s):
 
 ``` julia
-function criteria(name, model, fit)
-    likelihoods = [model.parts.marker_likelihood; model.parts.event_likelihood]
-    observed = [!ismissing(f) && f in likelihoods for f in fit.dic.family]
-    (association = name, mlik = fit.mlik.integration, DIC = sum(skipmissing(fit.dic.local_dic[observed])),
-     WAIC = sum(skipmissing(fit.waic.local_waic[observed])))
-end
-DataFrame([criteria("SRE_ind", sre, fit_sre), criteria("CV", cv, fit_cv), criteria("CS", cs, fit_cs)])
+criteria(name, fit) = (association = name, mlik = fit.mlik.integration, DIC = fit.dic.dic, WAIC = fit.waic.waic)
+DataFrame([criteria("SRE_ind", fit_sre), criteria("CV", fit_cv), criteria("CS", fit_cs)])
 ```
 
 <div><div style = "float: left;"><span>3×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
@@ -412,7 +406,7 @@ INLAjoint’s `predict()` does (Rustand, van Niekerk, et al. 2026, sec.
 4.3.1), but given the draw of the fixed effects too):
 
 ``` julia
-pred = predict(Xoshiro(3), cv, fit_cv, new; horizon = 5, times = 0:0.25:5)
+pred = predict(Xoshiro(3), cv, fit_cv, new; times = 0:0.25:5)
 pred.longitudinal[in.(pred.longitudinal.time, Ref((3.25, 4.25))), :]
 ```
 
@@ -423,7 +417,7 @@ pred.longitudinal[in.(pred.longitudinal.time, Ref((3.25, 4.25))), :]
 |     | Int64 | Float64 | String  |  Float64 |  Float64 |   Float64 |  Float64 | Float64 |
 |   1 |     1 |    3.25 | y       | 0.191879 | 0.416205 | -0.621579 | 0.190902 | 1.01624 |
 |   2 |     1 |    4.25 | y       |  0.18125 | 0.568333 | -0.920396 |  0.18285 | 1.30492 |
-|   3 |     2 |    3.25 | y       |  5.30657 | 0.414966 |   4.49518 |  5.30568 | 6.11815 |
+|   3 |     2 |    3.25 | y       |  5.30657 | 0.414965 |   4.49518 |  5.30568 | 6.11815 |
 |   4 |     2 |    4.25 | y       |  6.37607 | 0.566957 |   5.27389 |  6.37527 | 7.48012 |
 
 </div>
@@ -459,8 +453,8 @@ hcat(predicted, rename(fit_new.summary_linear_predictor[rows, [:mean, :sd]], [:p
 |   1 |     1 |    3.25 | 0.191879 | 0.416205 |       0.191487 |     0.416767 |
 |   2 |     1 |    3.75 | 0.186565 |  0.49049 |       0.186066 |     0.491638 |
 |   3 |     1 |    4.25 |  0.18125 | 0.568333 |       0.180645 |     0.570067 |
-|   4 |     1 |    4.75 | 0.175935 | 0.648455 |       0.175224 |     0.650768 |
-|   5 |     2 |    3.25 |  5.30657 | 0.414966 |        5.30201 |       0.4153 |
+|   4 |     1 |    4.75 | 0.175936 | 0.648455 |       0.175224 |     0.650768 |
+|   5 |     2 |    3.25 |  5.30657 | 0.414965 |        5.30201 |     0.415301 |
 |   6 |     2 |    3.75 |  5.84132 |  0.48913 |        5.83681 |     0.490073 |
 |   7 |     2 |    4.25 |  6.37607 | 0.566957 |         6.3716 |     0.568405 |
 |   8 |     2 |    4.75 |  6.91082 | 0.647127 |        6.90639 |     0.649009 |
@@ -546,10 +540,10 @@ fit_pbc.summary_fixed
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode | kld |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Intercept_L1 | 0.553727 | 0.0828001 | 0.39144 | 0.553694 | 0.716201 | 0.553629 | 6.55438e-6 |
-| 2 | year_L1 | 0.195826 | 0.0207659 | 0.155481 | 0.195689 | 0.236949 | 0.19542 | 0.000142516 |
-| 3 | drug_L1 | -0.130443 | 0.116399 | -0.358738 | -0.130434 | 0.0978066 | -0.130418 | 6.07804e-6 |
-| 4 | year.X.drug_L1 | -0.0109332 | 0.0283288 | -0.0667059 | -0.0108637 | 0.0444443 | -0.010726 | 3.30927e-5 |
+| 1 | Intercept_L1 | 0.553727 | 0.0828008 | 0.391439 | 0.553694 | 0.716203 | 0.553629 | 6.55739e-6 |
+| 2 | year_L1 | 0.195825 | 0.0207661 | 0.15548 | 0.195689 | 0.236949 | 0.195419 | 0.000142587 |
+| 3 | drug_L1 | -0.130443 | 0.1164 | -0.35874 | -0.130434 | 0.0978085 | -0.130418 | 6.0809e-6 |
+| 4 | year.X.drug_L1 | -0.0109332 | 0.0283289 | -0.0667061 | -0.0108636 | 0.0444446 | -0.0107259 | 3.31063e-5 |
 
 </div>
 
@@ -562,14 +556,14 @@ fit_pbc.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the lognormal observations | 8.42027 | 0.320552 | 7.80761 | 8.41496 | 9.06394 | 8.40531 |
-| 2 | Precision for baseline1.hazard | 3094.86 | 50324.6 | 7.2341 | 239.26 | 19233.6 | 10.9077 |
-| 3 | Precision for baseline2.hazard | 12.2657 | 14.3653 | 1.71778 | 7.95723 | 48.8238 | 4.00614 |
-| 4 | Theta1 for IDIntercept_L1 | 0.0795936 | 0.0509379 | -0.020374 | 0.0796503 | 0.179298 | 0.079835 |
-| 5 | Theta2 for IDIntercept_L1 | 1.57924 | 0.0625142 | 1.45629 | 1.57943 | 1.70134 | 1.58003 |
-| 6 | Theta3 for IDIntercept_L1 | -2.00898 | 0.429877 | -2.85712 | -2.00655 | -1.17209 | -1.99865 |
-| 7 | Beta for CV_L1_S1 | 1.2178 | 0.0911238 | 1.04087 | 1.21709 | 1.39804 | 1.21477 |
-| 8 | Beta for CV_L1_S2 | 1.18826 | 0.189604 | 0.821854 | 1.18604 | 1.56497 | 1.1788 |
+| 1 | Precision for the lognormal observations | 8.4203 | 0.320556 | 7.80768 | 8.41497 | 9.06403 | 8.40526 |
+| 2 | Precision for baseline1.hazard | 3122.5 | 51483.3 | 7.2689 | 239.03 | 19360.7 | 11.0169 |
+| 3 | Precision for baseline2.hazard | 12.2646 | 14.3688 | 1.71944 | 7.95495 | 48.8271 | 4.00698 |
+| 4 | Theta1 for IDIntercept_L1 | 0.0795895 | 0.0509377 | -0.0203692 | 0.0796425 | 0.179303 | 0.0798151 |
+| 5 | Theta2 for IDIntercept_L1 | 1.57924 | 0.0625146 | 1.45628 | 1.57942 | 1.70133 | 1.58002 |
+| 6 | Theta3 for IDIntercept_L1 | -2.00898 | 0.42987 | -2.85717 | -2.00653 | -1.17218 | -1.99853 |
+| 7 | Beta for CV_L1_S1 | 1.21781 | 0.0911133 | 1.04091 | 1.21709 | 1.39804 | 1.21475 |
+| 8 | Beta for CV_L1_S2 | 1.18829 | 0.189634 | 0.821848 | 1.18606 | 1.56508 | 1.17878 |
 
 </div>
 
@@ -596,13 +590,13 @@ pred_pbc.cif[pred_pbc.cif.time .== 14, [:id, :outcome, Symbol("q0.5"), Symbol("q
 
 <div><div style = "float: left;"><span>4×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row |    id | outcome |      q0.5 |     q0.025 |   q0.975 |
-|----:|------:|:--------|----------:|-----------:|---------:|
-|     | Int64 | String  |   Float64 |    Float64 |  Float64 |
-|   1 |     1 | S_1     |  0.347638 |   0.049793 | 0.807781 |
-|   2 |     1 | S_2     | 0.0712726 |  0.0107585 | 0.230632 |
-|   3 |     2 | S_1     | 0.0751841 |  0.0272808 | 0.187558 |
-|   4 |     2 | S_2     | 0.0113341 | 0.00239326 | 0.054489 |
+| Row |    id | outcome |      q0.5 |    q0.025 |    q0.975 |
+|----:|------:|:--------|----------:|----------:|----------:|
+|     | Int64 | String  |   Float64 |   Float64 |   Float64 |
+|   1 |     1 | S_1     |  0.347756 | 0.0514684 |  0.846758 |
+|   2 |     1 | S_2     | 0.0717992 | 0.0110242 |   0.23933 |
+|   3 |     2 | S_1     | 0.0760111 | 0.0280027 |  0.187453 |
+|   4 |     2 | S_2     | 0.0118586 | 0.0026077 | 0.0544003 |
 
 </div>
 
@@ -633,8 +627,9 @@ of patient 32, from the measurements to year 3 (left) and to year 8
 From year 3, the predicted risk of death by year 14 is about a third,
 with a wide interval; from year 8, after five more years of low
 bilirubin, it is under a tenth. INLAjoint’s intervals in the R vignette,
-which count the fixed effects’ uncertainty twice, are close to these
-here.
+which count the fixed effects’ uncertainty twice and sum the hazards at
+the intervals’ right ends (`rule = :right`), are close to these here,
+which integrate them by the trapezoid rule.
 
 ## Comparison with R-INLA
 
@@ -659,7 +654,7 @@ comparison_table(fit_cv, inla(cv; numerics = compat), "cv")
 | trt_L1 | -0.16126 (0.1223) | -0.16126 (0.1223) | -0.16126 (0.1223) | -0.16126 (0.1223) |
 | time.X.trt_L1 | -0.62293 (0.08249) | -0.62292 (0.08251) | -0.62292 (0.08251) | -0.62292 (0.08251) |
 | Precision for the Gaussian observations | 4.1683 (0.2319) | 4.1693 (0.2316) | 4.1693 (0.2316) | 4.1693 (0.2316) |
-| Precision for baseline1.hazard | 3833.5 (4.565e+04) | 5796.4 (5.92e+04) | 5795.7 (5.919e+04) | 5796.4 (5.92e+04) |
+| Precision for baseline1.hazard | 3840 (4.58e+04) | 5796.4 (5.92e+04) | 5795.7 (5.919e+04) | 5796.4 (5.92e+04) |
 | Theta1 for IDIntercept_L1 | 0.27276 (0.06643) | 0.2726 (0.0663) | 0.2726 (0.0663) | 0.2726 (0.0663) |
 | Theta2 for IDIntercept_L1 | 0.45009 (0.05083) | 0.44991 (0.05082) | 0.44991 (0.05082) | 0.44991 (0.05082) |
 | Theta3 for IDIntercept_L1 | -1.2592 (0.1675) | -1.2597 (0.1674) | -1.2597 (0.1674) | -1.2597 (0.1674) |
@@ -677,7 +672,7 @@ comparison_table(fit_sre, inla(sre; numerics = compat), "sre")
 | trt_L1 | 0.035804 (0.1154) | 0.036214 (0.1155) | 0.036214 (0.1155) | 0.036214 (0.1155) |
 | time.X.trt_L1 | -0.47667 (0.07361) | -0.4763 (0.07355) | -0.4763 (0.07355) | -0.4763 (0.07355) |
 | Precision for the Gaussian observations | 4.1689 (0.2318) | 4.1689 (0.2317) | 4.1689 (0.2317) | 4.1689 (0.2317) |
-| Precision for baseline1.hazard | 46.784 (53.28) | 52.419 (73.6) | 52.42 (73.61) | 52.419 (73.6) |
+| Precision for baseline1.hazard | 46.786 (53.29) | 52.419 (73.6) | 52.42 (73.61) | 52.419 (73.6) |
 | Theta1 for IDIntercept_L1 | 0.27406 (0.06606) | 0.27402 (0.06608) | 0.27402 (0.06608) | 0.27402 (0.06608) |
 | Theta2 for IDIntercept_L1 | 0.42193 (0.05305) | 0.42086 (0.05311) | 0.42086 (0.05311) | 0.42086 (0.05311) |
 | Theta3 for IDIntercept_L1 | -1.2466 (0.1646) | -1.2459 (0.1645) | -1.2458 (0.1645) | -1.2459 (0.1645) |
@@ -696,7 +691,7 @@ comparison_table(fit_cs, inla(cs; numerics = compat), "cs")
 | trt_L1 | -0.16261 (0.1215) | -0.16264 (0.1215) | -0.16264 (0.1215) | -0.16264 (0.1215) |
 | time.X.trt_L1 | -0.64347 (0.08427) | -0.64363 (0.08433) | -0.64363 (0.08433) | -0.64363 (0.08433) |
 | Precision for the Gaussian observations | 4.1305 (0.2307) | 4.1289 (0.2308) | 4.1289 (0.2308) | 4.1289 (0.2308) |
-| Precision for baseline1.hazard | 39.16 (40.67) | 40.619 (46.27) | 40.613 (46.26) | 40.619 (46.27) |
+| Precision for baseline1.hazard | 39.162 (40.68) | 40.619 (46.27) | 40.613 (46.26) | 40.619 (46.27) |
 | Theta1 for IDIntercept_L1 | 0.30176 (0.06647) | 0.30147 (0.06648) | 0.30147 (0.06648) | 0.30147 (0.06648) |
 | Theta2 for IDIntercept_L1 | 0.4164 (0.05231) | 0.41525 (0.05237) | 0.41525 (0.05237) | 0.41525 (0.05237) |
 | Theta3 for IDIntercept_L1 | -1.2839 (0.1675) | -1.2838 (0.1677) | -1.2838 (0.1677) | -1.2838 (0.1677) |
@@ -714,7 +709,7 @@ comparison_table(fit_new, inla(augmented; numerics = compat), "augmented")
 | trt_L1 | -0.15964 (0.1217) | -0.15964 (0.1217) | -0.15964 (0.1217) | -0.15964 (0.1217) |
 | time.X.trt_L1 | -0.62418 (0.08206) | -0.62419 (0.08205) | -0.62419 (0.08205) | -0.62419 (0.08205) |
 | Precision for the Gaussian observations | 4.1923 (0.2325) | 4.1928 (0.2322) | 4.1928 (0.2322) | 4.1928 (0.2322) |
-| Precision for baseline1.hazard | 3826.3 (4.543e+04) | 1421.7 (5995) | 1421.5 (5994) | 1421.7 (5995) |
+| Precision for baseline1.hazard | 3815.9 (4.519e+04) | 1421.7 (5995) | 1421.5 (5994) | 1421.7 (5995) |
 | Theta1 for IDIntercept_L1 | 0.27599 (0.06626) | 0.27606 (0.06625) | 0.27606 (0.06625) | 0.27606 (0.06625) |
 | Theta2 for IDIntercept_L1 | 0.45079 (0.05059) | 0.45106 (0.05057) | 0.45106 (0.05057) | 0.45106 (0.05057) |
 | Theta3 for IDIntercept_L1 | -1.2673 (0.1674) | -1.2672 (0.1673) | -1.2672 (0.1673) | -1.2672 (0.1673) |
@@ -732,12 +727,12 @@ comparison_table(fit_pbc, inla(pbc; numerics = compat), "pbc")
 | drug_L1 | -0.13044 (0.1164) | -0.13039 (0.1165) | -0.13039 (0.1165) | -0.13039 (0.1165) |
 | year.X.drug_L1 | -0.010933 (0.02833) | -0.011059 (0.02834) | -0.01106 (0.02834) | -0.011059 (0.02834) |
 | Precision for the lognormal observations | 8.4203 (0.3206) | 8.4195 (0.3206) | 8.4195 (0.3206) | 8.4195 (0.3206) |
-| Precision for baseline1.hazard | 3094.9 (5.032e+04) | 94385 (2.202e+06) | 94394 (2.202e+06) | 94385 (2.202e+06) |
-| Precision for baseline2.hazard | 12.266 (14.37) | 11.936 (13.85) | 11.936 (13.85) | 11.936 (13.85) |
-| Theta1 for IDIntercept_L1 | 0.079594 (0.05094) | 0.081027 (0.05116) | 0.081027 (0.05116) | 0.081027 (0.05116) |
+| Precision for baseline1.hazard | 3122.5 (5.148e+04) | 94385 (2.202e+06) | 94394 (2.202e+06) | 94385 (2.202e+06) |
+| Precision for baseline2.hazard | 12.265 (14.37) | 11.936 (13.85) | 11.936 (13.85) | 11.936 (13.85) |
+| Theta1 for IDIntercept_L1 | 0.07959 (0.05094) | 0.081027 (0.05116) | 0.081027 (0.05116) | 0.081027 (0.05116) |
 | Theta2 for IDIntercept_L1 | 1.5792 (0.06251) | 1.5793 (0.06253) | 1.5793 (0.06253) | 1.5793 (0.06253) |
 | Theta3 for IDIntercept_L1 | -2.009 (0.4299) | -2.0049 (0.4335) | -2.0049 (0.4335) | -2.0049 (0.4335) |
-| Beta for CV_L1_S1 | 1.2178 (0.09112) | 1.2183 (0.09109) | 1.2183 (0.09109) | 1.2183 (0.09109) |
+| Beta for CV_L1_S1 | 1.2178 (0.09111) | 1.2183 (0.09109) | 1.2183 (0.09109) | 1.2183 (0.09109) |
 | Beta for CV_L1_S2 | 1.1883 (0.1896) | 1.188 (0.1895) | 1.188 (0.1895) | 1.188 (0.1895) |
 | log marginal likelihood | -12339.09 | -12345.29 | -12345.29 | -12345.29 |
 
