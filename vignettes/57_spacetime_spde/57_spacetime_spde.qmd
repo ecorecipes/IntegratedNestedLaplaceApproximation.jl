@@ -510,15 +510,16 @@ comparison_table(fit_pm, fit_pm_compat, "piemonte")
 
 `INLACompat()` reproduces the forked build's fits bit for bit, that of
 the model of PM10 with its covariates standardised as R does. The
-official build differs from the forked one by at most
-$5.5 \times 10^{-6}$ posterior standard deviations, through the fix that
-the R vignette's section "Official and forked R-INLA" names. The default
-numerics differ from R-INLA by up to about $5 \times 10^{-3}$ posterior
-standard deviations for the model of PM10, and by up to 0.45 in the
-autoregressive coefficient of the simulated field, through their mesh.
-Their log marginal likelihoods differ from R-INLA's, whose estimates
-include an offset that depends on the integration design, 2.2 for the
-model of PM10 (see
+official build differs from the forked one by up to $3.4 \times 10^{-2}$
+posterior standard deviations, in the model with weekly knots, mostly
+through the fix of the log posterior of the hyperparameters for
+all-Gaussian data that the R vignette's section "Official and forked
+R-INLA" names. The default numerics differ from R-INLA by up to about
+$5 \times 10^{-3}$ posterior standard deviations for the model of PM10, and
+by up to 0.45 in the autoregressive coefficient of the simulated field,
+through their mesh. Their log marginal likelihoods differ from R-INLA's,
+whose estimates include an offset that depends on the integration
+design, 2.2 for the model of PM10 (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
