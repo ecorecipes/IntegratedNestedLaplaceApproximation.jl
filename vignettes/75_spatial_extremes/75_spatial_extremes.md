@@ -306,16 +306,12 @@ shrinkage towards an exponential tail guards against the large tail
 parameters that a few exceedances can suggest, at the cost of
 underestimating a heavy tail: with few exceedances, high quantiles
 depend on the prior. The figure draws the posterior densities of $\xi$
-from those of its internal parameter,
-$\theta = \operatorname{logit}(2\xi)$, transformed with
-`transform_marginal`, and the priors’ densities on the scale of $\xi$
-from `UserScale`.
+from the fits’ marginals, and the priors’ densities on the scale of
+$\xi$ from `UserScale`.
 
 ``` julia
 ξ = range(0.001, 0.499; length = 300)
-internal_tail(fit) =
-    fit.internal_marginals_hyperpar["Intern tail parameter for the gp observations"]
-posterior(fit) = pdf.(Ref(transform_marginal(θ -> 0.5 / (1 + exp(-θ)), internal_tail(fit))), ξ)
+posterior(fit) = pdf.(Ref(tail_marginal(fit)), ξ)
 p = plot(; xlabel = "ξ", ylabel = "density", legend = :outerright, size = (900, 350))
 for (whole, part, λ, style) in ((fit, fit_tenth, 7, :solid), (fit_weak, fit_tenth_weak, 1, :dash))
     plot!(p, ξ, posterior(whole); color = 1, linestyle = style, label = "posterior, all, rate $λ")
