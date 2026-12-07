@@ -630,8 +630,8 @@ fit_berkson.summary_hyperpar
 | Row | name | mean | sd | 0.025quant | 0.5quant | 0.975quant | mode |
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
-| 1 | Precision for the Gaussian observations\[2\] | 86.4468 | 111.054 | 3.48156 | 51.3874 | 375.837 | 8.03889 |
-| 2 | Beta for x_outcome | 0.869092 | 0.481306 | -0.0711113 | 0.867741 | 1.81556 | 0.86334 |
+| 1 | Precision for the Gaussian observations\[2\] | 86.4415 | 111.019 | 3.48421 | 51.3947 | 375.749 | 8.04759 |
+| 2 | Beta for x_outcome | 0.869102 | 0.481562 | -0.0715968 | 0.867749 | 1.81608 | 0.863339 |
 
 </div>
 
@@ -655,7 +655,7 @@ DataFrame([summary_row("naive", fit_bronch_naive.summary_fixed, "dust"),
 |     | String           |  Float64 |  Float64 |    Float64 |  Float64 |    Float64 |
 |   1 | naive            | 0.866617 | 0.477406 |  -0.069082 | 0.866617 |    1.80232 |
 |   2 | MEB, per value   |  1.05083 | 0.515357 |   0.130099 |  1.01557 |    2.13876 |
-|   3 | Copy, per worker | 0.869092 | 0.481306 | -0.0711113 | 0.867741 |    1.81556 |
+|   3 | Copy, per worker | 0.869102 | 0.481562 | -0.0715968 | 0.867749 |    1.81608 |
 
 </div>
 
@@ -688,11 +688,11 @@ comparison_table(fit_mec, fit_mec_compat, "mec")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 1.1194 (0.4224) | 1.1194 (0.4223) | 1.1194 (0.4223) | 1.1194 (0.4223) |
-| Precision for the Gaussian observations | 1.0179 (0.3246) | 1.018 (0.3256) | 1.018 (0.3256) | 1.018 (0.3256) |
-| MEC beta for w | 5.4089 (0.5063) | 5.4094 (0.5054) | 5.4094 (0.5054) | 5.4094 (0.5054) |
-| MEC prec_u for w | 0.83404 (0.1108) | 0.83412 (0.1108) | 0.83412 (0.1108) | 0.83412 (0.1108) |
-| MEC prec_x for w | 0.94358 (0.1946) | 0.94356 (0.1944) | 0.94356 (0.1944) | 0.94356 (0.1944) |
+| (Intercept) | 1.1194 (0.4224) | 1.1193 (0.4223) | 1.1194 (0.4223) | 1.1193 (0.4223) |
+| Precision for the Gaussian observations | 1.0179 (0.3246) | 1.0179 (0.3256) | 1.018 (0.3256) | 1.0179 (0.3256) |
+| MEC beta for w | 5.4089 (0.5063) | 5.4095 (0.5054) | 5.4094 (0.5054) | 5.4095 (0.5054) |
+| MEC prec_u for w | 0.83404 (0.1108) | 0.83414 (0.1108) | 0.83412 (0.1108) | 0.83414 (0.1108) |
+| MEC prec_x for w | 0.94358 (0.1946) | 0.94352 (0.1944) | 0.94356 (0.1944) | 0.94352 (0.1944) |
 | log marginal likelihood | -486.93 | -489.15 | -489.15 | -489.15 |
 
 ``` julia
