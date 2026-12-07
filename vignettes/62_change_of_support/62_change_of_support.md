@@ -422,7 +422,7 @@ fit_joint.summary_hyperpar
 |---:|:---|---:|---:|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
 | 1 | Precision for the Gaussian observations | 11.372 | 2.70555 | 6.97882 | 11.0656 | 17.5174 | 10.4783 |
-| 2 | Range for field | 228.682 | 72.5011 | 123.897 | 216.013 | 404.194 | 192.915 |
+| 2 | Range for field | 228.682 | 72.5012 | 123.897 | 216.013 | 404.194 | 192.915 |
 | 3 | Stdev for field | 0.740923 | 0.149023 | 0.499056 | 0.723319 | 1.08011 | 0.687461 |
 | 4 | Precision for county | 21.9653 | 3.95956 | 15.2083 | 21.6242 | 30.6737 | 20.9633 |
 | 5 | Beta for field_copy | 0.281767 | 0.0412674 | 0.201977 | 0.281301 | 0.363719 | 0.279781 |
@@ -514,23 +514,26 @@ comparison_table(fit_exposure, fit_exposure_compat, "exposure")
 |:---|---:|---:|---:|---:|
 | b0 | 9.8267 (0.4305) | 9.8266 (0.4272) | 9.8266 (0.4272) | 9.8266 (0.4272) |
 | Precision for the Gaussian observations | 10.639 (2.554) | 10.639 (2.553) | 10.639 (2.553) | 10.639 (2.553) |
-| Range for field | 243.39 (80.97) | 243.42 (81.01) | 243.42 (81.01) | 243.42 (81.01) |
-| Stdev for field | 0.73415 (0.153) | 0.73445 (0.1529) | 0.73445 (0.1529) | 0.73445 (0.1529) |
+| Range for field | 243.39 (80.97) | 243.41 (81) | 243.42 (81.01) | 243.41 (81) |
+| Stdev for field | 0.73415 (0.153) | 0.73439 (0.1528) | 0.73445 (0.1529) | 0.73439 (0.1528) |
 | log marginal likelihood | -84.21 | -85.51 | -85.51 | -85.51 |
 
 The plug-in model takes the counties’ exposures of the `INLACompat()`
-fit, which are R-INLA’s:
+fit, which are the forked build’s; the largest differences from the
+forked build’s exposures, which the R vignette writes, with those of the
+default numerics and of the official build:
 
 ``` julia
 rows_compat = stack_index(stack_exposure_compat, "counties").data
 cases_compat = copy(cases)
 cases_compat.x_hat = fit_exposure_compat.summary_fitted_values.mean[rows_compat]
 r = JSON.parsefile("R/results_counties.json")
-(x_hat_compat = maximum(abs, cases_compat.x_hat .- Float64.(r["x_hat"])),
- x_hat_default = maximum(abs, cases.x_hat .- Float64.(r["x_hat"])))
+x_hat_forked = Float64.(r["x_hat_fixes"])
+(compat = maximum(abs, cases_compat.x_hat .- x_hat_forked), default = maximum(abs, cases.x_hat .- x_hat_forked),
+ official = maximum(abs, Float64.(r["x_hat"]) .- x_hat_forked))
 ```
 
-    (x_hat_compat = 8.752161484437693e-8, x_hat_default = 0.00038428004690160833)
+    (compat = 0.0, default = 0.0003712810965534885, official = 2.8800343310209087e-5)
 
 ``` julia
 fit_plugin_compat = inla(@inlaformula(y ~ 1 + x_hat + f(county, IID())), cases_compat; family = Poisson(), E = :E,
@@ -541,7 +544,7 @@ comparison_table(fit_plugin, fit_plugin_compat, "plugin")
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
 | (Intercept) | -2.6221 (0.3881) | -2.622 (0.3881) | -2.622 (0.3881) | -2.622 (0.3881) |
-| x_hat | 0.2872 (0.03996) | 0.28719 (0.03996) | 0.28719 (0.03996) | 0.28719 (0.03996) |
+| x_hat | 0.2872 (0.03996) | 0.2872 (0.03996) | 0.28719 (0.03996) | 0.2872 (0.03996) |
 | Precision for county | 20.099 (3.363) | 20.099 (3.363) | 20.099 (3.363) | 20.099 (3.363) |
 | log marginal likelihood | -493.96 | -493.57 | -493.57 | -493.57 |
 
@@ -567,21 +570,20 @@ comparison_table(fit_joint, fit_joint_compat, "joint")
 | Beta for field_copy | 0.28177 (0.04127) | 0.28195 (0.04134) | 0.28195 (0.04134) | 0.28195 (0.04134) |
 | log marginal likelihood | -582.45 | -585.60 | -585.60 | -585.60 |
 
-`INLACompat()` reproduces the forked builds’ three fits bit for bit, on
-fmesher’s mesh and integration points, which `mesh_2d` and
-`integration_points` reproduce; its counties’ exposures differ from
-those of the official build, which the R vignette writes, by less than
-1e-7. The official build differs from the forked one by less than 1e-4
-posterior standard deviations, through the fixes that the R vignette’s
-section “Official and forked R-INLA” names. The default numerics build
-the same mesh and points, and their fits differ from R-INLA’s by up to
-0.023 posterior standard deviations in the exposure model, 1.3e-3 in the
-plug-in model and 0.12 in the joint model, in the upper tails of the
-field’s standard deviation and of $\beta_0$, whose posteriors are
-skewed. Their log marginal likelihoods are 1.3 and 3.2 above R-INLA’s
-for the exposure and joint models, and 0.39 below it for the plug-in
-model; R-INLA’s estimates include an offset that depends on its
-integration design (see [numerics and
+`INLACompat()` reproduces the forked builds’ three fits bit for bit, and
+their counties’ exposures, on fmesher’s mesh and integration points,
+which `mesh_2d` and `integration_points` reproduce. The official build
+differs from the forked one by up to 4e-4 posterior standard deviations,
+and in the exposures by up to 3e-5, through the fixes that the R
+vignette’s section “Official and forked R-INLA” names. The default
+numerics build the same mesh and points, and their fits differ from
+R-INLA’s by up to 0.023 posterior standard deviations in the exposure
+model, 1.2e-3 in the plug-in model and 0.12 in the joint model, in the
+upper tails of the field’s standard deviation and of $\beta_0$, whose
+posteriors are skewed. Their log marginal likelihoods are 1.3 and 3.2
+above R-INLA’s for the exposure and joint models, and 0.39 below it for
+the plug-in model; R-INLA’s estimates include an offset that depends on
+its integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
