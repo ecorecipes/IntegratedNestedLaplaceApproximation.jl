@@ -67,9 +67,11 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
-so the last digits of its results vary from run to run.
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -241,9 +243,29 @@ negative binomial model by 167. DIC and WAIC assess the fit of each count
 given the latent field, here the level of its day, which in the Poisson
 model is fitted to that count; with an effective parameter for nearly
 every count, they do not penalise the model enough for it
-[@millar2009comparison]. The CPO predicts a day's count from all the
-others, with the day's level between those of the days on either side,
-which the Poisson model's level follows closely. The marginal likelihood
+[@millar2009comparison]. The same makes the Poisson model's CPOs, which
+R-INLA computes from the fit to all the data, far too large, though it
+flags none of them. Refits without a count, as `inla.cpo()` makes them
+(here by hand, for three days, in R-INLA's classic mode; see the model
+criteria vignette), give CPOs six to twenty times smaller:
+
+```{r}
+days <- c(448, 185, 98)
+fit_classic <- inla(level_rw1, family = "poisson", data = bikes, control.compute = list(cpo = TRUE),
+                    control.predictor = list(compute = TRUE, link = 1), inla.mode = "classic")
+refitted <- sapply(days, function(i) {
+    refit <- inla(level_rw1, family = "poisson", data = bikes, control.compute = list(cpo = TRUE),
+                  control.predictor = list(compute = TRUE, link = 1), inla.mode = "classic",
+                  control.expert = list(cpo.manual = TRUE, cpo.idx = i),
+                  control.mode = list(result = fit_classic, restart = TRUE))
+    refit$cpo$cpo[i]
+})
+data.frame(day = days, cpo = fit_poisson$cpo$cpo[days], refitted = refitted)
+```
+
+The Julia vignette's CPOs of the Poisson model, which agree with such
+refits, give it an LPML of $-6068$, so that LPML favours the negative
+binomial model, as the marginal likelihood does. The marginal likelihood
 is the probability of the counts in their order,
 $p(y_1)\, p(y_2 \mid y_1) \cdots p(y_n \mid y_1, \dots, y_{n-1})$, a
 product of forecasts one day ahead, as the model would be used.
@@ -570,7 +592,7 @@ In this vignette we:
    take up the overdispersion of the counts.
 2. Fitted the negative binomial model, with a smooth level, and compared
    the models by DIC, WAIC, LPML and the marginal likelihood, which
-   disagree.
+   disagree, with refits to check the CPOs.
 3. Separated the weekly and annual cycles of the rentals, and replaced
    the random walk by an AR(1) level with growth between the years.
 4. Forecast a held-out week from one fit and one day ahead from refits,

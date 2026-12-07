@@ -69,10 +69,12 @@ R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary from
-run to run, apart from a tuning step at start-up that R-INLA always
-times.
+run to run, apart from a tuning step at start-up that R-INLA always times.
+TAUCS also avoids the expired evaluation licence of R-INLA's default
+solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -588,16 +590,22 @@ knitr::kable(ifelse(differences == 0, "0", ifelse(abs(differences) >= 1, sprintf
 ```
 
 Both builds of fmesher give the same meshes, and the fits differ by at
-most $1.0 \times 10^{-5}$ posterior standard deviations, in mesh6's
+most $4.3 \times 10^{-3}$ posterior standard deviations, in mesh6's
 hyperparameters, and the log marginal likelihoods by at most
-$2.4 \times 10^{-5}$. One fix explains them. The skewness correction of
-the hyperparameters' standard deviations starts one of its two
-evaluations of the posterior of the hyperparameters from the latent
-field that the other left
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program with that fix alone gives the forked build's fit on
-mesh6 to the last digit, with fmesher's fixes changing nothing here. All the differences are far smaller than the posterior
-uncertainty.
+$8.4 \times 10^{-4}$, on mesh3. Two fixes explain them. Nearly all come
+from the fix of the log posterior of the hyperparameters for all-Gaussian
+data, which R-INLA took from an expansion of the likelihood whose terms
+cancel
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+The rest, up to $10^{-5}$ posterior standard deviations and
+$2.4 \times 10^{-5}$ in the log marginal likelihoods, comes from the fix
+of the skewness correction of the hyperparameters' standard deviations,
+which starts one of its two evaluations of the posterior of the
+hyperparameters from the latent field that the other left
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+The forked program gives the same fits with the official fmesher, whose
+fixes change nothing here. All the differences are far smaller than the
+posterior uncertainty.
 
 ## Summary
 

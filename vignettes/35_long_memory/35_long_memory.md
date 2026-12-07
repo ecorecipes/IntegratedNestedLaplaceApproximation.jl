@@ -373,7 +373,7 @@ fit_prior.summary_hyperpar
 ``` julia
 p = plot(; xlabel = "H", ylabel = "posterior density")
 for (fit, label) in ((nile_fits["fGn"], "P(H > 0.9) = 0.1"), (fit_prior, "P(H > 0.9) = 0.5"))
-    m = transform_marginal(θ -> (1 + 1 / (1 + exp(-θ))) / 2, fit.internal_marginals_hyperpar["H_intern for year"])
+    m = fit.marginals_hyperpar["H for year"]
     x = range(quantile(m, 0.001), quantile(m, 0.999); length = 200)
     plot!(p, x, pdf.(Ref(m), x); label)
 end
@@ -393,9 +393,9 @@ $P(H > 0.9) = 0.5$.
 The posterior mean of $H$ moves only from 0.833 to 0.836: 663 years of
 data dominate the prior.
 <a href="#fig-hurst" class="quarto-xref">Figure 4</a> draws the
-posterior densities of $H$ from those of its internal parameter,
-$\theta = \log((2H - 1)/(2(1 - H)))$, transformed with
-`transform_marginal`.
+posterior densities of $H$, the marginals that the fits give of it
+(`marginals_hyperpar`), from those of its internal parameter,
+$\theta = \log((2H - 1)/(2(1 - H)))$.
 
 ## Temperatures over two thousand years
 
@@ -493,22 +493,23 @@ comparison_table(nile_fits["fGn"], fit_nile_compat, "nile_fgn")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 11.499 (0.3115) | 11.499 (0.3109) | 11.499 (0.3109) | 11.499 (0.3109) |
-| Precision for year | 1.2527 (0.146) | 1.2526 (0.1454) | 1.2526 (0.1454) | 1.2526 (0.1454) |
-| H for year | 0.83288 (0.02375) | 0.83288 (0.02366) | 0.83288 (0.02366) | 0.83288 (0.02366) |
-| log marginal likelihood | -710.71 | -711.13 | -711.13 | -711.13 |
+| (Intercept) | 11.499 (0.3115) | 11.499 (0.3113) | 11.499 (0.3109) | 11.499 (0.3113) |
+| Precision for year | 1.2527 (0.146) | 1.2527 (0.1455) | 1.2526 (0.1454) | 1.2527 (0.1455) |
+| H for year | 0.83288 (0.02375) | 0.83286 (0.02366) | 0.83288 (0.02366) | 0.83286 (0.02366) |
+| log marginal likelihood | -710.71 | -711.16 | -711.13 | -711.16 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit, as it does
 for the other seven models. The official build differs from the forked
-one by less than 1e-4 posterior standard deviations, through the
-skewness correction of the hyperparameters’ standard deviations, as the
-R vignette’s section “Official and forked R-INLA” shows. The default
+one by up to $1.3 \times 10^{-3}$ posterior standard deviations here,
+and 0.03 in the log marginal likelihood, through the fixes that the R
+vignette’s section “Official and forked R-INLA” names. The default
 numerics agree with R-INLA to within 2e-2 posterior standard deviations,
-apart from the fGn model of the temperatures, whose $H$, at 0.998, moves
-by 0.9 of its tiny posterior standard deviation, 2e-4; their log
-marginal likelihoods differ from R-INLA’s by 0.4 here, and by 0.4 to 0.8
-in the other models, as R-INLA’s estimates include an offset that
-depends on the integration design (see [numerics and
+apart from the fGn model of the temperatures, whose $H$, at 0.998,
+differs by up to one of its tiny posterior standard deviations, 2e-4, in
+its lower tail; their log marginal likelihoods differ from R-INLA’s by
+0.4 here, and by 0.4 to 1.1 in the other models, as R-INLA’s estimates
+include an offset that depends on the integration design (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

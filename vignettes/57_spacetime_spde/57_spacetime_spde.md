@@ -646,12 +646,12 @@ DataFrame(fit = ["default numerics, own mesh", "default numerics, fmesher's mesh
 
 <div><div style = "float: left;"><span>3×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | fit                              | nodes | GroupRho |       sd |
-|----:|:---------------------------------|------:|---------:|---------:|
-|     | String                           | Int64 |  Float64 |  Float64 |
-|   1 | default numerics, own mesh       |   185 | 0.717191 | 0.021444 |
-|   2 | default numerics, fmesher's mesh |   187 | 0.707006 | 0.022357 |
-|   3 | INLACompat()                     |   187 |  0.70721 | 0.022308 |
+| Row | fit                              | nodes | GroupRho |        sd |
+|----:|:---------------------------------|------:|---------:|----------:|
+|     | String                           | Int64 |  Float64 |   Float64 |
+|   1 | default numerics, own mesh       |   185 | 0.717191 |  0.021444 |
+|   2 | default numerics, fmesher's mesh |   187 | 0.707006 |  0.022357 |
+|   3 | INLACompat()                     |   187 |  0.70721 | 0.0223079 |
 
 </div>
 
@@ -694,32 +694,33 @@ comparison_table(fit_pm, fit_pm_compat, "piemonte")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| Intercept | 3.6888 (0.4702) | 3.6888 (0.47) | 3.6888 (0.47) | 3.6888 (0.47) |
-| A | -0.19869 (0.0513) | -0.19869 (0.05131) | -0.19869 (0.05131) | -0.19869 (0.05131) |
-| UTMX | -0.16337 (0.168) | -0.16337 (0.168) | -0.16337 (0.168) | -0.16337 (0.168) |
-| UTMY | -0.18493 (0.1551) | -0.18492 (0.1551) | -0.18492 (0.1551) | -0.18492 (0.1551) |
-| WS | -0.059771 (0.008453) | -0.059771 (0.008453) | -0.059771 (0.008453) | -0.059771 (0.008453) |
-| TEMP | -0.1188 (0.03526) | -0.11876 (0.03526) | -0.11876 (0.03526) | -0.11876 (0.03526) |
-| HMIX | -0.024823 (0.01321) | -0.024838 (0.01321) | -0.024838 (0.01321) | -0.024838 (0.01321) |
+| Intercept | 3.6888 (0.4702) | 3.6888 (0.4703) | 3.6888 (0.47) | 3.6888 (0.4703) |
+| A | -0.19869 (0.0513) | -0.1987 (0.05133) | -0.19869 (0.05131) | -0.1987 (0.05133) |
+| UTMX | -0.16337 (0.168) | -0.1634 (0.1681) | -0.16337 (0.168) | -0.1634 (0.1681) |
+| UTMY | -0.18493 (0.1551) | -0.18493 (0.1552) | -0.18492 (0.1551) | -0.18493 (0.1552) |
+| WS | -0.059771 (0.008453) | -0.059773 (0.008453) | -0.059771 (0.008453) | -0.059773 (0.008453) |
+| TEMP | -0.1188 (0.03526) | -0.11876 (0.03527) | -0.11876 (0.03526) | -0.11876 (0.03527) |
+| HMIX | -0.024823 (0.01321) | -0.024839 (0.01321) | -0.024838 (0.01321) | -0.024839 (0.01321) |
 | PREC | -0.053758 (0.008609) | -0.053761 (0.008609) | -0.053761 (0.008609) | -0.053761 (0.008609) |
-| EMI | 0.037572 (0.01499) | 0.037573 (0.015) | 0.037573 (0.015) | 0.037573 (0.015) |
-| Precision for the Gaussian observations | 30.436 (1.277) | 30.439 (1.276) | 30.439 (1.276) | 30.439 (1.276) |
-| Theta1 for field | 3.1918 (0.06019) | 3.1918 (0.06009) | 3.1918 (0.06009) | 3.1918 (0.06009) |
-| Theta2 for field | -4.5876 (0.06123) | -4.5873 (0.06111) | -4.5873 (0.06111) | -4.5873 (0.06111) |
-| GroupRho for field | 0.96033 (0.006613) | 0.96034 (0.006596) | 0.96034 (0.006596) | 0.96034 (0.006596) |
+| EMI | 0.037572 (0.01499) | 0.037566 (0.015) | 0.037573 (0.015) | 0.037566 (0.015) |
+| Precision for the Gaussian observations | 30.436 (1.277) | 30.434 (1.275) | 30.439 (1.276) | 30.434 (1.275) |
+| Theta1 for field | 3.1918 (0.06019) | 3.1916 (0.06024) | 3.1918 (0.06009) | 3.1916 (0.06024) |
+| Theta2 for field | -4.5876 (0.06123) | -4.5874 (0.06112) | -4.5873 (0.06111) | -4.5874 (0.06112) |
+| GroupRho for field | 0.96033 (0.006613) | 0.96034 (0.006611) | 0.96034 (0.006596) | 0.96034 (0.006611) |
 | log marginal likelihood | -469.76 | -471.97 | -471.97 | -471.97 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, that of
 the model of PM10 with its covariates standardised as R does. The
-official build differs from the forked one by at most
-$5.5 \times 10^{-6}$ posterior standard deviations, through the fix that
-the R vignette’s section “Official and forked R-INLA” names. The default
-numerics differ from R-INLA by up to about $5 \times 10^{-3}$ posterior
-standard deviations for the model of PM10, and by up to 0.45 in the
-autoregressive coefficient of the simulated field, through their mesh.
-Their log marginal likelihoods differ from R-INLA’s, whose estimates
-include an offset that depends on the integration design, 2.2 for the
-model of PM10 (see [numerics and
+official build differs from the forked one by up to $3.4 \times 10^{-2}$
+posterior standard deviations, in the model with weekly knots, mostly
+through the fix of the log posterior of the hyperparameters for
+all-Gaussian data that the R vignette’s section “Official and forked
+R-INLA” names. The default numerics differ from R-INLA by up to about
+$5 \times 10^{-3}$ posterior standard deviations for the model of PM10,
+and by up to 0.45 in the autoregressive coefficient of the simulated
+field, through their mesh. Their log marginal likelihoods differ from
+R-INLA’s, whose estimates include an offset that depends on the
+integration design, 2.2 for the model of PM10 (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

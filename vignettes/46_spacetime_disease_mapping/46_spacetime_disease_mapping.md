@@ -160,7 +160,7 @@ function county_maps(values, title; clims = extrema(values[in.(d.year, Ref(years
     # a panel with the colour scale alone
     scale = scatter([0, 0], [0, 1]; zcolor = collect(clims), clims, color = :viridis, markersize = 0, xlims = (1, 2),
                     framestyle = :none, label = "", colorbar = true, colorbar_title = title)
-    return png_figure(plot(panels..., scale; layout = grid(1, 5; widths = [0.22, 0.22, 0.22, 0.22, 0.12]),
+    return png_figure(plot(panels..., scale; layout = grid(1, 5; widths = [0.21, 0.21, 0.21, 0.21, 0.16]),
                            size = (1000, 300)))
 end
 nothing
@@ -224,9 +224,9 @@ fit_bern = inla(formula_bern, d; family = Poisson(), E = :E, dic = true, waic = 
        3 │ Precision for county2  59805.4       26980.4       24666.8        54067
                                                                    3 columns omitted
 
-    log marginal likelihood: -5977.312625513801 (integration), -5977.344885421765 (Gaussian)
-    DIC: 11664.634204183083 (effective parameters 109.12934891200166)
-    WAIC: 11694.299632959484 (effective parameters 130.28443158141465)
+    log marginal likelihood: -5977.3126255138095 (integration), -5977.344885421918 (Gaussian)
+    DIC: 11664.63420418288 (effective parameters 109.12934891193254)
+    WAIC: 11694.29963295927 (effective parameters 130.2844315813353)
 
 The overall trend $\beta$ is the change in log risk per year:
 
@@ -235,7 +235,7 @@ The overall trend $\beta$ is the change in log risk per year:
 (mean = exp(fit_bern.summary_fixed.mean[2]), lower = exp(quantile(β, 0.025)), upper = exp(quantile(β, 0.975)))
 ```
 
-    (mean = 1.03761026294192, lower = 1.0358321244281752, upper = 1.039366827915609)
+    (mean = 1.0376102629419213, lower = 1.035832124428179, upper = 1.0393668279156094)
 
 Over Ohio, the risk of lung cancer rose by about 3.8% a year, with a 95%
 credible interval from 3.6% to 3.9%: over the 21 years it about doubled.
@@ -265,7 +265,7 @@ county, $\exp(\beta + \delta_i)$.
 extrema(trend)
 ```
 
-    (1.0310852311870315, 1.0431145706510399)
+    (1.0310852311870224, 1.0431145706510525)
 
 The counties’ rates of increase range from 3.1% to 4.3% a year, higher
 in the north-east of the state and lower in its south-western corner.

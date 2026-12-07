@@ -68,7 +68,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -123,7 +124,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 1.03, Running = 0.953, Post = 0.0746, Total = 2.06 
+        Pre = 0.786, Running = 0.684, Post = 0.0338, Total = 1.5 
     Fixed effects:
                   mean   sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -1.116 0.09     -1.293   -1.116      -0.94 -1.116   0
@@ -561,7 +562,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -590,23 +591,35 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(abs(differences) >= 1, sprint
 
 |  | tokyo | lincombs | january | predictor_matrix | term_matrix | copy | years | values | stack |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | 4.4e-07 | 4.4e-07 | 3.8e-07 | 3.8e-07 | 1.1e-07 | 9.3e-08 | 8.9e-06 | 1.9e-05 | -9.9e-07 |
-| fixed effects (sd) | 1.9e-07 | 1.9e-07 | 5.7e-08 | 1.1e-08 | 2.8e-09 | 9.6e-10 | 3.7e-06 | 3.2e-06 | 3.5e-08 |
-| hyperparameters (sd) | 5.0e-08 | 5.0e-08 | 1.1e-08 | 3.2e-08 | 2.1e-07 | 3.2e-08 | 3.1e-06 | 1.2e-05 | 1.6e-07 |
+| log marginal likelihood | 4.4e-07 | 4.4e-07 | 3.8e-07 | -8.6e-04 | 2.5e-03 | 1.8e-03 | 2.2e-04 | 1.3e-03 | 4.2e-05 |
+| fixed effects (sd) | 1.9e-07 | 1.9e-07 | 5.7e-08 | 2.0e-05 | 1.6e-04 | 1.1e-04 | 1.9e-04 | 5.9e-04 | 3.5e-05 |
+| hyperparameters (sd) | 5.0e-08 | 5.0e-08 | 1.1e-08 | 2.8e-04 | 3.3e-03 | 2.3e-03 | 4.4e-03 | 1.2e-02 | 8.5e-07 |
 | linear combinations (sd) |  | 3.8e-07 |  |  |  |  |  |  |  |
 
-The two builds agree to within $1.2 \times 10^{-5}$ posterior standard
-deviations. Fits of five of the models with the official program plus a
-single fix show that the fix of the skewness correction of the
-hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-explains all but about $5 \times 10^{-8}$ of the differences: it moves
-the summaries of the hyperparameters and the log marginal likelihoods,
-and through them the rest. In the binomial models of the rainfall, the
-fix of the units of the variational Bayes correction of the means (van
-Niekerk and Rue 2024) ([R-INLA bug
-122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
-explains the remainder, in the intercept.
+The two builds agree to within 0.012 posterior standard deviations. Fits
+with the official program plus a single fix show which fixes explain the
+differences:
+
+- the fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  explains nearly all those of the six models with Gaussian data: up to
+  0.012 posterior standard deviations, in the precision of the
+  observations of the model with `values`, and up to
+  $2.5 \times 10^{-3}$ in the log marginal likelihoods;
+- the fix of the skewness correction of the hyperparameters’ standard
+  deviations ([R-INLA bug
+  123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+  explains all but about $5 \times 10^{-8}$ of those of the binomial
+  models of the rainfall: it moves the summaries of the hyperparameters
+  and the log marginal likelihoods, and through them the rest. It moves
+  the log marginal likelihoods of the Gaussian models by up to
+  $2 \times 10^{-5}$;
+- the fix of the units of the variational Bayes correction of the means
+  (van Niekerk and Rue 2024) ([R-INLA bug
+  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+  explains the remainder, in the intercept of the binomial models.
 
 ## Summary
 

@@ -80,7 +80,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -197,7 +198,7 @@ summary(fit_nb)
 ```
 
     Time used:
-        Pre = 2.03, Running = 11.5, Post = 0.0629, Total = 13.6 
+        Pre = 0.959, Running = 10.7, Post = 0.0461, Total = 11.7 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  1.033 0.057      0.920    1.033      1.143  1.033   0
@@ -385,7 +386,7 @@ summary(fit_mallard)
 ```
 
     Time used:
-        Pre = 0.434, Running = 6.29, Post = 0.0558, Total = 6.78 
+        Pre = 0.468, Running = 5.87, Post = 0.0385, Total = 6.37 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.522 0.407     -1.351   -0.510      0.245 -0.508   0
@@ -445,7 +446,7 @@ summary(fit_occupancy)
 ```
 
     Time used:
-        Pre = 0.497, Running = 0.698, Post = 0.036, Total = 1.23 
+        Pre = 0.482, Running = 0.643, Post = 0.0244, Total = 1.15 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -2.173 0.286     -2.733   -2.173     -1.610 -2.173   0
@@ -561,7 +562,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

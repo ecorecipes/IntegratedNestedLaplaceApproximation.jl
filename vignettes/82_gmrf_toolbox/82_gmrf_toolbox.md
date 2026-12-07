@@ -63,10 +63,12 @@ include("../figures.jl")
 
 `qreordering`, and `qsolve` in its default order, compute R-INLA’s order
 of the nodes, METIS’s, which depends on how METIS’s sort, derived from
-the GNU C library’s quicksort, orders ties. That code is LGPL-licensed,
-so they need the companion package INLACompatGPL (Frost 2026a).
-`figures.jl` defines `png_figure`, which shows a plot with many elements
-as a PNG image rather than SVG.
+the GNU C library’s quicksort, orders ties. That code is LGPL-licensed
+and comes with the companion package INLACompatGPL (Frost 2026a):
+without it, ties are ordered by value, which gives an equally good
+order, but not R-INLA’s. With the companion loaded, as here, the orders
+are R-INLA’s. `figures.jl` defines `png_figure`, which shows a plot with
+many elements as a PNG image rather than SVG.
 
 ## Data
 
@@ -430,8 +432,9 @@ and forked builds agree bit for bit: none of the bugs fixed in the
 forked build is in these tools (see the R vignette’s section “Official
 and forked R-INLA”). The default numerics agree with R-INLA to rounding,
 but for the scale factor, which R-INLA computes from variances with the
-ridge, and the default numerics from exact ones, $2 \times 10^{-6}$
-apart (see [numerics and
+ridge, and the default numerics from exact ones: they differ by
+$1.0 \times 10^{-6}$, $1.8 \times 10^{-6}$ of its value (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -84,7 +84,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -316,7 +317,7 @@ summary(fit_maxima)
 ```
 
     Time used:
-        Pre = 0.686, Running = 1.27, Post = 0.0698, Total = 2.02 
+        Pre = 0.743, Running = 1.21, Post = 0.109, Total = 2.06 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     (Intercept) 1.006 0.004      0.998    1.006      1.014 1.006   0
@@ -708,7 +709,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

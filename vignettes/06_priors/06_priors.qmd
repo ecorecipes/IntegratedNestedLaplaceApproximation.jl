@@ -307,16 +307,17 @@ comparison_table(fit, fit_compat, "default")
 ```
 
 `INLACompat()` reproduces the forked build's results, and the official
-build differs from it only in the last digits; the R vignette's section
-"Official and forked R-INLA" names the fix behind that. The default
-numerics agree with R-INLA on the means and standard deviations of the
-hyperparameters to within 0.003 posterior standard deviations, but give
-the intercept a posterior standard deviation 5% larger, 0.211 against
-0.201: the intercept's uncertainty grows quickly with that of the site
-effects, whose posterior has a long upper tail, and the two integrate
-over the hyperparameters differently. Their log marginal likelihood is
-0.46 higher, as R-INLA's estimate includes an offset that depends on its
-integration design; the two Gaussian estimates agree to 0.001 (see
+build differs from it by up to $7 \times 10^{-5}$ posterior standard
+deviations; the R vignette's section "Official and forked R-INLA" names
+the fixes behind that. The default numerics agree with R-INLA on the
+means and standard deviations of the hyperparameters to within 0.003
+posterior standard deviations, but give the intercept a posterior
+standard deviation 5% larger, 0.211 against 0.201: the intercept's
+uncertainty grows quickly with that of the site effects, whose posterior
+has a long upper tail, and the two integrate over the hyperparameters
+differently. Their log marginal likelihood is 0.46 higher, as R-INLA's
+estimate includes an offset that depends on its integration design; the
+two Gaussian estimates agree to 0.001 (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

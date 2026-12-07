@@ -216,15 +216,28 @@ model_criteria(["Poisson" => fit_poisson, "negative binomial" => fit_negbin])
 ```
 
 The criteria disagree. DIC and WAIC favour the Poisson model by about
-3,000, and LPML by 923, while the marginal likelihood favours the
-negative binomial model by 167. DIC and WAIC assess the fit of each count
+3,000, while LPML favours the negative binomial model by 100, and the
+marginal likelihood by 167. DIC and WAIC assess the fit of each count
 given the latent field, here the level of its day, which in the Poisson
 model is fitted to that count; with an effective parameter for nearly
 every count, they do not penalise the model enough for it
-[@millar2009comparison]. The CPO predicts a day's count from all the
-others, with the day's level between those of the days on either side,
-which the Poisson model's level follows closely. The marginal likelihood
-is the probability of the counts in their order,
+[@millar2009comparison]. The same makes the Poisson model's CPOs hard to
+compute from the fit to all the data: all 724 are flagged as failures,
+and take the CPO of the Gaussian approximation without the count instead
+(see
+[model criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
+Refits without the count (`refit_cpo`, for three days here) agree with
+them:
+
+```{julia}
+days = [448, 185, 98]
+refits = refit_cpo(fit_poisson; idx = days)
+DataFrame(day = days, cpo = fit_poisson.cpo.cpo[days], refitted = refits.cpo.cpo[days])
+```
+
+R-INLA's CPOs, from the fit, are six to seventeen times larger, and give the
+Poisson model the better LPML (see the R vignette). The marginal
+likelihood is the probability of the counts in their order,
 $p(y_1)\, p(y_2 \mid y_1) \cdots p(y_n \mid y_1, \dots, y_{n-1})$, a
 product of forecasts one day ahead, as the model would be used.
 
@@ -498,7 +511,7 @@ In this vignette we:
    take up the overdispersion of the counts.
 2. Fitted the negative binomial model, with a smooth level, and compared
    the models by DIC, WAIC, LPML and the marginal likelihood, which
-   disagree.
+   disagree, with refits to check the CPOs.
 3. Separated the weekly and annual cycles of the rentals, and replaced
    the random walk by an AR(1) level with growth between the years.
 4. Forecast a held-out week from one fit and one day ahead from refits,

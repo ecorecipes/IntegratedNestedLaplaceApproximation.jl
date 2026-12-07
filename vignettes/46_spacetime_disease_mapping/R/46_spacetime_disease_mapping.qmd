@@ -76,10 +76,12 @@ R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary from
-run to run, apart from a tuning step at start-up that R-INLA always
-times.
+run to run, apart from a tuning step at start-up that R-INLA always times.
+TAUCS also avoids the expired evaluation licence of R-INLA's default
+solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 

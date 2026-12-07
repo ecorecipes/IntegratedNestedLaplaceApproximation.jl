@@ -217,7 +217,7 @@ summary(fits$vegetation_field)
         Additive/Linear/Rowwise: TRUE/TRUE/TRUE
         Used components: effect[vegetation, field], latent[] 
     Time used:
-        Pre = 15.8, Running = 37.4, Post = 0.939, Total = 54.2 
+        Pre = 1.03, Running = 23.7, Post = 0.147, Total = 24.9 
     Random effects:
       Name    Model
         vegetation IID model
@@ -486,37 +486,37 @@ as.data.frame(delta_IC(criteria)[, c("Criterion", "Method", "Model", "IC", "IC.s
     1            DIC      INLA vegetation_field -4827.385         NA   0.000000
     2            DIC      INLA            field -4798.347         NA  29.038606
     3            DIC      INLA       vegetation -3945.125         NA 882.259923
-    4            DIC     Limit vegetation_field -4663.283 18.5514049   0.000000
-    5            DIC     Limit            field -4656.921 16.9326696   6.361964
-    6            DIC     Limit       vegetation -3984.430  2.7186737 678.852525
+    4            DIC     Limit            field -4661.713 16.9583359   0.000000
+    5            DIC     Limit vegetation_field -4638.290 19.2859633  23.422833
+    6            DIC     Limit       vegetation -3982.323  2.9037001 679.389591
     7   DIC_adjusted      INLA vegetation_field -4867.133         NA   0.000000
     8   DIC_adjusted      INLA            field -4838.094         NA  29.038606
     9   DIC_adjusted      INLA       vegetation -3984.873         NA 882.259923
-    10          WAIC Blockwise            field -4278.837  0.7922933   0.000000
-    11          WAIC Blockwise vegetation_field -4275.241  1.0742885   3.595375
-    12          WAIC Blockwise       vegetation -3884.944  3.9320563 393.893037
+    10          WAIC Blockwise            field -4277.972  0.8730736   0.000000
+    11          WAIC Blockwise vegetation_field -4276.861  0.8985830   1.111152
+    12          WAIC Blockwise       vegetation -3884.688  4.4181573 393.284717
     13          WAIC      INLA vegetation_field -4681.303         NA   0.000000
     14          WAIC      INLA            field -4676.275         NA   5.027300
     15          WAIC      INLA       vegetation -3941.126         NA 740.177111
-    16          WAIC     Limit vegetation_field -4895.770  2.2424512   0.000000
-    17          WAIC     Limit            field -4869.161  2.1751545  26.609462
-    18          WAIC     Limit       vegetation -3984.480  1.8157216 911.290202
+    16          WAIC     Limit vegetation_field -4897.406  2.2229697   0.000000
+    17          WAIC     Limit            field -4868.525  2.1667713  28.881153
+    18          WAIC     Limit       vegetation -3984.165  1.8054043 913.241739
     19 WAIC_adjusted      INLA vegetation_field -4721.050         NA   0.000000
     20 WAIC_adjusted      INLA            field -4716.023         NA   5.027300
     21 WAIC_adjusted      INLA       vegetation -3980.873         NA 740.177111
 
-`lgcp_IC` has no `seed` argument for R-INLA’s sampler, so its Monte
-Carlo estimates change a little from run to run, by about their standard
-errors, `IC.std_err`.
+`lgcp_IC` calls R-INLA’s sampler with `seed = 0`, a new random seed at
+each call, and has no `seed` argument to pass it another, so that
+`set.seed` cannot fix its draws: its Monte Carlo estimates change from
+render to render, by about their standard errors, `IC.std_err`.
 
 The criteria made for point processes do not all agree on the two models
 with a field. The limiting WAIC prefers the vegetation and the field, by
 many times its Monte Carlo standard errors; the limiting DIC, whose
-Monte Carlo standard errors are about as large as the difference between
-them, hardly separates them; and the blockwise WAIC of the 21 cells
-prefers the field alone, by a few units, as counts by cell lose the
-detail that the vegetation adds within the cells. All of them put the
-vegetation alone far behind.
+Monte Carlo standard errors are about 17, does not separate them
+clearly; and the blockwise WAIC of the 21 cells prefers the field alone,
+slightly, as counts by cell lose the detail that the vegetation adds
+within the cells. All of them put the vegetation alone far behind.
 
 ### Scores of held-out counts
 
@@ -651,7 +651,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

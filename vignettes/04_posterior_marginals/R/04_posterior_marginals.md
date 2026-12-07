@@ -76,7 +76,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -134,7 +135,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 6.41, Running = 1.3, Post = 0.169, Total = 7.87 
+        Pre = 1.3, Running = 1.53, Post = 0.14, Total = 2.98 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  1.574 0.076      1.422    1.575      1.723  1.575   0
@@ -322,6 +323,7 @@ the joint posterior of $\beta_2$ and $\beta_3$.
 name, on each sample:
 
 ``` r
+set.seed(2)
 samples <- inla.posterior.sample(4000, fit, seed = 2)
 centre <- mean(log(epil$Base / 4))
 base <- seq(5, 150, by = 5)
@@ -332,9 +334,9 @@ data.frame(baseline = c(10, 30, 100), median = unname(apply(ratio[at, ], 1, medi
 ```
 
       baseline    median prob_reduction
-    1       10 0.5323068         0.9955
-    2       30 0.7844166         0.9440
-    3      100 1.1953078         0.2865
+    1       10 0.5323652        0.99600
+    2       30 0.7844560        0.94375
+    3      100 1.1955050        0.28750
 
 ``` r
 bands <- data.frame(base = base, lower = apply(ratio, 1, quantile, 0.025),
@@ -420,7 +422,7 @@ c(joint_marginal = median(ratio_100), posterior_samples = median(ratio[match(100
 ```
 
        joint_marginal posterior_samples 
-             1.197941          1.195308 
+             1.198490          1.195505 
 
 ## Official and forked R-INLA
 
@@ -465,7 +467,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

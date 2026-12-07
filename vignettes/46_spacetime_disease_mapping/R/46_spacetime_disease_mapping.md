@@ -89,7 +89,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times.
+times. TAUCS also avoids the expired evaluation licence of R-INLA’s
+default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -228,7 +229,7 @@ summary(fit_bern)
 ```
 
     Time used:
-        Pre = 3.46, Running = 1.29, Post = 0.0841, Total = 4.83 
+        Pre = 1.52, Running = 0.897, Post = 0.0504, Total = 2.47 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.528 0.021     -0.570   -0.528     -0.487 -0.528   0
@@ -514,7 +515,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff-audit"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

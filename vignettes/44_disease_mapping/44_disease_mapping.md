@@ -238,9 +238,9 @@ fit = inla(formula, germany; family = Poisson(), E = :E, dic = true, waic = true
        2 │ Phi for region         0.872663  0.103943    0.600638   0.900972     0.
                                                                    2 columns omitted
 
-    log marginal likelihood: -1608.8152447482678 (integration), -1608.9333635151045 (Gaussian)
-    DIC: 2742.3965597989527 (effective parameters 98.41919074910948)
-    WAIC: 2735.596110792571 (effective parameters 77.18151825010501)
+    log marginal likelihood: -1608.8152447482532 (integration), -1608.933363514988 (Gaussian)
+    DIC: 2742.396559799004 (effective parameters 98.41919074923453)
+    WAIC: 2735.5961107925596 (effective parameters 77.18151825015126)
 
 ## Results
 
@@ -461,7 +461,7 @@ fit_rw2.summary_hyperpar
 |  | String | Float64 | Float64 | Float64 | Float64 | Float64 | Float64 |
 | 1 | Precision for region | 35.1105 | 8.06162 | 22.1923 | 34.1179 | 53.5935 | 32.1718 |
 | 2 | Phi for region | 0.871024 | 0.105018 | 0.596403 | 0.899568 | 0.988529 | 0.96662 |
-| 3 | Precision for x | 5806.43 | 34630.8 | 49.8387 | 1066.66 | 38772.6 | 94.0721 |
+| 3 | Precision for x | 5806.43 | 34630.7 | 49.8385 | 1066.66 | 38772.6 | 94.0717 |
 
 </div>
 
@@ -611,7 +611,8 @@ class="csl-entry">
 
 Frost, Simon. 2026b.
 *<span class="nocase">IntegratedNestedLaplaceApproximation.jl</span>:
-Integrated Nested Laplace Approximation in Julia: R-INLA and Inlabru*.
+Integrated Nested Laplace Approximation in Julia: R-INLA and
+<span class="nocase">inlabru</span>*.
 <https://github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl>.
 
 </div>

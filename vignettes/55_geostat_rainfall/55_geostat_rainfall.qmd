@@ -228,16 +228,22 @@ log score), the better the model predicts the data:
 
 ```{julia}
 DataFrame(model = first.(fits), DIC = [f.dic.dic for f in last.(fits)], WAIC = [f.waic.waic for f in last.(fits)],
-          log_score = [-sum(log, skipmissing(f.cpo.cpo)) for f in last.(fits)])
+          log_score = [-sum(log, skipmissing(f.cpo.cpo)) for f in last.(fits)],
+          CPO_failures = [count(>(0), skipmissing(f.cpo.failure)) for f in last.(fits)])
 ```
 
 The linear effect of the distance is the best of the four by all three
 criteria: its DIC is 8.5 below that of the random walk on the distance
-and 15 below that of the random walk on longitude, and its log score 3.5
-below both. The random walks' flexibility does not pay. Without the
-field, the DIC rises by 220 and the log score by 91: the distance alone
-does not account for the spatial variation of rainfall
-[@krainski2019advanced, sec. 2.8.2].
+and 15 below that of the random walk on longitude, and its log score 3.3
+and 3.8 below theirs. The random walks' flexibility does not pay.
+Without the field, the DIC rises by 220 and the log score by 92: the
+distance alone does not account for the spatial variation of rainfall
+[@krainski2019advanced, sec. 2.8.2]. A few of the CPOs of the models
+with a field, 8 to 13, are flagged as failures, and are those of the
+Gaussian approximation without the observation (see
+[model criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria));
+R-INLA keeps its compact values, and its log scores are 0.6 to 1.4
+higher (see the R vignette).
 
 ### Fixed effects and hyperparameters
 
@@ -455,6 +461,21 @@ shared.summary_hyperpar[shared.summary_hyperpar.name .== "Beta for xi_copy", ["m
 
 On this day, where it rained says little about how much it rained, once
 the amounts have a spatial pattern of their own.
+
+With the shared field only, the amount's spatial pattern must come from
+the occurrence's field:
+
+```{julia}
+shared_only = last(hurdle_fits[3])
+shared_only.summary_hyperpar[:, ["name", "mean", "sd", "0.025quant", "0.975quant"]]
+```
+
+Without a field of its own, the amount takes the occurrence's field
+scaled by $\beta$, which is then larger, 0.33, with a 95% credible
+interval from 0.18 to 0.48, and the field's range is shorter, 1.3°
+against 1.9° in the shared model: the field must now follow the amounts
+as well, and fits them worse than a field of their own, as the DICs
+above show.
 
 ```{julia}
 #| label: fig-hurdle

@@ -1,7 +1,7 @@
 {
   "build": {
     "INLA": "26.11.21",
-    "program": "26.11.21+fixes-80a32a9",
+    "program": "26.11.21+fixes-8a9f5a1",
     "fmesher": "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8",
     "inlabru": "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
   },
@@ -74,6 +74,30 @@
       "mlik": {
         "integration": -238.35958388763163,
         "gaussian": -237.9783650489432
+      },
+      "dic": null,
+      "waic": null
+    },
+    "car_compiled": {
+      "fixed": {
+        "name": ["(Intercept)"],
+        "mean": [0.028539371943467059],
+        "sd": [0.10646352900722027],
+        "q025": [-0.17333415895319354],
+        "q50": [0.025129881678146154],
+        "q975": [0.24895039796190194]
+      },
+      "hyperpar": {
+        "name": ["Theta1 for idx", "Theta2 for idx"],
+        "mean": [2.1913973569409602, 2.2799489713645706],
+        "sd": [0.33703738740668582, 1.0757952621859135],
+        "q025": [1.5411299699838614, 0.21553979947089719],
+        "q50": [2.1869433655587662, 2.2621079292643795],
+        "q975": [2.8680610039638399, 4.4505166771526437]
+      },
+      "mlik": {
+        "integration": -241.35086809080917,
+        "gaussian": -241.00253163821259
       },
       "dic": null,
       "waic": null

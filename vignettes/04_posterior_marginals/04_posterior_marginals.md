@@ -144,7 +144,7 @@ fit = inla(formula, epil; family = Poisson(), selection = ["CTrt" => 1, "CBT" =>
        2 │ Precision for rand  8.20258  1.97984     5.02587   7.96347    12.7351
                                                                     1 column omitted
 
-    log marginal likelihood: -658.3121909957724 (integration), -658.3275145358418 (Gaussian)
+    log marginal likelihood: -658.3121909957703 (integration), -658.3275145358243 (Gaussian)
 
 ## Results
 
@@ -247,7 +247,7 @@ Each posterior marginal is a distribution, here that of $\beta_2$:
 (density_at_0 = pdf(β2, 0.0), prob_negative = cdf(β2, 0.0), quartiles = quantile.(β2, (0.25, 0.5, 0.75)))
 ```
 
-    (density_at_0 = 0.22781149928543987, prob_negative = 0.9859303786384935, quartiles = (-0.43655114133526374, -0.3345414828147497, -0.23303542576686315))
+    (density_at_0 = 0.22781149928546107, prob_negative = 0.9859303786384938, quartiles = (-0.4365511413352722, -0.33454148281475177, -0.23303542576686193))
 
 The probability that $\beta_2 < 0$, that the treatment reduces the rate
 of seizures of a patient with the average (log) baseline count, is about
@@ -420,7 +420,7 @@ ratio_100 = vec(joint_marginal_eval(v -> exp(v.CTrt + v.CBT * c100), draws))
 (joint_marginal = median(ratio_100), posterior_samples = median(ratio[findfirst(==(100), base)]))
 ```
 
-    (joint_marginal = 1.2000353011164733, posterior_samples = 1.1854954074274657)
+    (joint_marginal = 1.200035301116476, posterior_samples = 1.1854954074275361)
 
 ## Comparison with R-INLA
 

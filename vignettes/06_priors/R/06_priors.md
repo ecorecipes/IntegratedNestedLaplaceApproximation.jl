@@ -75,7 +75,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -124,7 +125,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 4, Running = 1.15, Post = 0.0439, Total = 5.19 
+        Pre = 1.31, Running = 0.665, Post = 0.0428, Total = 2.02 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode   kld
     (Intercept) 3.029 0.201       2.62    3.029      3.439 3.029 0.002
@@ -507,7 +508,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -531,18 +532,24 @@ knitr::kable(ifelse(abs(differences) >= 1, sprintf("%.0f", differences), sprintf
 
 |  | default | default_10 | loggamma | gaussian | pc | half_cauchy | table | uniform |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | 2.2e-07 | -3.7e-08 | -2.5e-07 | 8.8e-08 | 8.1e-08 | -5.7e-08 | 3.9e-09 | -1.3e-07 |
-| fixed effects (sd) | 3.9e-08 | 9.5e-09 | 2.2e-08 | 6.6e-09 | 3.8e-08 | 7.7e-11 | 2.7e-08 | 3.7e-08 |
-| hyperparameters (sd) | 1.8e-07 | 2.0e-07 | 1.2e-07 | 1.9e-07 | 1.1e-07 | 6.3e-08 | 5.4e-08 | 2.1e-07 |
+| log marginal likelihood | 1.1e-05 | 2.1e-06 | -4.3e-06 | 2.8e-06 | -3.6e-06 | 1.1e-04 | 3.9e-06 | 5.2e-06 |
+| fixed effects (sd) | 4.4e-06 | 8.2e-07 | 1.4e-05 | 6.4e-06 | 1.4e-05 | 2.2e-04 | 4.7e-06 | 3.4e-05 |
+| hyperparameters (sd) | 7.0e-05 | 1.5e-05 | 9.2e-06 | 2.8e-05 | 3.6e-05 | 8.3e-04 | 1.6e-05 | 9.7e-05 |
 
-The two builds agree to within $2.1 \times 10^{-7}$ posterior standard
+The two builds agree to within $8.3 \times 10^{-4}$ posterior standard
 deviations, and their log marginal likelihoods to within
-$2.5 \times 10^{-7}$. Fits with the official program plus a single fix
-show that one fix explains all the differences: that of the skewness
-correction of the hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
-which moves the summaries of the hyperparameters and the log marginal
-likelihoods, and through them those of the intercept.
+$1.1 \times 10^{-4}$, both under the half-Cauchy prior. Fits with the
+official program plus a single fix show which fixes explain the
+differences: the fix of the log posterior of the hyperparameters for
+all-Gaussian data, which R-INLA took from an expansion of the likelihood
+whose terms cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+explains nearly all of them; that of the skewness correction of the
+hyperparameters’ standard deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+the rest, about $2 \times 10^{-7}$ posterior standard deviations,
+through the summaries of the hyperparameters and the log marginal
+likelihoods.
 
 ## Summary
 

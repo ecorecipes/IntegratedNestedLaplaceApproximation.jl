@@ -234,9 +234,9 @@ DataFrame(design = strategies, points = [points(epil_fits[n]) for n in strategie
 | Row | design | points | treatment_mean | treatment_sd | log_mlik |   seconds |
 |----:|:-------|-------:|---------------:|-------------:|---------:|----------:|
 |     | String |  Int64 |        Float64 |      Float64 |  Float64 |   Float64 |
-|   1 | grid   |     37 |      -0.335096 |     0.152483 | -658.312 |   1.04662 |
-|   2 | ccd    |      9 |      -0.335235 |     0.152905 | -658.319 |  0.412543 |
-|   3 | eb     |      1 |      -0.334732 |     0.150539 | -658.327 | 0.0812087 |
+|   1 | grid   |     37 |      -0.335096 |     0.152483 | -658.312 |   1.52532 |
+|   2 | ccd    |      9 |      -0.335235 |     0.152905 | -658.319 |   0.44797 |
+|   3 | eb     |      1 |      -0.334732 |     0.150539 | -658.327 | 0.0888871 |
 
 </div>
 
@@ -440,13 +440,14 @@ comparison_table(epil_fits["grid"], fit_epil_compat, "epil_grid")
 | log marginal likelihood | -658.31 | -658.75 | -658.75 | -658.75 |
 
 `INLACompat()` reproduces the forked build bit for bit, here and in this
-vignette’s other fits, except for the integrated log marginal likelihood
-of an explicit CCD, which R-INLA reports as the Gaussian approximation;
-the official build differs mainly in the explicit CCD’s design (see the
-R vignette’s section “Official and forked R-INLA”). The default
-numerics’ log marginal likelihood is 0.44 higher, as R-INLA’s integrated
-estimate carries an offset that depends on its design, and they compute
-the summaries of a marginal from its Gaussian mixture, where R-INLA
+vignette’s other fits, the integrated log marginal likelihood of an
+explicit CCD included, but for $6 \times 10^{-9}$ posterior standard
+deviations in a quantile of the regression with the user’s design; the
+official build differs mainly in the explicit CCD’s design (see the R
+vignette’s section “Official and forked R-INLA”). The default numerics’
+log marginal likelihood is 0.44 higher, as R-INLA’s integrated estimate
+carries an offset that depends on its design, and they compute the
+summaries of a marginal from its Gaussian mixture, where R-INLA
 tabulates it: at $\rho = 0.9$ its tabulation leaves out 0.7% of the mass
 of the marginal of $x_1$, whose standard deviation is 0.0126 in R-INLA
 against 0.0157 here (see [numerics and

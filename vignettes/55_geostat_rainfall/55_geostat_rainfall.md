@@ -299,28 +299,34 @@ log score), the better the model predicts the data:
 
 ``` julia
 DataFrame(model = first.(fits), DIC = [f.dic.dic for f in last.(fits)], WAIC = [f.waic.waic for f in last.(fits)],
-          log_score = [-sum(log, skipmissing(f.cpo.cpo)) for f in last.(fits)])
+          log_score = [-sum(log, skipmissing(f.cpo.cpo)) for f in last.(fits)],
+          CPO_failures = [count(>(0), skipmissing(f.cpo.failure)) for f in last.(fits)])
 ```
 
-<div><div style = "float: left;"><span>4×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+<div><div style = "float: left;"><span>4×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | model              |     DIC |    WAIC | log_score |
-|----:|:-------------------|--------:|--------:|----------:|
-|     | String             | Float64 | Float64 |   Float64 |
-|   1 | longitude (rw1)    | 2537.19 | 2539.29 |   1283.37 |
-|   2 | distance (rw1)     |  2530.6 |  2532.7 |    1283.4 |
-|   3 | distance (linear)  |  2522.1 | 2525.17 |   1279.87 |
-|   4 | distance, no field | 2741.74 | 2742.17 |   1371.08 |
+| Row | model              |     DIC |    WAIC | log_score | CPO_failures |
+|----:|:-------------------|--------:|--------:|----------:|-------------:|
+|     | String             | Float64 | Float64 |   Float64 |        Int64 |
+|   1 | longitude (rw1)    | 2537.19 | 2539.29 |   1282.62 |            8 |
+|   2 | distance (rw1)     |  2530.6 |  2532.7 |   1282.11 |           13 |
+|   3 | distance (linear)  |  2522.1 | 2525.17 |   1278.82 |           10 |
+|   4 | distance, no field | 2741.74 | 2742.17 |   1371.08 |            0 |
 
 </div>
 
 The linear effect of the distance is the best of the four by all three
 criteria: its DIC is 8.5 below that of the random walk on the distance
-and 15 below that of the random walk on longitude, and its log score 3.5
-below both. The random walks’ flexibility does not pay. Without the
-field, the DIC rises by 220 and the log score by 91: the distance alone
-does not account for the spatial variation of rainfall (Krainski et al.
-2019, sec. 2.8.2).
+and 15 below that of the random walk on longitude, and its log score 3.3
+and 3.8 below theirs. The random walks’ flexibility does not pay.
+Without the field, the DIC rises by 220 and the log score by 92: the
+distance alone does not account for the spatial variation of rainfall
+(Krainski et al. 2019, sec. 2.8.2). A few of the CPOs of the models with
+a field, 8 to 13, are flagged as failures, and are those of the Gaussian
+approximation without the observation (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria));
+R-INLA keeps its compact values, and its log scores are 0.6 to 1.4
+higher (see the R vignette).
 
 ### Fixed effects and hyperparameters
 
@@ -581,10 +587,10 @@ last(hurdle_fits[2])
     INLAResult (ExactNumerics, 6 hyperparameters)
 
     Fixed effects:
-     Row │ name         mean      sd        0.025quant  0.5quant  0.975quant  mode ⋯
+     Row │ name         mean     sd        0.025quant  0.5quant  0.975quant  mode  ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ z_intercept  0.155026  0.487318    -0.8001   0.155026     1.11015  0.15 ⋯
-       2 │ y_intercept  2.07952   0.136195     1.81259  2.07952      2.34646  2.07
+       1 │ z_intercept  0.15502  0.487301   -0.800073   0.15502     1.11011  0.155 ⋯
+       2 │ y_intercept  2.07952  0.136195    1.81258    2.07952     2.34646  2.079
                                                                    2 columns omitted
 
     Random effect v: 972 nodes
@@ -596,17 +602,17 @@ last(hurdle_fits[2])
     Hyperparameters:
      Row │ name                               mean      sd        0.025quant  0.5q ⋯
     ─────┼──────────────────────────────────────────────────────────────────────────
-       1 │ Precision-parameter for the Gamm…  1.15497   0.120575   0.933257   1.15 ⋯
-       2 │ Range for xi                       1.85316   0.706262   0.904603   1.70
-       3 │ Stdev for xi                       1.45134   0.280628   0.97936    1.42
-       4 │ Range for v                        0.54088   0.157448   0.304418   0.51
-       5 │ Stdev for v                        0.685023  0.100378   0.505623   0.67 ⋯
-       6 │ Beta for xi_copy                   0.153437  0.107049  -0.0554384  0.15
+       1 │ Precision-parameter for the Gamm…  1.15497   0.120575    0.933256  1.15 ⋯
+       2 │ Range for xi                       1.85315   0.706256    0.904628  1.70
+       3 │ Stdev for xi                       1.45133   0.280622    0.979367  1.42
+       4 │ Range for v                        0.540881  0.157448    0.304413  0.51
+       5 │ Stdev for v                        0.685021  0.100379    0.50562   0.67 ⋯
+       6 │ Beta for xi_copy                   0.153439  0.10705    -0.05544   0.15
                                                                    3 columns omitted
 
-    log marginal likelihood: -1447.4190960440385 (integration), -1447.434411245709 (Gaussian)
-    DIC: 2784.9941645521512 (effective parameters 131.71891035392173)
-    WAIC: 2792.2616574941303 (effective parameters 117.1470569044697)
+    log marginal likelihood: -1447.4190954195005 (integration), -1447.4344125073183 (Gaussian)
+    DIC: 2784.994694244039 (effective parameters 131.71782650885189)
+    WAIC: 2792.2618213583132 (effective parameters 117.1460330562886)
 
 The DIC and the WAIC of each part are the sums of their observations’
 contributions:
@@ -647,15 +653,42 @@ shared.summary_hyperpar[shared.summary_hyperpar.name .== "Beta for xi_copy", ["m
 
 <div><div style = "float: left;"><span>1×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row |     mean |       sd | 0.025quant | 0.975quant |
-|----:|---------:|---------:|-----------:|-----------:|
-|     |  Float64 |  Float64 |    Float64 |    Float64 |
-|   1 | 0.153437 | 0.107049 | -0.0554384 |    0.36418 |
+| Row |     mean |      sd | 0.025quant | 0.975quant |
+|----:|---------:|--------:|-----------:|-----------:|
+|     |  Float64 | Float64 |    Float64 |    Float64 |
+|   1 | 0.153439 | 0.10705 |   -0.05544 |   0.364181 |
 
 </div>
 
 On this day, where it rained says little about how much it rained, once
 the amounts have a spatial pattern of their own.
+
+With the shared field only, the amount’s spatial pattern must come from
+the occurrence’s field:
+
+``` julia
+shared_only = last(hurdle_fits[3])
+shared_only.summary_hyperpar[:, ["name", "mean", "sd", "0.025quant", "0.975quant"]]
+```
+
+<div><div style = "float: left;"><span>4×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+
+| Row | name | mean | sd | 0.025quant | 0.975quant |
+|---:|:---|---:|---:|---:|---:|
+|  | String | Float64 | Float64 | Float64 | Float64 |
+| 1 | Precision-parameter for the Gamma observations\[2\] | 0.887623 | 0.0716747 | 0.755093 | 1.03585 |
+| 2 | Range for xi | 1.30349 | 0.445988 | 0.677536 | 2.39698 |
+| 3 | Stdev for xi | 1.44629 | 0.244364 | 1.02367 | 1.97853 |
+| 4 | Beta for xi_copy | 0.327343 | 0.0775835 | 0.176079 | 0.480194 |
+
+</div>
+
+Without a field of its own, the amount takes the occurrence’s field
+scaled by $\beta$, which is then larger, 0.33, with a 95% credible
+interval from 0.18 to 0.48, and the field’s range is shorter, 1.3°
+against 1.9° in the shared model: the field must now follow the amounts
+as well, and fits them worse than a field of their own, as the DICs
+above show.
 
 ``` julia
 maps = [field_map(shared.summary_random["xi"].mean, "occurrence"), field_map(shared.summary_random["v"].mean, "amount")]
@@ -737,7 +770,7 @@ comparison_table(shared, fit_h_compat, "shared")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| z_intercept | 0.15503 (0.4873) | 0.15609 (0.4914) | 0.15609 (0.4914) | 0.15609 (0.4914) |
+| z_intercept | 0.15502 (0.4873) | 0.15609 (0.4914) | 0.15609 (0.4914) | 0.15609 (0.4914) |
 | y_intercept | 2.0795 (0.1362) | 2.0792 (0.137) | 2.0792 (0.137) | 2.0792 (0.137) |
 | Precision-parameter for the Gamma observations\[2\] | 1.155 (0.1206) | 1.1547 (0.1206) | 1.1547 (0.1206) | 1.1547 (0.1206) |
 | Range for xi | 1.8532 (0.7063) | 1.8514 (0.7076) | 1.8514 (0.7076) | 1.8514 (0.7076) |

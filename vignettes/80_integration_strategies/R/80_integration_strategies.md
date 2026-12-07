@@ -74,7 +74,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -140,7 +141,7 @@ summary(fit_auto)
 ```
 
     Time used:
-        Pre = 1.07, Running = 0.798, Post = 0.0501, Total = 1.91 
+        Pre = 0.965, Running = 0.614, Post = 0.0543, Total = 1.63 
     Random effects:
       Name    Model
         time AR1 model
@@ -234,9 +235,9 @@ data.frame(design = names(epil_fits),
 ```
 
       design points treatment_mean treatment_sd  log_mlik  seconds
-    1   grid     35     -0.3351071    0.1525032 -658.7548 2.297435
-    2    ccd      9     -0.3348989    0.1514243 -658.3275 1.734029
-    3     eb      1     -0.3347321    0.1505384 -660.4531 1.711209
+    1   grid     35     -0.3351071    0.1525032 -658.7548 1.724984
+    2    ccd      9     -0.3348989    0.1514243 -658.3275 1.233881
+    3     eb      1     -0.3347321    0.1505384 -660.4531 1.231638
 
 The treatment effect hardly depends on the design: its posterior mean
 changes in the fourth digit, and its standard deviation by 1.3%, least
@@ -487,7 +488,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -519,14 +520,14 @@ knitr::kable(t(ifelse(is.na(differences), "—",
 
 |  | log marginal likelihood | fixed effects (sd) | x_1 (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|---:|
-| ar1_auto | -4.9e-07 | — | 9.0e-08 | 3.1e-07 |
-| ar1_ccd | 0 | — | 2.4e-01 | 3.1e-07 |
-| ar1_eb | 0 | — | 0 | 3.1e-07 |
-| rho_grid | -6.2e-08 | — | 6.8e-08 | 2.2e-07 |
-| rho_user_0 | 1.4e-07 | — | 2.9e-08 | 4.3e-07 |
-| rho_user_1 | -4.7e-07 | — | 2.8e-08 | 8.2e-07 |
-| regression | 1.3e-07 | 3.7e-09 | — | 3.8e-08 |
-| regression_expert | 0 | 0 | — | 0 |
+| ar1_auto | -1.3e-03 | — | 5.7e-03 | 2.1e-02 |
+| ar1_ccd | -1.3e-02 | — | 2.4e-01 | 2.1e-02 |
+| ar1_eb | -1.3e-02 | — | 1.0e-03 | 2.1e-02 |
+| rho_grid | 7.4e-05 | — | 9.7e-05 | 5.8e-04 |
+| rho_user_0 | -1.4e-04 | — | 1.1e-04 | 2.4e-04 |
+| rho_user_1 | -3.3e-04 | — | 1.2e-04 | 2.8e-04 |
+| regression | 1.9e-07 | 4.2e-08 | — | 1.2e-08 |
+| regression_expert | 1.4e-06 | 0 | — | 2.2e-06 |
 | epil_grid | -1.9e-07 | 4.0e-07 | — | 7.0e-06 |
 | epil_ccd | 0 | 1.6e-02 | — | 7.0e-06 |
 | epil_eb | 0 | 2.4e-08 | — | 7.0e-06 |
@@ -534,7 +535,7 @@ knitr::kable(t(ifelse(is.na(differences), "—",
 | epil_ccdintegrate | -1.9e-07 | 4.0e-07 | — | 7.9e-06 |
 | epil_nearest | -1.9e-07 | 4.0e-07 | — | 5.1e-05 |
 
-The builds differ in three ways, each checked with a build of the
+The builds differ in four ways, each checked with a build of the
 official program with only the fixes in question. With the explicit
 `"ccd"`, the official build neither scales nor weights the design: its
 points lie at radius 1 instead of $1.1\sqrt{m}$, with equal weights,
@@ -542,17 +543,23 @@ which narrows the marginals of the latent field, by 0.24 posterior
 standard deviations for $x_1$ and 0.016 for the Poisson model’s fixed
 effects ([R-INLA bug
 041](https://github.com/ecorecipes/r-inla/tree/fix/041-explicit-ccd-design-unscaled)).
-The other differences are below $6 \times 10^{-5}$ standard deviations.
-R-INLA corrects the standard deviations of the hyperparameters’
-posterior for its skewness by evaluating it on either side of the mode,
-but starts the second evaluation from the latent field of the first
-([R-INLA bug
+The models with Gaussian data, of the AR(1) series and of $\rho$, also
+differ through the log posterior of the hyperparameters for all-Gaussian
+data, which R-INLA took from an expansion of the likelihood whose terms
+cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)):
+by up to 0.021 posterior standard deviations in their hyperparameters,
+and 0.013 in their log marginal likelihoods. The other differences are
+below $6 \times 10^{-5}$ standard deviations. R-INLA corrects the
+standard deviations of the hyperparameters’ posterior for its skewness
+by evaluating it on either side of the mode, but starts the second
+evaluation from the latent field of the first ([R-INLA bug
 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start));
 and the numerical interpolators’ integrals stop at their first estimate
 in the tails ([R-INLA bug
 118](https://github.com/ecorecipes/r-inla/tree/fix/118-ccdintegrate-tail-tolerance)),
 which moves the marginal of `"nearest"` by $2 \times 10^{-5}$ standard
-deviations. With the fixes of these three bugs, the official program
+deviations. With the fixes of these four bugs, the official program
 gives the forked build’s fits to within about $10^{-8}$. Both builds
 report the Gaussian approximation as the integrated log marginal
 likelihood of an explicit `"ccd"`, and both give the integrated estimate

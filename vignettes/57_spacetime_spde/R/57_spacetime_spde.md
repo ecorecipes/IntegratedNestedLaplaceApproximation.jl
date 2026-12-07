@@ -86,7 +86,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times.
+times. TAUCS also avoids the expired evaluation licence of R-INLA’s
+default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -180,7 +181,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 1.23, Running = 5.83, Post = 0.198, Total = 7.25 
+        Pre = 8.49, Running = 9.09, Post = 0.464, Total = 18 
     Fixed effects:
          mean   sd 0.025quant 0.5quant 0.975quant   mode kld
     wA -0.576 0.27     -1.109   -0.576     -0.043 -0.576   0
@@ -693,7 +694,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-8a54227-audit"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -721,23 +722,32 @@ differences <- sapply(names(results), function(k) {
 knitr::kable(ifelse(differences == 0, "0", sprintf("%.1e", differences)), align = "r")
 ```
 
-|                         | simulated | piemonte |  weekly |
-|:------------------------|----------:|---------:|--------:|
-| mesh nodes              |         0 |        0 |       0 |
-| log marginal likelihood |   9.7e-07 |  4.4e-06 | 8.1e-06 |
-| fixed effects (sd)      |   1.2e-08 |  4.1e-07 | 5.5e-07 |
-| hyperparameters (sd)    |   9.5e-07 |  5.5e-06 | 5.3e-06 |
-| fitted values (sd)      |   4.3e-08 |  1.9e-06 | 6.5e-07 |
+|                         | simulated | piemonte |   weekly |
+|:------------------------|----------:|---------:|---------:|
+| mesh nodes              |         0 |        0 |        0 |
+| log marginal likelihood |   1.2e-06 | -3.7e-04 | -1.5e-02 |
+| fixed effects (sd)      |   1.1e-06 |  6.8e-04 |  1.5e-02 |
+| hyperparameters (sd)    |   2.1e-05 |  4.1e-03 |  3.4e-02 |
+| fitted values (sd)      |   4.0e-06 |  1.2e-03 |  1.1e-02 |
 
-Both builds of fmesher give the same meshes, and the fits differ by at
-most $5.5 \times 10^{-6}$ posterior standard deviations. One fix
-explains them. The skewness correction of the hyperparameters’ standard
-deviations starts one of its two evaluations of the posterior of the
-hyperparameters from the latent field that the other left ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program with that fix alone gives the forked build’s fits
-of the simulated field and of the daily model of PM10 to the last digit,
-and the differences of the model with weekly knots are of the same size.
+Both builds of fmesher give the same meshes. The fits differ by up to
+$3.4 \times 10^{-2}$ posterior standard deviations, in the model with
+weekly knots, and by up to 0.015 in its log marginal likelihood. Fits
+with the official program plus single fixes show which fixes explain
+them:
+
+- the fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  explains almost all of them;
+- the fix of the skewness correction of the hyperparameters’ standard
+  deviations, which starts one of its two evaluations of the posterior
+  of the hyperparameters from the latent field that the other left
+  ([R-INLA bug
+  123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)),
+  explains the rest, below $10^{-5}$ posterior standard deviations.
+
 All are far smaller than the posterior uncertainty.
 
 ## Summary

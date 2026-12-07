@@ -82,7 +82,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times.
+times. TAUCS also avoids the expired evaluation licence of R-INLA’s
+default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -485,7 +486,7 @@ summary(fits$mesh5)
 ```
 
     Time used:
-        Pre = 0.741, Running = 0.918, Post = 0.034, Total = 1.69 
+        Pre = 0.828, Running = 0.867, Post = 0.0369, Total = 1.73 
     Fixed effects:
            mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     beta0 9.529 0.717      8.027    9.543     10.951 9.541   0
@@ -684,7 +685,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-d03d4cd"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -708,24 +709,30 @@ knitr::kable(ifelse(differences == 0, "0", ifelse(abs(differences) >= 1, sprintf
                                                   sprintf("%.1e", differences))), align = "r")
 ```
 
-|                         |    mesh1 |   mesh2 |    mesh3 |    mesh4 |   mesh5 |   mesh6 |
-|:------------------------|---------:|--------:|---------:|---------:|--------:|--------:|
-| mesh nodes              |        0 |       0 |        0 |        0 |       0 |       0 |
-| log marginal likelihood | -1.4e-05 | 2.8e-06 | -1.7e-05 | -2.8e-06 | 4.7e-06 | 2.4e-05 |
-| intercept (sd)          |  1.2e-06 | 8.2e-07 |  3.2e-07 |  7.2e-07 | 7.1e-07 | 2.1e-07 |
-| hyperparameters (sd)    |  4.3e-06 | 6.8e-06 |  2.7e-06 |  5.3e-06 | 1.9e-06 | 1.0e-05 |
+|                         |    mesh1 |    mesh2 |   mesh3 |    mesh4 |    mesh5 |    mesh6 |
+|:------------------------|---------:|---------:|--------:|---------:|---------:|---------:|
+| mesh nodes              |        0 |        0 |       0 |        0 |        0 |        0 |
+| log marginal likelihood | -1.9e-05 | -9.2e-05 | 8.4e-04 | -4.2e-05 | -4.4e-05 | -8.6e-05 |
+| intercept (sd)          |  2.9e-05 |  1.2e-04 | 8.4e-04 |  7.4e-05 |  3.2e-05 |  7.7e-04 |
+| hyperparameters (sd)    |  1.3e-04 |  3.1e-04 | 2.7e-03 |  2.3e-04 |  1.4e-04 |  4.3e-03 |
 
 Both builds of fmesher give the same meshes, and the fits differ by at
-most $1.0 \times 10^{-5}$ posterior standard deviations, in mesh6’s
+most $4.3 \times 10^{-3}$ posterior standard deviations, in mesh6’s
 hyperparameters, and the log marginal likelihoods by at most
-$2.4 \times 10^{-5}$. One fix explains them. The skewness correction of
-the hyperparameters’ standard deviations starts one of its two
-evaluations of the posterior of the hyperparameters from the latent
-field that the other left ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-the official program with that fix alone gives the forked build’s fit on
-mesh6 to the last digit, with fmesher’s fixes changing nothing here. All
-the differences are far smaller than the posterior uncertainty.
+$8.4 \times 10^{-4}$, on mesh3. Two fixes explain them. Nearly all come
+from the fix of the log posterior of the hyperparameters for
+all-Gaussian data, which R-INLA took from an expansion of the likelihood
+whose terms cancel ([R-INLA bug
+131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+The rest, up to $10^{-5}$ posterior standard deviations and
+$2.4 \times 10^{-5}$ in the log marginal likelihoods, comes from the fix
+of the skewness correction of the hyperparameters’ standard deviations,
+which starts one of its two evaluations of the posterior of the
+hyperparameters from the latent field that the other left ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+The forked program gives the same fits with the official fmesher, whose
+fixes change nothing here. All the differences are far smaller than the
+posterior uncertainty.
 
 ## Summary
 

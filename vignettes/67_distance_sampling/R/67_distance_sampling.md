@@ -81,7 +81,8 @@ internal online optimisations. These settings make its results
 reproducible: by default it runs in parallel and tunes some of its
 routines by timing them, so that the last digits of its results vary
 from run to run, apart from a tuning step at start-up that R-INLA always
-times. inlabru passes these settings on to R-INLA.
+times. inlabru passes these settings on to R-INLA. TAUCS also avoids the
+expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -249,14 +250,16 @@ length(fit$bru_iinla$states)
 ### The detection function
 
 `predict` samples the posterior jointly and summarises an expression of
-the components; its sampler takes its own seed, `seed`, besides R’s.
-Here it gives the detection function, and its average over the strip out
-to 8 km, the probability of seeing a group somewhere in the strip:
+the components; its sampler takes its own seed, `seed`, besides R’s,
+which `set.seed` sets immediately before each call. Here it gives the
+detection function, and its average over the strip out to 8 km, the
+probability of seeing a group somewhere in the strip:
 
 ``` r
 set.seed(20261212)
 distances <- data.frame(distance = seq(0, 8, length.out = 81))
 detection <- predict(fit, distances, ~ hn(distance, sigma), n.samples = 1000, seed = 20261212L)
+set.seed(20261213)
 average <- predict(fit, distances, ~ mean(hn(distance, sigma)), n.samples = 1000, seed = 20261213L)
 round(unlist(average[c("mean", "sd", "q0.025", "q0.975")]), 3)
 ```
@@ -292,6 +295,7 @@ probability 0.70, with a 95% credible interval from 0.48 to 0.86.
 
 ``` r
 pixels <- fm_pixels(mesh, dims = c(200, 100), mask = region)
+set.seed(20261214)
 density <- predict(fit, pixels, ~ exp(field + Intercept), n.samples = 1000, seed = 20261214L)
 xy <- st_coordinates(density)
 ggplot() +
@@ -327,25 +331,26 @@ dolphins $\Lambda \exp(\beta_S)$:
 
 ``` r
 ips <- fm_int(mesh, region)
-summaries <- function(p) unlist(p[c("mean", "sd", "q0.025", "q0.975")])
+summaries <- function(data, formula, seed) {
+    set.seed(seed)
+    p <- predict(fit, data, formula, n.samples = 1000, seed = seed)
+    unlist(p[c("mean", "sd", "q0.025", "q0.975")])
+}
 abundance <- rbind(
-    groups = summaries(predict(fit, ips, ~ sum(weight * exp(field + Intercept)), n.samples = 1000,
-                               seed = 20261215L)),
-    "mean group size" = summaries(predict(fit, data.frame(one = 1), ~ exp(group_size), n.samples = 1000,
-                                          seed = 20261216L)),
-    dolphins = summaries(predict(fit, ips, ~ sum(weight * exp(field + Intercept + group_size)),
-                                 n.samples = 1000, seed = 20261217L)))
+    groups = summaries(ips, ~ sum(weight * exp(field + Intercept)), 20261215L),
+    "mean group size" = summaries(data.frame(one = 1), ~ exp(group_size), 20261216L),
+    dolphins = summaries(ips, ~ sum(weight * exp(field + Intercept + group_size)), 20261217L))
 round(abundance, 1)
 ```
 
                        mean     sd  q0.025  q0.975
-    groups            248.8   52.5   158.6   372.7
-    mean group size   100.3   12.2    79.2   126.1
-    dolphins        24593.0 6119.1 15042.5 37917.5
+    groups            248.6   52.9   159.9   372.7
+    mean group size   100.3   12.1    78.8   126.1
+    dolphins        24570.2 6033.8 15034.1 37281.3
 
-The region holds about 249 groups, with a 95% credible interval from 159
+The region holds about 249 groups, with a 95% credible interval from 160
 to 373, and, with a mean group size of 100, from 79 to 126, about 24,600
-dolphins, from 15,000 to 37,900. The groups seen may be larger than
+dolphins, from 15,000 to 37,300. The groups seen may be larger than
 groups in general, as large groups can be seen from further away; the
 model of their sizes ignores this.
 
@@ -470,7 +475,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

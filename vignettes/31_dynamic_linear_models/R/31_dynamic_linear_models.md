@@ -73,7 +73,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -148,7 +149,7 @@ summary(fit_level)
 ```
 
     Time used:
-        Pre = 0.818, Running = 0.731, Post = 0.0909, Total = 1.64 
+        Pre = 0.602, Running = 0.576, Post = 0.0233, Total = 1.2 
     Random effects:
       Name    Model
         t RW1 model
@@ -463,7 +464,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -490,14 +491,14 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 
 |            | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:-----------|------------------------:|-------------------:|---------------------:|
-| level      |                -6.2e-07 |                  — |              4.9e-07 |
-| ar2        |                 9.1e+10 |            9.1e-03 |              6.9e-02 |
-| ou         |                -1.0e-06 |            1.7e-08 |              6.6e-07 |
-| musa_rw1   |                -4.9e-06 |                  — |              7.1e-06 |
-| musa_drift |                -2.4e-06 |            6.6e-06 |              1.6e+02 |
-| musa_rw2   |                 1.5e-05 |                  — |              1.4e-05 |
-| musa_ar1   |                 5.2e-06 |            4.5e-07 |              7.3e-06 |
-| musa_ar2   |                 1.6e+00 |            3.6e-02 |              2.2e-01 |
+| level      |                -3.6e-06 |                  — |              1.3e-05 |
+| ar2        |                 9.1e+10 |            8.8e-03 |              6.9e-02 |
+| ou         |                -4.1e-06 |            6.0e-06 |              8.3e-05 |
+| musa_rw1   |                 2.9e-05 |                  — |              1.7e-03 |
+| musa_drift |                -1.2e-02 |            8.4e-03 |              1.6e+02 |
+| musa_rw2   |                 1.4e-03 |                  — |              4.7e-02 |
+| musa_ar1   |                 1.0e-03 |            1.4e-03 |              5.2e-03 |
+| musa_ar2   |                 1.2e+00 |            1.6e-02 |              3.5e-01 |
 
 Refits with the official program plus one fix, or of variants of the
 models, name the fixes behind the differences:
@@ -513,20 +514,33 @@ models, name the fixes behind the differences:
   deviations.
 - The AR(2) model of the Musa data, with R-INLA’s default PC priors on
   the partial autocorrelations: its log marginal likelihood differs by
-  1.6. With normal priors on the partial autocorrelations instead, the
-  builds differ only in the last digits, which places the difference in
-  the default prior, whose density the official build evaluates without
-  a factor of $\frac{1}{2}$ ([R-INLA bug
+  1.2. With normal priors on the partial autocorrelations instead, the
+  builds differ by less than $4 \times 10^{-3}$ posterior standard
+  deviations, which places most of the difference in the default prior,
+  whose density the official build evaluates without a factor of
+  $\frac{1}{2}$ ([R-INLA bug
   028](https://github.com/ecorecipes/r-inla/tree/fix/028-pc-cor0-missing-half)).
 - The random walk with drift: the official build’s posterior of the
   state precision depends on whether DIC or WAIC are computed ([R-INLA
   bug
   042](https://github.com/ecorecipes/r-inla/tree/fix/042-hyperpar-marginals-depend-on-dic)).
-  Its posterior median is about 5,700 with them and 35 without, which is
-  the forked build’s in both cases; without them, the two builds agree
-  to the last digits.
-- The other differences, below 2e-5, come from the skewness correction
-  of the hyperparameters’ standard deviations ([R-INLA bug
+  Its posterior median is about 5,700 with them and 35 without; the
+  forked build’s is 36 in both cases.
+- The fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  moves every fit: by up to 0.47 posterior standard deviations, and 0.42
+  in the log marginal likelihood, in the Musa AR(2) model, whose
+  optimiser’s path is sensitive to it; by up to 0.05 in the other models
+  of the Musa data; and by up to about $10^{-3}$ in the simulated
+  series. It accounts for nearly all the differences of the local level,
+  the OU model and the Musa data’s random walks and AR(1) model, and for
+  those that remain in the variants above, such as the 1% between the
+  builds’ medians of the drift model’s state precision.
+- The other differences, below $2 \times 10^{-5}$, come from the
+  skewness correction of the hyperparameters’ standard deviations
+  ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 
 ## Summary

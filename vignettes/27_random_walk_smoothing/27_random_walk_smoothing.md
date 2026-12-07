@@ -596,8 +596,8 @@ comparison_table(fit_grid, fit_grid_compat, "grid")
 does for the vignette’s other ten models, including the unscaled RW2 of
 $x$, where R-INLA’s optimiser reaches the fit and that of the default
 numerics stops at the local mode. The official build differs from the
-forked one by at most $7 \times 10^{-8}$ posterior standard deviations,
-except in the unscaled fit of $x/10$, through the two fixes that the R
+forked one by at most $3 \times 10^{-5}$ posterior standard deviations,
+except in the unscaled fit of $x/10$, through the fixes that the R
 vignette’s section “Official and forked R-INLA” names. The default
 numerics differ from R-INLA by up to $3 \times 10^{-2}$ posterior
 standard deviations in these fits, and their log marginal likelihoods

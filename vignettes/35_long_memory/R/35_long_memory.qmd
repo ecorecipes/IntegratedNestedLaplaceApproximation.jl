@@ -71,9 +71,11 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing them,
-so the last digits of its results vary from run to run.
+so the last digits of its results vary from run to run. TAUCS also avoids
+the expired evaluation licence of R-INLA's default solver.
 
 ```{r}
+#| cache: false
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
 ```
 
@@ -389,13 +391,19 @@ differences <- sapply(names(official_fits), function(k) {
 knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), align = "r")
 ```
 
-The differences are below 3e-4 in the log marginal likelihoods and
-1e-4 posterior standard deviations. Refits with the official program
-plus one fix show that they all come from the skewness correction of
-the hyperparameters' standard deviations
-([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)):
-for the models of the Nile's minima, the official program with that fix
-alone reproduces the forked one.
+The differences are below 0.04 in the log marginal likelihoods and
+$5 \times 10^{-3}$ posterior standard deviations, except in the fGn model
+of the temperatures, whose $H$ lies at the edge of its range, 0.998:
+there they reach 0.74 posterior standard deviations, and 0.38 in the log
+marginal likelihood. Refits with the official program plus one fix show
+that nearly all come from the fix of the log posterior of the
+hyperparameters for all-Gaussian data, which R-INLA took from an
+expansion of the likelihood whose terms cancel
+([R-INLA bug 131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+and the rest, below $10^{-4}$ posterior standard deviations and
+$3 \times 10^{-4}$ in the log marginal likelihoods, from the skewness
+correction of the hyperparameters' standard deviations
+([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 
 ## Summary
 

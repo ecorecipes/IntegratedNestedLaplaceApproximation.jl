@@ -448,21 +448,21 @@ comparison_table(fit, fit_compat, "default")
 |:---|---:|---:|---:|---:|
 | (Intercept) | 3.0293 (0.2112) | 3.0293 (0.2012) | 3.0293 (0.2012) | 3.0293 (0.2012) |
 | Precision for the Gaussian observations | 13.565 (5.385) | 13.565 (5.386) | 13.565 (5.386) | 13.565 (5.386) |
-| Precision for site | 18.117 (18.77) | 18.125 (18.82) | 18.125 (18.82) | 18.125 (18.82) |
+| Precision for site | 18.117 (18.77) | 18.124 (18.82) | 18.125 (18.82) | 18.124 (18.82) |
 | log marginal likelihood | -20.59 | -21.05 | -21.05 | -21.05 |
 
 `INLACompat()` reproduces the forked build’s results, and the official
-build differs from it only in the last digits; the R vignette’s section
-“Official and forked R-INLA” names the fix behind that. The default
-numerics agree with R-INLA on the means and standard deviations of the
-hyperparameters to within 0.003 posterior standard deviations, but give
-the intercept a posterior standard deviation 5% larger, 0.211 against
-0.201: the intercept’s uncertainty grows quickly with that of the site
-effects, whose posterior has a long upper tail, and the two integrate
-over the hyperparameters differently. Their log marginal likelihood is
-0.46 higher, as R-INLA’s estimate includes an offset that depends on its
-integration design; the two Gaussian estimates agree to 0.001 (see
-[numerics and
+build differs from it by up to $7 \times 10^{-5}$ posterior standard
+deviations; the R vignette’s section “Official and forked R-INLA” names
+the fixes behind that. The default numerics agree with R-INLA on the
+means and standard deviations of the hyperparameters to within 0.003
+posterior standard deviations, but give the intercept a posterior
+standard deviation 5% larger, 0.211 against 0.201: the intercept’s
+uncertainty grows quickly with that of the site effects, whose posterior
+has a long upper tail, and the two integrate over the hyperparameters
+differently. Their log marginal likelihood is 0.46 higher, as R-INLA’s
+estimate includes an offset that depends on its integration design; the
+two Gaussian estimates agree to 0.001 (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

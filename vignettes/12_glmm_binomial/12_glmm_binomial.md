@@ -132,7 +132,7 @@ formula = @inlaformula(r ~ x1 * x2 + f(plate, IID()))
 fit = inla(formula, seeds; family = Binomial(), Ntrials = :n, dic = true, waic = true)
 ```
 
-    INLAResult (ExactNumerics, 1 hyperparameters)
+    INLAResult (ExactNumerics, 1 hyperparameter)
 
     Fixed effects:
      Row │ name         mean       sd        0.025quant  0.5quant   0.975quant  mo ⋯

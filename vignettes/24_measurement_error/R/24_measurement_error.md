@@ -89,7 +89,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -267,7 +268,7 @@ summary(fit_mec)
 ```
 
     Time used:
-        Pre = 0.563, Running = 0.639, Post = 0.0348, Total = 1.24 
+        Pre = 0.518, Running = 0.611, Post = 0.057, Total = 1.19 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode kld
     (Intercept) 1.119 0.422       0.29    1.119      1.949 1.119   0
@@ -491,7 +492,7 @@ summary(fit_fram)
 ```
 
     Time used:
-        Pre = 0.887, Running = 1.77, Post = 0.237, Total = 2.9 
+        Pre = 0.612, Running = 1.72, Post = 0.236, Total = 2.57 
     Fixed effects:
                    mean    sd 0.025quant 0.5quant 0.975quant    mode kld
     beta0       -14.623 2.061    -18.413  -14.666    -10.743 -14.639   0
@@ -573,7 +574,7 @@ summary(fit_meb)
 ```
 
     Time used:
-        Pre = 0.496, Running = 0.743, Post = 0.0323, Total = 1.27 
+        Pre = 0.494, Running = 0.673, Post = 0.0307, Total = 1.2 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -4.900 1.384     -7.562   -5.052     -2.371 -5.215   0
@@ -727,7 +728,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-0a32e95"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -754,31 +755,38 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| naive | 7.8e-06 | 2.1e-07 | 1.6e-06 |
-| mec | -1.9e-06 | 2.7e-08 | 2.2e-06 |
-| copy | 1.5e-05 | 5.2e-07 | 3.2e-06 |
+| naive | -6.6e-07 | 3.5e-07 | 4.2e-07 |
+| mec | 5.1e-05 | 1.5e-05 | 2.1e-04 |
+| copy | -1.3e-03 | 4.2e-04 | 6.9e-03 |
 | framingham_naive | 0 | 2.8e-05 | — |
 | framingham | 1.5e-04 | 5.8e-04 | 3.2e-05 |
 | bronch_naive | 0 | 5.9e-06 | — |
 | meb | 1.5e-07 | 3.0e-05 | 6.7e-08 |
 | berkson | 9.1e-07 | 1.5e-05 | 5.6e-06 |
 
-The differences are tiny, at most 6e-4 posterior standard deviations.
-Refits with the official program plus one fix show that two fixes
+The differences are small, at most $6.9 \times 10^{-3}$ posterior
+standard deviations, in the hyperparameters of the model with the copy.
+Refits with the official program plus one fix show that three fixes
 explain them:
 
+- The fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  accounts for nearly all the differences of the three Gaussian models
+  of the simulated data.
 - The fix of the skewness correction of the hyperparameters’ standard
   deviations ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-  accounts for all the differences of the three Gaussian models of the
-  simulated data, and for those of the hyperparameters, the marginal
-  likelihoods and the outcome models’ intercepts of the joint models.
+  accounts for the rest of those, and for those of the hyperparameters,
+  the marginal likelihoods and the outcome models’ intercepts of the
+  joint models.
 - The fix of the units of R-INLA’s variational Bayes correction of the
   means (van Niekerk and Rue 2024) ([R-INLA bug
   122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
   accounts for the other differences of the fixed effects of the
-  logistic models. The largest, 6e-4 posterior standard deviations, is
-  that of the effect of age in the Framingham exposure model.
+  logistic models, the largest $6 \times 10^{-4}$ posterior standard
+  deviations, in the effect of age in the Framingham exposure model.
 
 ## Summary
 

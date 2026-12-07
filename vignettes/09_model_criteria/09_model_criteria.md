@@ -165,9 +165,9 @@ fit = inla(full, epil; family = Poisson(), criteria...)
        2 │ Precision for rand  8.20258  1.97984     5.02587   7.96347    12.7351
                                                                     1 column omitted
 
-    log marginal likelihood: -658.3121909957724 (integration), -658.3275145358418 (Gaussian)
-    DIC: 1162.4966541799972 (effective parameters 121.6505529799141)
-    WAIC: 1154.8680998648715 (effective parameters 86.78158724907988)
+    log marginal likelihood: -658.3121909957703 (integration), -658.3275145358243 (Gaussian)
+    DIC: 1162.4966541799927 (effective parameters 121.65055297991148)
+    WAIC: 1154.8680998648645 (effective parameters 86.78158724907661)
 
 ## Results
 
@@ -256,7 +256,7 @@ $p_D$, and WAIC with its $p_W$:
 (mlik = fit.mlik.integration, DIC = fit.dic.dic, p_D = fit.dic.p_eff, WAIC = fit.waic.waic, p_W = fit.waic.p_eff)
 ```
 
-    (mlik = -658.3121909957724, DIC = 1162.4966541799972, p_D = 121.6505529799141, WAIC = 1154.8680998648715, p_W = 86.78158724907988)
+    (mlik = -658.3121909957703, DIC = 1162.4966541799927, p_D = 121.65055297991148, WAIC = 1154.8680998648645, p_W = 86.78158724907661)
 
 The model has 6 fixed effects, 59 patient effects and 236 observation
 effects, but the data determine far fewer: $p_D$ is about 122 and $p_W$
@@ -273,7 +273,7 @@ epil.pit = fit.cpo.pit
 (log_score = -sum(log, fit.cpo.cpo), failures = count(>(0), fit.cpo.failure))
 ```
 
-    (log_score = 1358.8350998980015, failures = 160)
+    (log_score = 612.8411281773872, failures = 234)
 
 ``` julia
 first(sort(epil[:, [:Ind, :y, :Base, :cpo, :pit]], :cpo), 5)
@@ -284,17 +284,22 @@ first(sort(epil[:, [:Ind, :y, :Base, :cpo, :pit]], :cpo), 5)
 | Row |   Ind |     y |  Base |        cpo |        pit |
 |----:|------:|------:|------:|-----------:|-----------:|
 |     | Int64 | Int64 | Int64 |   Float64? |   Float64? |
-|   1 |    56 |     1 |    22 | 5.69853e-6 | 6.49805e-6 |
-|   2 |    25 |    18 |    55 | 7.88547e-6 |  1.7159e-5 |
-|   3 |     8 |    12 |    52 |  1.3366e-5 | 2.86477e-5 |
-|   4 |    53 |    11 |    56 |  1.4216e-5 | 3.16175e-5 |
-|   5 |    15 |    10 |    87 | 1.58788e-5 | 3.52082e-5 |
+|   1 |    25 |    76 |    55 | 8.60854e-5 |   0.165035 |
+|   2 |    56 |     1 |    22 | 0.00226331 | 0.00271113 |
+|   3 |    56 |    23 |    22 | 0.00252276 |   0.884012 |
+|   4 |    39 |    18 |    41 | 0.00334777 |   0.950677 |
+|   5 |     8 |    40 |    52 | 0.00424156 |   0.796112 |
 
 </div>
 
-The fit flags 160 of the 236 CPOs as failures, values that it could not
-compute reliably, so neither these small CPOs nor the logarithmic score
-can be trusted.
+The fit flags 234 of the 236 CPOs as failures, values that it could not
+compute reliably from the fit to all the data: where the leave-one-out
+density fails, as R-INLA flags it, and where the regularisation of its
+division by the likelihood shapes it. These take the CPO and PIT of the
+Gaussian approximation without the observation instead (see [model
+criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
+R-INLA flags 160 of them and keeps their values, whose logarithmic score
+is 1359 (see the R vignette).
 
 ## Refitting the CPOs
 
@@ -316,10 +321,10 @@ refit = refit_cpo(fit; force = true)
 (log_score = -sum(log, refit.cpo.cpo), failures = count(>(0), refit.cpo.failure))
 ```
 
-    (log_score = 615.5478278506014, failures = 0)
+    (log_score = 615.5478278506018, failures = 0)
 
-The refitted CPOs of the five observations above are hundreds to
-thousands of times larger:
+The refits give the five observations above CPOs between 0.47 and 0.99
+times the Gaussian approximation’s:
 
 ``` julia
 epil.cpo_refit = refit.cpo.cpo
@@ -331,28 +336,27 @@ first(sort(epil[:, [:Ind, :y, :Base, :cpo, :cpo_refit]], :cpo), 5)
 | Row |   Ind |     y |  Base |        cpo |  cpo_refit |
 |----:|------:|------:|------:|-----------:|-----------:|
 |     | Int64 | Int64 | Int64 |   Float64? |   Float64? |
-|   1 |    56 |     1 |    22 | 5.69853e-6 | 0.00223323 |
-|   2 |    25 |    18 |    55 | 7.88547e-6 |  0.0211405 |
-|   3 |     8 |    12 |    52 |  1.3366e-5 |    0.03027 |
-|   4 |    53 |    11 |    56 |  1.4216e-5 |  0.0434795 |
-|   5 |    15 |    10 |    87 | 1.58788e-5 |  0.0447776 |
+|   1 |    25 |    76 |    55 | 8.60854e-5 | 7.01095e-5 |
+|   2 |    56 |     1 |    22 | 0.00226331 | 0.00223323 |
+|   3 |    56 |    23 |    22 | 0.00252276 | 0.00182252 |
+|   4 |    39 |    18 |    41 | 0.00334777 | 0.00158489 |
+|   5 |     8 |    40 |    52 | 0.00424156 | 0.00386719 |
 
 </div>
 
-The flags do not catch every poor value: the CPOs that were not flagged
-change too, by the factors in this range:
+The two CPOs that were not flagged change by the factors in this range:
 
 ``` julia
 flagged = fit.cpo.failure .> 0
 extrema(refit.cpo.cpo[.!flagged] ./ fit.cpo.cpo[.!flagged])
 ```
 
-    (0.027251998588892816, 3058.4847570665615)
+    (0.8987344694552547, 0.9217203620411023)
 
-Some of the CPOs that were not flagged fall by a factor of up to about
-36, and others rise by a factor of up to about 3000. The refits remove
-the failures, and the logarithmic score falls from 1359 to 616. From
-here on, the CPO and PIT values of this model are the refitted ones.
+They fall by about 10%. The refits remove the failures, and change the
+logarithmic score little, from 613 to 616: the Gaussian approximation’s
+CPOs are close to the refits’. From here on, the CPO and PIT values of
+this model are the refitted ones.
 
 ## Calibration
 
@@ -412,53 +416,59 @@ hcat(DataFrame(model = ["Poisson, patient effect", "Poisson, patient and observa
 | Row | model | mlik | DIC | WAIC | log_score |
 |---:|:---|---:|---:|---:|---:|
 |  | String | Float64 | Float64 | Float64 | Float64 |
-| 1 | Poisson, patient effect | -696.889 | 1260.83 | 1388.32 | 666.198 |
+| 1 | Poisson, patient effect | -696.889 | 1260.83 | 1388.32 | 668.853 |
 | 2 | Poisson, patient and observation effects | -658.312 | 1162.5 | 1154.87 | 615.548 |
-| 3 | negative binomial, patient effect | -658.68 | 1224.08 | 1225.18 | 615.371 |
+| 3 | negative binomial, patient effect | -658.68 | 1224.08 | 1225.18 | 615.211 |
 
 </div>
 
 Every criterion ranks the Poisson model with the patient effect alone
 last. The other two are close by their marginal likelihoods, which
 differ by 0.4 (a Bayes factor of about 1.4), and by their logarithmic
-scores, which differ by less than 0.2, but DIC and WAIC favour the
-observation effect by about 60 and 70. These two do not compare like
-with like. The observation effects are part of the Poisson model’s
-latent field, so its DIC and WAIC measure how well it predicts each
-count given that count’s own effect, while the negative binomial
-likelihood averages over the overdispersion (Millar 2009). The refitted
-CPOs integrate each count’s own effect out, as the negative binomial
-likelihood does, and so compare the two fairly.
+scores, which differ by 0.3, but DIC and WAIC favour the observation
+effect by about 60 and 70. These two do not compare like with like. The
+observation effects are part of the Poisson model’s latent field, so its
+DIC and WAIC measure how well it predicts each count given that count’s
+own effect, while the negative binomial likelihood averages over the
+overdispersion (Millar 2009). The refitted CPOs integrate each count’s
+own effect out, as the negative binomial likelihood does, and so compare
+the two fairly.
 
 Gómez-Rubio (2020, sec. 2.4.5) compares two models of the SIDS counts in
 the same way: a Poisson model with the expected deaths as offset and the
 proportion of non-white births as covariate, without and with an iid
-effect of the county:
+effect of the county, whose CPOs are also refitted:
 
 ``` julia
-sids_fits = [inla(@inlaformula(deaths ~ nonwhite_prop), sids; family = Poisson(), E = :expected, criteria...),
-             inla(@inlaformula(deaths ~ nonwhite_prop + f(id, IID())), sids; family = Poisson(), E = :expected,
-                  criteria...)]
-hcat(DataFrame(model = ["Poisson", "Poisson, county effect"]), compare(sids_fits))
+sids_poisson = inla(@inlaformula(deaths ~ nonwhite_prop), sids; family = Poisson(), E = :expected,
+                    criteria...)
+sids_county = inla(@inlaformula(deaths ~ nonwhite_prop + f(id, IID())), sids; family = Poisson(),
+                   E = :expected, criteria...)
+sids_refit = refit_cpo(sids_county; force = true)
+models = ["Poisson", "Poisson, county effect", "Poisson, county effect, refitted CPOs"]
+hcat(DataFrame(model = models), compare([sids_poisson, sids_county, sids_refit]))
 ```
 
-<div><div style = "float: left;"><span>2×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
+<div><div style = "float: left;"><span>3×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;">
 
-| Row | model                  |     mlik |     DIC |    WAIC | log_score |
-|----:|:-----------------------|---------:|--------:|--------:|----------:|
-|     | String                 |  Float64 | Float64 | Float64 |   Float64 |
-|   1 | Poisson                | -226.126 | 441.622 | 442.761 |   221.393 |
-|   2 | Poisson, county effect | -227.492 | 430.932 | 437.181 |   224.698 |
+| Row | model                                 |     mlik |     DIC |    WAIC | log_score |
+|----:|:--------------------------------------|---------:|--------:|--------:|----------:|
+|     | String                                |  Float64 | Float64 | Float64 |   Float64 |
+|   1 | Poisson                               | -226.126 | 441.622 | 442.761 |   221.393 |
+|   2 | Poisson, county effect                | -227.492 | 430.932 | 437.181 |   219.535 |
+|   3 | Poisson, county effect, refitted CPOs | -227.492 | 430.932 | 437.181 |   224.521 |
 
 </div>
 
 Here the criteria disagree. DIC and WAIC favour the county effect, as
 they favoured the observation effect of the seizure counts; with one
-count per county, it too is an effect per observation. The marginal
-likelihood favours the model without it, by a Bayes factor of about 4,
-and so does the logarithmic score. Gómez-Rubio (2020), with an earlier
-version of R-INLA, finds smaller differences in DIC and WAIC, and
-prefers the simpler model.
+count per county, it too is an effect per observation, and its compact
+CPOs are unreliable: ten are flagged, and some that are not are up to
+three times larger than the refits’. The marginal likelihood favours the
+model without it, by a Bayes factor of about 4, and so does the
+logarithmic score of the refitted CPOs, while that of the compact ones
+favours it. Gómez-Rubio (2020), with an earlier version of R-INLA, finds
+smaller differences in DIC and WAIC, and prefers the simpler model.
 
 ## Comparison with R-INLA
 

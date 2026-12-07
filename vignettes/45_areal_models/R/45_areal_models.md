@@ -79,7 +79,8 @@ library(sf)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -179,7 +180,7 @@ summary(fit_bym2)
 ```
 
     Time used:
-        Pre = 1.52, Running = 0.961, Post = 0.0683, Total = 2.55 
+        Pre = 1.54, Running = 1.12, Post = 0.102, Total = 2.76 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  3.519 0.159      3.207    3.519      3.832  3.519   0
@@ -289,7 +290,9 @@ on the log scale, and $\phi \approx 0.9$: most of its variance is
 spatial. The precision of the Gaussian noise is poorly determined, with
 a 95% credible interval from about 160 to tens of thousands: the noise
 and the BYM2 effect’s unstructured part, both independent for each
-tract, are hard to tell apart.
+tract, are hard to tell apart. Its posterior keeps the long tail of its
+PC prior, under which the precision has no finite mean, so that its
+posterior mean and standard deviation tell little.
 
 ### The spatial effect
 
@@ -374,16 +377,22 @@ Independent effects add nothing to the regression: with a Gaussian
 response, they are a second noise, and the two precisions share the same
 posterior. Every spatial model improves on the regression by far, LPML
 by 200 to 280. DIC, WAIC and LPML favour BYM and BYM2, the marginal
-likelihood the proper CAR and Leroux’s model. The official build’s
-marginal likelihoods of BYM and BYM2 are too large by about 464, through
-a constant that it leaves out (see the section “Official and forked
-R-INLA”); corrected, they are about $-29$ and $-30$, close to the
-intrinsic CAR’s, so that all three models with an intrinsic CAR have
-marginal likelihoods about 195 below those of the proper models. With
-the spatial effects, the coefficient of $\text{NOX}^2$ shrinks from
-$-0.54$ to about $-0.19$: pollution is itself spatial, and part of its
-effect goes to the spatial effect, an instance of spatial confounding
-(see the [spatial confounding
+likelihood the proper CAR and Leroux’s model. The spatial models’ CPOs
+are too large, though: with noise so small against the tracts’ own
+effects, the compact CPO, which divides the predictor’s marginal by the
+likelihood, is unreliable, and R-INLA does not flag it. The Julia
+vignette flags these CPOs and takes the Gaussian approximation’s values
+without the observation, which refits confirm: its LPMLs of the spatial
+models are 326 to 332, those of the CAR models a little above BYM’s and
+BYM2’s. The official build’s marginal likelihoods of BYM and BYM2 are
+too large by about 464, through a constant that it leaves out (see the
+section “Official and forked R-INLA”); corrected, they are about $-29$
+and $-30$, close to the intrinsic CAR’s, so that all three models with
+an intrinsic CAR have marginal likelihoods about 195 below those of the
+proper models. With the spatial effects, the coefficient of
+$\text{NOX}^2$ shrinks from $-0.54$ to about $-0.19$: pollution is
+itself spatial, and part of its effect goes to the spatial effect, an
+instance of spatial confounding (see the [spatial confounding
 vignette](../../47_spatial_confounding/R/47_spatial_confounding.qmd)).
 
 ``` r
@@ -603,7 +612,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-80a32a9"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -628,19 +637,20 @@ knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), ali
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| none | -3.1e-06 | 1.6e-08 | 3.4e-07 |
-| iid | -3.3e-07 | 4.8e-08 | 2.4e-08 |
-| besag | 3.0e-07 | 1.0e-07 | 3.9e-06 |
-| besagproper | -2.7e-06 | 1.9e-07 | 5.0e-06 |
-| leroux | -4.8e-06 | 2.0e-07 | 3.7e-06 |
-| bym | 4.6e+02 | 1.6e-04 | 4.3e-02 |
-| bym2 | 4.6e+02 | 1.2e-03 | 2.2e-01 |
-| wheat_none | -3.0e-06 | 2.4e-08 | 1.2e-06 |
-| wheat_rw2d | -3.0e-06 | 1.1e-07 | 3.0e-06 |
-| wheat_matern2d | 7.7e-07 | 2.2e-07 | 4.4e-07 |
+| none | -7.1e-06 | 3.4e-07 | 1.6e-07 |
+| iid | -1.3e-02 | 2.9e-04 | 1.8e-02 |
+| besag | 2.5e-04 | 2.7e-05 | 1.4e-03 |
+| besagproper | -1.8e-02 | 1.4e-02 | 1.9e-01 |
+| leroux | -2.8e-04 | 3.2e-04 | 4.9e-04 |
+| bym | 4.6e+02 | 1.8e-04 | 4.6e-02 |
+| bym2 | 4.6e+02 | 3.1e-04 | 8.7e-01 |
+| wheat_none | -1.3e-05 | 4.3e-07 | 2.0e-07 |
+| wheat_rw2d | 5.5e-05 | 7.1e-06 | 2.7e-04 |
+| wheat_matern2d | 8.7e-04 | 1.9e-04 | 8.8e-03 |
 
-Most differences are below 1e-5. Those of BYM and BYM2 have known
-causes:
+The fits without spatial effects agree to within $2 \times 10^{-5}$. The
+other differences have known causes, which fits with the forked program
+without its latest fixes show:
 
 - Their log marginal likelihoods are too large by about 464 in the
   official build, which leaves part of the Gaussian normalising constant
@@ -653,9 +663,20 @@ causes:
   036](https://github.com/ecorecipes/r-inla/tree/fix/036-bym2-rw2diid-normalising-constant)).
 - The constant does not change the posterior, but R-INLA’s optimiser
   compares values that include it, rounded differently, and so stops at
-  a slightly different mode. For BYM2, whose noise precision has a long
-  tail, that moves the summaries of the hyperparameters by up to 0.22
-  posterior standard deviations.
+  a slightly different mode. That moves the summaries of BYM’s
+  hyperparameters by 0.04 posterior standard deviations, and BYM2’s by
+  0.22.
+- The fix of the log posterior of the hyperparameters for all-Gaussian
+  data, which R-INLA took from an expansion of the likelihood whose
+  terms cancel ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)),
+  explains the rest, up to 0.04 in the log marginal likelihoods. It
+  moves the point where the search for the mode stops, and with it the
+  summaries of the hyperparameters: by up to 0.02 posterior standard
+  deviations in most models, 0.19 in the proper CAR’s $d$, and 0.84 in
+  BYM2’s noise precision, whose posterior mean and standard deviation
+  are infinite in theory (see above), and depend on how far the
+  integration reaches.
 
 ## Summary
 

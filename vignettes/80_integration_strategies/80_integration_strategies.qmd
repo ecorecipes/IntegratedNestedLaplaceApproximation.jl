@@ -318,16 +318,17 @@ comparison_table(epil_fits["grid"], fit_epil_compat, "epil_grid")
 ```
 
 `INLACompat()` reproduces the forked build bit for bit, here and in this
-vignette's other fits, except for the integrated log marginal likelihood
-of an explicit CCD, which R-INLA reports as the Gaussian approximation;
-the official build differs mainly in the explicit CCD's design (see the
-R vignette's section "Official and forked R-INLA"). The default
-numerics' log marginal likelihood is 0.44 higher, as R-INLA's integrated
-estimate carries an offset that depends on its design, and they compute
-the summaries of a marginal from its Gaussian mixture, where R-INLA
-tabulates it: at $\rho = 0.9$ its tabulation leaves out 0.7% of the
-mass of the marginal of $x_1$, whose standard deviation is 0.0126 in
-R-INLA against 0.0157 here (see
+vignette's other fits, the integrated log marginal likelihood of an
+explicit CCD included, but for $6 \times 10^{-9}$ posterior standard
+deviations in a quantile of the regression with the user's design; the
+official build differs mainly in the explicit CCD's design (see the R
+vignette's section "Official and forked R-INLA"). The default numerics'
+log marginal likelihood is 0.44 higher, as R-INLA's integrated estimate
+carries an offset that depends on its design, and they compute the
+summaries of a marginal from its Gaussian mixture, where R-INLA
+tabulates it: at $\rho = 0.9$ its tabulation leaves out 0.7% of the mass
+of the marginal of $x_1$, whose standard deviation is 0.0126 in R-INLA
+against 0.0157 here (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

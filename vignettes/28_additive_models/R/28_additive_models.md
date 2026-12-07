@@ -70,7 +70,8 @@ library(ggplot2)
 R-INLA runs on one thread, with the TAUCS sparse solver and without its
 internal online optimisations, which makes its results reproducible: by
 default it runs in parallel and tunes some of its routines by timing
-them, so the last digits of its results vary from run to run.
+them, so the last digits of its results vary from run to run. TAUCS also
+avoids the expired evaluation licence of R-INLA’s default solver.
 
 ``` r
 inla.setOption(num.threads = "1:1", smtp = "taucs", internal.opt = FALSE)
@@ -181,7 +182,7 @@ summary(fit_munich)
 ```
 
     Time used:
-        Pre = 0.67, Running = 3.34, Post = 0.109, Total = 4.12 
+        Pre = 0.779, Running = 2.9, Post = 0.0734, Total = 3.76 
     Fixed effects:
                       mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     Gute_Wohnlage    0.622 0.109      0.407    0.623      0.836  0.623   0
@@ -487,7 +488,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-b745bff"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -514,21 +515,33 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 
 |           | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:----------|------------------------:|-------------------:|---------------------:|
-| munich    |                -2.6e-04 |            3.3e-04 |              3.7e-02 |
+| munich    |                 4.3e-02 |            1.7e-02 |              9.5e-02 |
 | gam       |                -2.6e-07 |            1.2e-07 |              3.2e-06 |
 | quadratic |                       0 |            3.1e-02 |                    — |
 
 Refits with the official program plus one fix name the fixes behind the
 differences:
 
-- The largest difference of the rents model, 4e-2 posterior standard
-  deviations in the precision of the year’s effect, comes from R-INLA’s
-  search for the mode where its optimiser stalls: its “stupid search”
-  steps away from the current point with a step that should grow at each
-  attempt, but in the official build grows only once ([R-INLA bug
+- The rents model’s differences, 0.1 posterior standard deviations in
+  the precision of the floor size’s effect, 0.02 in the fixed effects
+  and 0.04 in the log marginal likelihood, come mostly from the fix of
+  the log posterior of the hyperparameters for all-Gaussian data, which
+  R-INLA took from an expansion of the likelihood whose terms cancel
+  ([R-INLA bug
+  131](https://github.com/ecorecipes/r-inla/tree/fix/131-gaussian-data-large-precision-loses-digits)).
+  Here the fix changes the log posterior only in its last digits, but
+  enough to change the path of the search for its mode, which stops
+  elsewhere in the flat posterior of the precisions of the year’s and
+  the floor size’s effects, where the log posterior is 0.06 lower
+  (below). The integration design and the hyperparameters’ marginals are
+  built around that point.
+- Where its optimiser stalls, R-INLA’s search for the mode takes a
+  “stupid search”, which steps away from the current point with a step
+  that should grow at each attempt, but in the official build grows only
+  once ([R-INLA bug
   111](https://github.com/ecorecipes/r-inla/tree/fix/111-stupid-search-counter)).
-  With that fix alone, the official program comes within 2e-4 posterior
-  standard deviations of the forked build.
+  This moves the precision of the year’s effect by 4e-2 posterior
+  standard deviations.
 - The fixed effects of the quadratic logistic model differ by up to 3e-2
   posterior standard deviations, and its fitted probabilities by up to
   0.3, through the units of R-INLA’s variational Bayes correction of the
@@ -540,6 +553,23 @@ differences:
   the skewness correction of the hyperparameters’ standard deviations
   ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+The two builds’ modes of the rents model’s hyperparameters, on R-INLA’s
+internal scale, and the log posterior there:
+
+``` r
+modes <- sapply(list(official = fit_munich, forked = forked$fits$munich),
+                function(fit) c(fit$mode$theta, "log posterior" = fit$misc$log.posterior.mode))
+knitr::kable(modes, digits = 4)
+```
+
+|                                             |   official |     forked |
+|:--------------------------------------------|-----------:|-----------:|
+| Log precision for the Gaussian observations |    -1.3031 |    -1.3003 |
+| Log precision for year                      |     1.5819 |     1.7442 |
+| Log precision for floor_size                |    -0.4471 |    -0.2795 |
+| Log precision for location                  |     1.0751 |     1.0611 |
+| log posterior                               | -5600.6334 | -5600.6921 |
 
 ## Summary
 

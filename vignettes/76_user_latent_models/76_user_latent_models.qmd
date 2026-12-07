@@ -70,14 +70,15 @@ The data, from spData's `sids.gpkg` [@bivand2026spdata], have for each
 of the 100 counties the numbers of births (`BIR74`), of sudden infant
 deaths (`SID74`) and of births to non-white mothers (`NWBIR74`) in
 1974–78. The expected deaths apply the state-wide rate to the county's
-births. Two counties are neighbours if they share a boundary point, and
-$W$ is the adjacency matrix of the neighbours:
+births, computed in the same order as in the R vignette, so that they
+agree to the last bit. Two counties are neighbours if they share a
+boundary point, and $W$ is the adjacency matrix of the neighbours:
 
 ```{julia}
 sids = CSV.read("sids.csv", DataFrame)
 edges = CSV.read("sids_graph.csv", DataFrame)
 n = nrow(sids)
-sids.EXP74 = sids.BIR74 .* (sum(sids.SID74) / sum(sids.BIR74))
+sids.EXP74 = sids.BIR74 .* sum(sids.SID74) ./ sum(sids.BIR74)
 sids.idx = 1:n
 W = sparse([edges.i; edges.j], [edges.j; edges.i], 1.0, n, n)
 (counties = n, deaths = sum(sids.SID74), neighbours = sum(W) / n)
@@ -258,16 +259,20 @@ fit_car_compat = inla(@inlaformula(SID74 ~ 1 + f(idx, car)), sids; family = Pois
 comparison_table(fit_car, fit_car_compat, "car")
 ```
 
-`INLACompat()` agrees with the forked build to within $7 \times 10^{-5}$
-posterior standard deviations for the CAR model and $6 \times 10^{-5}$ for
-the Leroux model, short of bit for bit, as for the built-in
-`BesagProper2` ($4 \times 10^{-5}$). The official and forked builds
-differ by less than $4 \times 10^{-6}$, through the fix of the skewness
-corrections (see the R vignette's section "Official and forked R-INLA").
-The default numerics agree with the forked build to within 0.05 posterior
-standard deviations, and their log marginal likelihood is 0.45 above
-R-INLA's, whose estimate carries an offset that depends on its
-integration design (see
+`INLACompat()` reproduces the forked build's fit of the built-in
+`BesagProper2` bit for bit. Its fits of the user-defined models, whose
+precision matrices and priors R computes in its own arithmetic, agree
+with the forked build's to within $10^{-6}$ posterior standard
+deviations for the Leroux model, and $3 \times 10^{-4}$ for the CAR
+model, whose $\tilde W$ also divides by an eigenvalue that R's LAPACK
+and Julia's compute with different last bits; R-INLA's optimiser carries
+such differences on. The official and forked builds differ by less than
+$4 \times 10^{-6}$, through the fix of the skewness corrections (see the
+R vignette's section "Official and forked R-INLA"). The default numerics
+agree with the forked build to within 0.05 posterior standard
+deviations, and their log marginal likelihood is 0.45 above R-INLA's,
+whose estimate carries an offset that depends on its integration design
+(see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
