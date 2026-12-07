@@ -230,8 +230,13 @@ many of the points of the integration over the hyperparameters, R-INLA
 warns that its iterations diverge and gives it up, and at the others it
 moves the intercepts by up to several of their posterior standard
 deviations, so that their posteriors would mix corrected and uncorrected
-approximations. It is switched off, which leaves the means of the
-Laplace approximations:
+approximations. This is a known bug of R-INLA: the Newton iterations of
+its correction keep the Hessian of the Gaussian approximation at the
+mode, which for a log link, where the predictor’s variance is large,
+makes their steps overshoot ([R-INLA bug
+137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+and the forked build does not carry its fix yet. The correction is
+switched off, which leaves the means of the Laplace approximations:
 
 ``` r
 no_vb <- list(control.inla = list(control.vb = list(enable = FALSE)))
@@ -441,7 +446,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-3a8d374"
+     $ program: chr "26.11.21+fixes-8a9f5a1"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

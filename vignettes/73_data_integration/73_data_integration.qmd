@@ -187,9 +187,14 @@ fails: at many of the points of the integration over the
 hyperparameters, it warns that its iterations diverge and gives it up,
 and at the others it moves the intercepts by up to several of their
 posterior standard deviations, so that their posteriors would mix
-corrected and uncorrected approximations. It is switched off
-(`vb = false`), as in the R vignette, which leaves the means of the
-Laplace approximations:
+corrected and uncorrected approximations. This is a known bug of R-INLA:
+the Newton iterations of its correction keep the Hessian of the Gaussian
+approximation at the mode, which for a log link, where the predictor's
+variance is large, makes their steps overshoot
+([R-INLA bug 137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+and the forked build, which `INLACompat()` follows, does not carry its
+fix yet. The correction is switched off (`vb = false`), as in the R
+vignette, which leaves the means of the Laplace approximations:
 
 ```{julia}
 fit_for(model; numerics = ExactNumerics()) =
@@ -339,10 +344,11 @@ in the intercepts' standard deviations and tails. The intercepts'
 standard deviations are larger here: they are the exact moments of the
 mixture of Gaussian approximations over the hyperparameters, whose
 components at long ranges are wide, while R-INLA computes them from a
-table of the marginal density that leaves out its far tails. The log marginal likelihoods differ by the offsets that
-R-INLA's estimates include, which depend on its integration design: 0.45
-for the grid of the model with one field, and 2.2 for the central
-composite design of the model with two (see
+table of the marginal density that leaves out its far tails. The log
+marginal likelihoods differ by the offsets that R-INLA's estimates
+include, which depend on its integration design: 0.45 for the grid of
+the model with one field, and 2.2 for the central composite design of
+the model with two (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

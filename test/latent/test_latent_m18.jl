@@ -271,6 +271,7 @@ end
                  name in ("latent_mec", "latent_meb", "latent_prw2", "latent_group_besag") || haskey(M18_PARAMETRIC, name) ?
                  1e-6 : 1e-9)
     offset = name in ("latent_group_rw1_cyclic", "latent_group_rw2_cyclic") ? 5e-5 : spread
-    @test abs(mean(offsets)) < offset
-    @test maximum(offsets) - minimum(offsets) < spread
+    # Off the reference platform the configurations' last bits differ (latent_sigm's spread is 1.02e-6 on Windows).
+    @test abs(mean(offsets)) < offset + platform_tol(offset)
+    @test maximum(offsets) - minimum(offsets) < spread + platform_tol(spread)
 end
