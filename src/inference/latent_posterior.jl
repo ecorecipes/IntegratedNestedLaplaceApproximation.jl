@@ -153,7 +153,18 @@ Its steps are Newton steps in the span with the objective's Hessian there,
 covariance columns divided by their sds (so that `H` does not depend on the
 nodes' units), regularised as in Levenberg–Marquardt: `H + λI` with `λ = ε`
 (`FLT_EPSILON`, which R-INLA adds too) or, where that is not positive definite,
-the first of 10ε, 100ε, … that is.
+the first of 10ε, 100ε, … that is. A step that would move a node by more than
+5 sd is scaled down to 5 sd as a whole. A step that moves a node by 0.01 sd
+or more (R-INLA's convergence threshold) is then halved, up to 30 times,
+until it decreases the objective by at least 10⁻⁴ of what its slope along
+the step promises (Armijo's condition), so that such steps cannot overshoot.
+Smaller steps are taken in full: the expectations' derivatives are those of
+Stein's identity, from the log-likelihoods alone (`E[ℓ'] = E[ℓ Z]/s`), whose
+quadrature agrees with the derivatives of the quadrature of `E[ℓ]` only to
+its accuracy, so that near the fixed point a step need not decrease the
+objective as the quadrature evaluates it (in a refit whose predictor's sd is
+600 times the likelihood's width, the objective rises along a step of
+0.0046 sd along which Stein's slope says it falls).
 
 Combinations of the nodes that the constraints fix (a sum to zero over a term
 whose nodes are all corrected) are left out of the span: `M`'s columns cancel
@@ -165,17 +176,32 @@ callers correcting many configurations compute it once; it is computed here if
 
 The expectations use 15-point Gauss–Hermite quadrature. The iteration also stops
 at the floor of rounding, when a step of less than `√tolerance` sd is not half
-the previous one. The correction is abandoned (the mode is returned) if a node
-moves by `emergency` sd or more, if the steps grow three times in a row (above
-that floor), or if a step is NaN or no `λ` up to 10⁸ makes `H + λI` positive
-definite; after `iter_max` steps the last one is kept. Under
+the previous one. The correction is abandoned (the mode is returned) if the
+expected log-likelihood of an observation is not finite at the mode (the
+predictor's Gaussian approximation reaches where the likelihood vanishes or
+overflows; the warning names the observation and the point), if a node moves
+by `emergency` sd or more, if the steps grow three times in a row (above that
+floor), or if a step is NaN or no `λ` up to 10⁸ makes `H + λI` positive
+definite. After `iter_max` steps, or if no halving of a step decreases the
+objective, the last iterate is kept, with a warning. Under
 [`INLACompat`](@ref) (`numerics`) the log-likelihoods are R-INLA's (see
 [`loglik`](@ref)).
 
 R-INLA (`compat_vb_mean` under `INLACompat`) takes Newton steps with the
 Gaussian approximation's precision Q̃ instead, `MᵀQ̃M + εI`, and stops when
 no node moved by more than 0.01 sd, short of the fixed point (by up to
-10⁻⁴ sd in the package's tests, whose corrections reach 0.5 sd). Its `M`
+10⁻⁴ sd in the package's tests, whose corrections reach 0.5 sd). It means
+to recompute its matrix in its first two iterations and when the steps
+grow, but recomputes it from Q̃ each time: where the expected curvatures
+differ from the mode's, its steps converge slowly, or oscillate without
+converging. R-INLA with the fixes
+(`fix/137-vb-mean-correction-hessian-never-updated`), and so `INLACompat`,
+recompute it there from that iteration's expected curvatures, the objective's
+Hessian as here, but take its steps in full. After `iter_max` iterations
+R-INLA keeps the last iterate; R-INLA with the fixes drops it, with a warning
+(`fix/139-vb-mean-correction-unconverged-kept`), since its undamped steps
+can leave it worse than the mode. Here, whose steps of 0.01 sd or more
+decrease the objective, the last iterate is kept, with a warning. Its `M`
 is the unscaled covariance columns, so that its ε is in the units of the
 nodes' variances: along a node whose variance is about ε or less (the
 coefficient of a covariate in large units, such as a distance in km) it
@@ -213,46 +239,50 @@ function vb_mean_correction(model::LatentGaussianModel, θ::AbstractVector, r::L
     size(Z, 2) > 0 && (M = M * nullspace((Z .* unit.(nodes))'))
     Qp = r.prior_precision
     bp = prior_linear_term(model, full)
-    xghq, wghq = GHQ15
-    wx, wx2 = wghq .* xghq, wghq .* (xghq .^ 2 .- 1.0)
+    expectations = vb_mean_objective(model, full, Qp, bp, pvar, numerics)
     x = copy(x̂)
+    current = expectations(x)
+    current.bad === nothing || return vb_mean_abandoned(x̂, θ, :nonfinite; why = vb_nonfinite_cause(current.bad))
     errors = Float64[]
-    npred = npredictor(model)
     for iter in 1:iter_max
-        pmean = model.A * x
-        # dᵢ E[-∂log π(yᵢ | ηᵢ)] and dᵢ E[-∂²log π(yᵢ | ηᵢ)] at ηᵢ ~ N((Ax)ᵢ, vᵢ)
-        score, curvature = zeros(npred), zeros(npred)
-        for (b, block) in enumerate(model.observations)
-            scales = observation_scales(model, full, b)
-            for (i, row) in enumerate(block.rows)
-                d, sdi = block.weights[i], sqrt(pvar[row])
-                aux = observation_aux(block.aux, i)
-                B = C = 0.0
-                for j in eachindex(xghq)
-                    xj = sdi * xghq[j] + pmean[row]
-                    ℓj = scales === nothing ? loglik(block.likelihood, block.y[i], xj + model.offset[row], full[b], aux, numerics) :
-                         lp_scaled_loglik(block.likelihood, block.y[i], model.offset[row], scales[i], xj, full[b], aux, numerics)
-                    B += ℓj * wx[j]
-                    C += ℓj * wx2[j]
-                end
-                F1 = B * (-d / sdi)
-                F2 = C * (-d / sdi^2)
-                isnan(F1) || isnan(F2) || (score[row] += F1; curvature[row] += F2)
-            end
-        end
-        gradient = M' * (Qp * x .- bp .+ model.A' * score)
-        H = M' * ((Qp + model.A' * Diagonal(curvature) * model.A) * M)
+        gx = Qp * x .- bp .+ model.A' * current.score
+        gradient = M' * gx
+        H = M' * ((Qp + model.A' * Diagonal(current.curvature) * model.A) * M)
         δ = levenberg_marquardt_step(Symmetric((H .+ H') ./ 2), gradient)
         δ === nothing && return vb_mean_abandoned(x̂, θ, :indefinite)
         any(isnan, δ) && return vb_mean_abandoned(x̂, θ, :nan)
         Δ = M * δ
         err = maximum(abs.(Δ) ./ sd)
-        Δ .= clamp.(Δ, -5.001 .* sd, 5.001 .* sd)
         push!(errors, err)
         k = length(errors)
         k >= 4 && errors[k] > errors[k - 1] > errors[k - 2] > errors[k - 3] &&
             return vb_mean_abandoned(x̂, θ, :growing)
-        x .+= Δ
+        # The limit of 5 sd scales the whole step: clamping nodes one by one
+        # could turn it away from descent.
+        err > VB_STEP_LIMIT && (Δ .*= VB_STEP_LIMIT / err)
+        # Armijo's sufficient decrease, halving the step, for steps of
+        # VB_LINE_SEARCH sd or more; smaller ones are taken in full (see the
+        # docstring).
+        slope = dot(gx, Δ)
+        small = err < VB_LINE_SEARCH
+        t, next = 1.0, nothing
+        for _ in 0:VB_HALVINGS
+            trial = expectations(x .+ t .* Δ)
+            if trial.bad === nothing && (small || trial.F <= current.F + VB_ARMIJO * t * slope)
+                next = trial
+                break
+            end
+            small && break
+            t /= 2
+        end
+        if next === nothing
+            warn_vb_mean(θ, :descent, "stopped short of its fixed point: no step along its Newton direction " *
+                                      "(moving a node by up to $err posterior sds) decreased its objective; the " *
+                                      "last iterate is kept")
+            return x
+        end
+        x .+= t .* Δ
+        current = next
         maximum(abs.(x .- x̂) ./ sd) >= emergency && return vb_mean_abandoned(x̂, θ, :emergency; emergency)
         err < tolerance && return x
         # the floor of rounding: steps that no longer shrink
@@ -262,13 +292,77 @@ function vb_mean_correction(model::LatentGaussianModel, θ::AbstractVector, r::L
     return x
 end
 
+const VB_STEP_LIMIT = 5.001
+const VB_ARMIJO = 1e-4
+const VB_HALVINGS = 30
+const VB_LINE_SEARCH = 0.01
+
+# The objective of the VB correction of the means at x, the negative ELBO
+# F(x) = ½xᵀQₚx - bₚᵀx + Σᵢ dᵢ E[-log π(yᵢ | ηᵢ)], ηᵢ ~ N((Ax)ᵢ, vᵢ), with
+# 15-point Gauss–Hermite quadrature: F, the expectations' derivatives in (Ax)ᵢ
+# (`score` and `curvature`, in Stein's form, from the log-likelihoods alone),
+# and `bad`, the first row whose expectations are not finite (with its
+# predictor and the quadrature point that makes them so, offsets included), or
+# `nothing`.
+function vb_mean_objective(model::LatentGaussianModel, full, Qp, bp, pvar, numerics)
+    xghq, wghq = GHQ15
+    wx, wx2 = wghq .* xghq, wghq .* (xghq .^ 2 .- 1.0)
+    npred = npredictor(model)
+    block_scales = [observation_scales(model, full, b) for b in eachindex(model.observations)]
+    ℓ = zeros(length(xghq))
+    return function (x)
+        pmean = model.A * x
+        # dᵢ E[-∂log π(yᵢ | ηᵢ)] and dᵢ E[-∂²log π(yᵢ | ηᵢ)] at ηᵢ ~ N((Ax)ᵢ, vᵢ)
+        score, curvature = zeros(npred), zeros(npred)
+        terms = zeros(npred)
+        bad = nothing
+        for (b, block) in enumerate(model.observations)
+            scales = block_scales[b]
+            for (i, row) in enumerate(block.rows)
+                d, sdi = block.weights[i], sqrt(pvar[row])
+                aux = observation_aux(block.aux, i)
+                for j in eachindex(xghq)
+                    xj = sdi * xghq[j] + pmean[row]
+                    ℓ[j] = scales === nothing ? loglik(block.likelihood, block.y[i], xj + model.offset[row], full[b], aux, numerics) :
+                           lp_scaled_loglik(block.likelihood, block.y[i], model.offset[row], scales[i], xj, full[b], aux, numerics)
+                end
+                E, B, C = dot(ℓ, wghq), dot(ℓ, wx), dot(ℓ, wx2)
+                if !(isfinite(E) && isfinite(B) && isfinite(C))
+                    j = something(findfirst(!isfinite, ℓ), argmax(abs.(ℓ)))
+                    o = model.offset[row]
+                    bad === nothing &&
+                        (bad = (row = row, η = sdi * xghq[j] + pmean[row] + o, loglik = ℓ[j], mean = pmean[row] + o, sd = sdi))
+                    continue
+                end
+                terms[row] -= d * E
+                score[row] += B * (-d / sdi)
+                curvature[row] += C * (-d / sdi^2)
+            end
+        end
+        F = 0.5 * dot(x, Qp * x) - dot(bp, x) + sum(terms)
+        return (F = F, score = score, curvature = curvature, bad = bad)
+    end
+end
+
+function vb_nonfinite_cause(bad)
+    r(v) = round(v; sigdigits = 4)
+    return "the expected log-likelihood of predictor row $(bad.row) is not finite: the log-likelihood is " *
+           "$(bad.loglik) at η = $(r(bad.η)), a quadrature point of the predictor's Gaussian approximation " *
+           "N($(r(bad.mean)), $(r(bad.sd))²)"
+end
+
 # The VB correction of the mean gives up, or stops short of its fixed point,
 # without a sign in its result; it warns, once per fit for each reason.
 const VB_MEAN_ABANDONED = (indefinite = "no λ up to 10⁸ makes its Newton matrix H + λI positive definite",
                            nan = "a step was NaN", growing = "its steps grew three times in a row")
 
-function vb_mean_abandoned(mode, θ, reason::Symbol; emergency = nothing)
-    why = reason === :emergency ? "it moved a node by $emergency posterior sds or more" : VB_MEAN_ABANDONED[reason]
+function vb_mean_abandoned(mode, θ, reason::Symbol; emergency = nothing, steps = nothing, last = nothing,
+                           why::Union{Nothing, AbstractString} = nothing)
+    why = why !== nothing ? why :
+        reason === :emergency ? "it moved a node by $emergency posterior sds or more" :
+        reason === :unconverged ? "it did not converge in $steps steps, its last moving a node by $last posterior " *
+                                  "sds (R-INLA stops below 0.01; with its fixes it drops such a correction)" :
+        VB_MEAN_ABANDONED[reason]
     warn_vb_mean(θ, reason, "was abandoned, and the Laplace mode kept: $why")
     return mode
 end

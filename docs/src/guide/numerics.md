@@ -41,7 +41,8 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   and PIT of the Gaussian approximation without the observation, with the
   failure flag: where the density fails, as R-INLA flags it, and where its
   regularisation shapes it, if that moves the CPO by more than 5% (see
-  [Model criteria](@ref inla-model-criteria)). (`INLACompat` keeps R-INLA's values and flags.)
+  [Model criteria](@ref inla-model-criteria)). (`INLACompat` keeps R-INLA's
+  values, and flags them where R-INLA with the fixes does, by the same check.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -156,12 +157,14 @@ corrected. The test suite's goldens come from R-INLA 26.11.21 with those fixes
 (the `fixes` branch of the fork ecorecipes/r-inla, built as the official
 program is; `test/reference/build_inla/NOTES.md`), which for any other model
 gives the official program's results bit for bit. Its fixes of the VB
-correction of the mean (`fix/122-vb-mean-correction-units` and
-`fix/124-vb-mean-correction-constrained-combinations`) touch every fit that
-makes that correction (by default those with non-Gaussian data), and its fix
+correction of the mean (`fix/122-vb-mean-correction-units`,
+`fix/124-vb-mean-correction-constrained-combinations` and
+`fix/137-vb-mean-correction-hessian-never-updated`) touch every fit that
+makes that correction (by default those with non-Gaussian data), its fix
 of the survival likelihoods (`fix/126-survival-truncation-precision-loss`)
 every fit with censored or truncated survival times, most of them only in
-their last digits.
+their last digits, and its fix of the compact CPOs' failure flags
+(`fix/138-cpo-regularised-density-bump-unflagged`) flags more of them.
 
 fmesher's and inlabru's goldens likewise come from their forks' fixed builds:
 fmesher's branch `reference` of ecorecipes/fmesher (its fixes but 006 and 016,
@@ -443,20 +446,25 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   noisy, so that the θ search stops short of the mode, at a point that
   changes with rounding details
   (`fix/136-likelihood-derivative-step-rounding-noise`; `INLACompat` takes
-  R-INLA's step with the fix, 10⁻³, and `ExactNumerics` exact derivatives).
+  R-INLA's step with the fix, 10⁻³, and `ExactNumerics` exact derivatives);
+* the VB correction of the mean, whose matrix R-INLA forms from the Gaussian
+  approximation's precision at the mode however often it means to update it,
+  so that its steps overshoot where the predictors' variances are large
+  (`fix/137-vb-mean-correction-hessian-never-updated`), and which keeps a
+  correction that has not converged, without a warning
+  (`fix/139-vb-mean-correction-unconverged-kept`; see
+  [Variational-Bayes corrections](@ref));
+* compact CPOs whose leave-one-out density the regularisation shapes, a
+  bump in the likelihood's tail or a density with its tails cut off, which
+  R-INLA does not flag (`fix/138-cpo-regularised-density-bump-unflagged`;
+  `INLACompat` flags them as R-INLA with the fix does, and keeps R-INLA's
+  values, which [`refit_cpo`](@ref) then refits; `ExactNumerics` takes the
+  Gaussian approximation's values, see
+  [Model criteria](@ref inla-model-criteria)).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that
 fix them.
-
-Three R-INLA bugs are not followed yet: the reference build does not have
-their fixes, and `INLACompat`, which reproduces that build, still has them.
-They are R-INLA's VB correction of the means, which steps with the Gaussian
-approximation's precision instead of its objective's Hessian and can diverge
-(R-INLA bug 137), and keeps a correction that has not converged (139), and
-its compact CPOs whose leave-one-out density the regularisation shapes,
-which it does not flag (138). See
-[Known R-INLA bugs not yet followed](@ref).
 
 fmesher's and inlabru's bugs are fixed the same way, under both numerics:
 `INLACompat` follows fmesher and inlabru with the fixes of the forks
@@ -480,16 +488,49 @@ decides the rounding residuals of the projector there.
 
 Both numerics make R-INLA's variational-Bayes corrections. The mean correction
 keeps the Gaussian approximation's covariance, so the predictors' variances it
-uses are exact. R-INLA, and `INLACompat`, take Newton steps with the Gaussian
-approximation's precision rather than the current Hessian and stop when no
-node moves by more than 0.01 sd; where the predictor's variance is large, as
-in log-Gaussian Cox processes, those steps overshoot and can diverge (R-INLA
-bug 137, not yet followed: see
-[Known R-INLA bugs not yet followed](@ref)). `ExactNumerics`
+uses are exact. R-INLA takes Newton steps with a matrix meant to be its
+objective's Hessian, recomputed in its first two iterations (`hessian.update`)
+and when the steps grow, but forms it each time from the Gaussian
+approximation's precision at the mode, and it stops when no node moves by more
+than 0.01 sd. Where the predictors' variances are large, as in log-Gaussian
+Cox processes, the curvatures at the mode are far from the expected ones (for
+a log link, `exp(-v/2)` times them, `v` the predictor's variance), and its
+steps overshoot and can diverge: in vignette 73's integrated species
+distribution model, survey detections and presence-only records sharing a
+field, R-INLA abandons the correction at 18 of 35 configurations and moves
+the survey intercept to −5.95 (sd 2.13). R-INLA with the fixes
+(`fix/137-vb-mean-correction-hessian-never-updated`), and so `INLACompat`,
+form the matrix from the expected curvatures of the iteration that recomputes
+it, the objective's Hessian, and correct every configuration (the intercept
+−6.03, sd 1.28). `ExactNumerics`
 ([`vb_mean_correction`](@ref IntegratedNestedLaplaceApproximation.vb_mean_correction))
-takes Newton steps with the current Hessian to the correction's fixed point (a
-step of 10⁻⁸ sd), which R-INLA's stop misses by up to 10⁻⁴ sd in the package's
-tests.
+takes Newton steps with the current Hessian in every iteration to the
+correction's fixed point (a step of 10⁻⁸ sd), which R-INLA's stop misses by up
+to 10⁻⁴ sd in the package's tests.
+
+R-INLA means to drop a correction that has not converged in `iter.max`
+iterations, but its test is never reached, and it keeps the last iterate
+without a warning (in a Poisson model with an iidgamma effect, whose steps
+alternated, the covariate's coefficient moved by exactly 5 sd with the default
+25 iterations, and not at all with 24 or 26). R-INLA with the fixes
+(`fix/139-vb-mean-correction-unconverged-kept`), and so `INLACompat`, drop it,
+with a warning, since their full Newton steps can leave the last iterate worse
+than no correction. `ExactNumerics` keeps its last iterate, with a warning, a
+deliberate difference: it scales a step that would move a node by more than
+5 sd down as a whole (R-INLA clamps each node at 5 sd, which can turn the step
+away from descent), and halves a step of 0.01 sd or more until it decreases
+the objective (Armijo's condition), so that its iterates do not overshoot.
+Smaller steps, below R-INLA's convergence threshold, are taken in full: the
+expectations' derivatives come from Stein's identity, from the log-likelihoods
+alone as R-INLA's do, and agree with the derivatives of the objective's
+quadrature only to the quadrature's accuracy, so that near the fixed point
+the two differ by noise (in a refit whose predictor's sd is 600 times the
+likelihood's width, the quadrature of the objective rises along a step of
+0.0046 sd along which Stein's slope falls). It
+gives up, keeping the Laplace mode, where an observation's expected
+log-likelihood is not finite, as where the predictor's Gaussian approximation
+reaches outside the likelihood's support, with a warning that names the
+observation.
 
 R-INLA also adds `FLT_EPSILON` to its matrix in the units of the nodes'
 variances, which damps its steps along a node whose variance is about that or

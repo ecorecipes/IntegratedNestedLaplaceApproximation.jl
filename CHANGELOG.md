@@ -110,6 +110,23 @@
   `ExactNumerics` differentiates found no other such point. The Laplace
   prior at its mean and the PC prior of a correlation at 0 are not smooth
   there.
+- **`ExactNumerics`' VB correction of the means no longer leaves out
+  observations whose expected log-likelihood is not finite.** It skipped
+  those whose expectations were NaN, and corrected the means as if they had
+  no data, and reported others only as "a step was NaN". Where the
+  predictor's Gaussian approximation reaches outside the likelihood's
+  support (iidgamma's model, whose log-likelihood is −∞ for η ≤ 0), it now
+  gives up, keeping the Laplace mode, with a warning that names the
+  observation and the point.
+- **`ExactNumerics`' VB correction of the means cannot overshoot.** A step
+  that would move a node by more than 5 sd is scaled down as a whole, where
+  each node was clamped, which can turn the step away from descent, and a
+  step of 0.01 sd or more is halved until it decreases the correction's
+  objective (Armijo's condition, up to 30 times; otherwise the last iterate
+  is kept, with a warning). An unconverged correction keeps its last
+  iterate, with a warning, where R-INLA with its fixes drops it (139): its
+  Newton steps, unlike `ExactNumerics`', can leave the last iterate worse
+  than the mode.
 - **`INLACompat()` takes a `TablePrior`'s points to 15 significant digits,
   as R-INLA reads them.** R writes a `table:` prior's points into the
   prior's text with `paste()`, which keeps 15 significant digits, and
@@ -122,6 +139,28 @@
   PC priors' tables, which `INLACompat()` rounded already, are unchanged.
 
 ### R-INLA's fixes under `INLACompat`
+
+- **`INLACompat` follows R-INLA with its fork's fixes 137, 138 and 139
+  too.** The goldens now come from R-INLA built from the fork's `fixes` at
+  53cccf2. Every fit with the VB correction of the means moves, most below
+  their printed digits, and fits with compact CPOs gain failure flags.
+  [Upstream bugs and fixes](docs/src/upstream_fixes.md) describes them:
+
+  - [`fix/137-vb-mean-correction-hessian-never-updated`](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated):
+    R-INLA's VB correction of the means forms its Newton matrix from the
+    expected curvatures when it updates it, the objective's Hessian, where
+    it stayed the Gaussian approximation's precision at the mode. Its steps
+    overshot where the predictors' variances are large, and the correction
+    diverged or stopped at a wrong point: vignette 73's integrated species
+    distribution model now converges at every configuration.
+  - [`fix/139-vb-mean-correction-unconverged-kept`](https://github.com/ecorecipes/r-inla/tree/fix/139-vb-mean-correction-unconverged-kept):
+    a correction that has not converged in `iter_max` iterations is
+    dropped, with a warning, where R-INLA kept its last iterate silently.
+  - [`fix/138-cpo-regularised-density-bump-unflagged`](https://github.com/ecorecipes/r-inla/tree/fix/138-cpo-regularised-density-bump-unflagged):
+    compact CPOs whose leave-one-out density the regularisation shapes are
+    flagged as failures where the Gaussian approximation without the
+    observation differs by more than 5%. Their values are unchanged, and
+    `refit_cpo` refits them.
 
 - **`INLACompat` follows R-INLA with its fork's fixes 135 and 136 too.**
   The goldens now come from R-INLA built from the fork's `fixes` at 5267481,
@@ -150,6 +189,11 @@
 - **The golden script `compat_seasonal_scaled.R` reads its data where the
   vignettes keep them now.** The vignettes' reorganisation had moved
   `drivers.csv`, and the script failed.
+- **Two goldens test R-INLA's fixed VB correction of the means.**
+  `vb_mean_hessian` has 137's model, Poisson counts with an iid effect of
+  sd 2, at the mode and integrated, with the correction's steps from the
+  program's log. `family_iidgamma_vb` has 139's, iidgamma's model with
+  `iter.max` 24, 25 and 26, whose unconverged corrections are dropped.
 
 ### Documentation
 
@@ -177,27 +221,6 @@
   the figures' anchors and the headings of DataFrames' tables), the links
   between vignettes, and underscores inside words, which Julia's Markdown
   takes for emphasis.
-
-### Known issues
-
-- **Three R-INLA bugs are not yet followed: 137, 138 and 139.** `INLACompat`
-  reproduces R-INLA built from its fork's `fixes` at 5267481, which still
-  has them. [Upstream bugs and fixes](docs/src/upstream_fixes.md), "Known
-  R-INLA bugs not yet followed", describes them:
-
-  - [`fix/137-vb-mean-correction-hessian-never-updated`](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated):
-    R-INLA's VB correction of the means steps with the Gaussian
-    approximation's precision instead of its objective's Hessian, and can
-    diverge. `vb = false` avoids it.
-  - [`fix/139-vb-mean-correction-unconverged-kept`](https://github.com/ecorecipes/r-inla/tree/fix/139-vb-mean-correction-unconverged-kept):
-    the same correction keeps an iterate that has not converged, without a
-    warning.
-  - 138: R-INLA's compact CPOs whose leave-one-out density the
-    regularisation shapes are not flagged as failures. Its fix branch is to
-    follow.
-
-  `ExactNumerics` takes the VB correction's exact Hessian, warns where its
-  correction has not converged, and flags those CPOs.
 
 ## 0.2.0 (2026-12-07)
 

@@ -177,18 +177,22 @@ function gsl_lu_invert(::MITBackend, LU::AbstractMatrix{Float64}, p::AbstractVec
 end
 
 """
-    gmrflib_spd_inverse(A, tol, ::INLACompat; cholesky_first = true)
+    gmrflib_spd_inverse(A, tol, ::INLACompat; cholesky_first = true, try_first = nothing)
 
 `A⁻¹` for the symmetric `A` as `GMRFLib_gsl_spd_inv` computes it: column by
 column from GSL's Cholesky factor, or, if `A` is not positive definite or
 `cholesky_first` is false (its `try_first` argument), from its eigenvalues
 (GSL's, unsorted), those at most `tol` times the largest taken as zero; then
-symmetrised, `(Aᵢⱼ + Aⱼᵢ)/2`.
+symmetrised, `(Aᵢⱼ + Aⱼᵢ)/2`. With `try_first`, a `Ref{Bool}`, the state
+that R-INLA carries across a sequence of inversions: it starts true, and
+once a Cholesky factorisation fails it is false, so that the later
+inversions go straight to the eigenvalues.
 """
-function gmrflib_spd_inverse(A::AbstractMatrix{Float64}, tol::Real, numerics::INLACompat; cholesky_first::Bool = true)
+function gmrflib_spd_inverse(A::AbstractMatrix{Float64}, tol::Real, numerics::INLACompat; cholesky_first::Bool = true,
+                             try_first::Union{Nothing, Base.RefValue{Bool}} = nothing)
     N = size(A, 1)
     L = Matrix{Float64}(A)
-    if cholesky_first && gsl_cholesky!(L)
+    if (try_first === nothing ? cholesky_first : try_first[]) && gsl_cholesky!(L)
         X = zeros(N, N)
         for i in 1:N
             x = zeros(N)
@@ -197,6 +201,7 @@ function gmrflib_spd_inverse(A::AbstractMatrix{Float64}, tol::Real, numerics::IN
         end
         return force_symmetric!(X)
     end
+    try_first === nothing || (try_first[] = false)
     λ, U = symmetric_eigen(A, numerics)
     smin = tol * abs(maximum(λ))
     D = Matrix(Diagonal([s <= smin ? 0.0 : 1.0 / s for s in λ]))

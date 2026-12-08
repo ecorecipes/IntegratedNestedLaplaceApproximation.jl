@@ -370,15 +370,16 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 5267481 (build tag
-`26.11.21+fixes-5267481`), whose code is that of c30cdc8, the head of
+program here is that of `fixes` at 53cccf2 (build tag
+`26.11.21+fixes-53cccf2`), whose code is that of c4d04a2, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
 125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
-3a8d374 128, 4f38f9e 132, 0a32e95 131, 8a9f5a1 134, 59a9bf2 136 and
-5267481 135, all in the program's C code only). The goldens below were
-written with the program of 0200c03, which differs from 5267481's only in
-118 to 129, 131, 132, 134 to 136 and 003's rest
+3a8d374 128, 4f38f9e 132, 0a32e95 131, 8a9f5a1 134, 59a9bf2 136, 5267481
+135, 7518907 137, a17d977 139, 89036bf 138 and 53cccf2 074's follow-up,
+all in the program's C code only). The goldens below were
+written with the program of 0200c03, which differs from 53cccf2's only in
+118 to 129, 131, 132, 134 to 139, 003's rest and 074's follow-up
 (`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
@@ -387,8 +388,11 @@ d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
 that 003's rest changes and the one it adds with dfb9368's, the one
 that 129 adds with 515ff58's, the 111 that 131 changes and the two it
 adds with 01dfdd1's and 0a32e95's, whose machine code is the same, the
-one that 134 adds with 8a9f5a1's, and 392 of the 394 that 135 and 136
-change and the one that 136 adds with 5267481's; below),
+one that 134 adds with 8a9f5a1's, 392 of the 394 that 135 and 136
+change and the one that 136 adds with 5267481's, and 400 of the 405 that
+137 to 139 change and the two they add with 89036bf's or that of its test
+build with 074's follow-up, whose machine code is 53cccf2's but for the
+build tag; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1579,3 +1583,98 @@ test/reference/build_inla/build.sh install check
   each θ where R-INLA with the fixes does: now in 0poissonS's fit too,
   which is R-INLA's bit for bit; 1poissonS's and 0binomialS's warned
   before.
+
+* **137** (the VB correction of the means forms its Newton matrix from a
+  tabulation of the precision made before its iterations, so that its
+  updates recompute the Gaussian approximation's precision at the mode,
+  never the objective's Hessian):
+  `fix/137-vb-mean-correction-hessian-never-updated` (943ae7b9a, one commit
+  on b696fc7), on `fixes` as 7518907; **139** (an unconverged correction
+  kept, its test unreachable): `fix/139-vb-mean-correction-unconverged-kept`
+  (a879fb98a), on `fixes` as a17d977; and **138** (compact CPOs whose
+  leave-one-out density the regularisation shapes, not flagged):
+  `fix/138-cpo-regularised-density-bump-unflagged` (9d0538624), on `fixes`
+  as 89036bf (its header conflict with 5267481's resolved); built together,
+  incrementally from 5267481's tree, and with 074's follow-up below as
+  53cccf2 (FORK.md in c4d04a2), the final build, whose machine code is that
+  of the test build `89036bf-guardtest` but for `inla_parse_problem`'s build
+  tag (5,403 functions identical). Machine code (5267481 against
+  89036bf): 5,281 functions identical; of the 123 that differ, four differ
+  in their floating-point operations, `GMRFLib_ai_vb_correct_mean_preopt`
+  (137, 139), `GMRFLib_compute_cpodens` and its part, and
+  `GMRFLib_ai_INLA_experimental`'s CPO loop (138); the others in the
+  placement of their data (89) or the line numbers they pass (12), or in
+  branch offsets with the same operations. Reproducers (the constant
+  clock): 137's (300 Poisson counts with an iid effect of sd 2) corrects
+  every configuration in 3 to 6 steps, the intercept −0.9724 (0.2696),
+  where the official program abandoned 3 of 10 and gave −1.0601 (0.3909);
+  139's (iidgamma's model) drops the correction with a warning with
+  `iter.max` 24, 25 and 26, its last steps 0.0149, 0.0137 and 0.0131 sd, and
+  the covariate stays at 0.7574; 138's flags all 60 CPOs, among them the
+  six that were 124 to 1327 times too small without a flag, with their
+  values unchanged;
+  vignette 73's serotine bats with the correction give the intercepts
+  −6.0279 (1.2755) and −9.8384 (1.2734), with no correction abandoned.
+  * The golden survey, all 173 scripts with 89036bf's program
+    (`build-inla-fixes/goldens-89036bf`): the θ stage of every fit is
+    unchanged. Every fit with a VB correction of the means moves after it:
+    542 fits in 388 goldens, by a median of 1.7e-5 sd in their latent
+    means; the largest are `compat_vb_options`' fit with `iter.max = 2`,
+    0.07 sd, whose unconverged corrections 139 drops, egp with a negative
+    tail, 0.013 sd (its correction was abandoned at five configurations and
+    kept unconverged at three), the gamma with an inverse link, 0.012 sd
+    (one kept unconverged; the mean and sd of its fitted values, 1/η with η
+    0.92 ± 0.30, are not finite in exact arithmetic and move by 0.35 sd),
+    and bgev, 2.4e-3 sd. The specification's per-correction changes (up to
+    1.01 sd for egp with a negative tail) are those of single
+    configurations; mixed, they are these. 138 adds 1,273 failure flags in
+    81 fits of 78 goldens and removes none; 565 flags that were fractional
+    change with the configurations they mix (CPO values change only
+    through the VB correction). `inla_cpo`'s Poisson fit now flags observation 5,
+    so `inla.cpo()` refits it, and its Gaussian fit (an rw1 with little
+    noise) flags all 30. `bru_api_predict`, `marginal_utilities` and
+    `joint_predict_*` change in their random draws too (main's kept).
+  * `compat_group_improper` crashed in its fourth fit (an rw1 without its
+    constraint next to an intercept, improper by design): a segmentation
+    fault in `GMRFLib_free_tabulate_Qfunc()`, about one run in ten (4 of 40
+    with 89036bf's program, 1 of 30 with 5267481 and 138 alone, 0 of 55 with
+    5267481's). Guard Malloc found the cause, in 5267481's program too:
+    `GMRFLib_ai_correct_cpodens()`, where no value of a leave-one-out density
+    is finite, ends its search from the right at `idx = -1` and writes a
+    byte before its work array (`Memset(&code[-1], 1, 1)`). The official
+    program keeps NaN values and reaches it only where every value is
+    infinite; with `fix/074`, which drops them, it is reached where every
+    value is NaN, as at one configuration of this model. The byte, 0x01,
+    lands in the neighbouring block of the allocator's size class; 138's
+    two small arrays changed which block that is, a tabulated Qfunc's
+    arguments, whose `Q_idx` became 0x0100000000000000. With a guard (no
+    points where none is finite; the caller already treats four points or
+    fewer as no density), the test build `89036bf-guardtest` runs clean
+    under Guard Malloc and 40 times of 40, its machine code differs from
+    89036bf's only in that function (and the line numbers after it, in 10
+    others, with the same floating-point operations), and the four fits are
+    those of 89036bf's runs that did not crash, bit for bit. `fix/074` is
+    amended with the guard (6234ca58c), and `fixes` has it as a follow-up,
+    53cccf2.
+  * Two new goldens: `vb_mean_hessian`, 137's model at the mode and
+    integrated, with the correction's steps from the program's log (at the
+    mode before the integration, then by configuration), all converged;
+    and `family_iidgamma_vb`, 139's, with `iter.max` 24, 25 and 26.
+
+  The package's INLACompat follows: `compat_vb_mean` forms its matrix from
+  that iteration's expected curvatures (`compat_precision` with C, as the
+  untabulated `GMRFLib_preopt_Qfunc` reads them) in its first
+  `hessian_update` iterations and where the steps grow, inverting it as
+  `GMRFLib_gsl_spd_inv` does, by Cholesky until a factorisation fails and by
+  eigenvalues after (`try_first`), and drops an unconverged correction with
+  a warning; `leave_one_out` flags a configuration's CPO where
+  `regularisation_check`, with libamath's `exp`, finds the density shaped
+  and `compat_cpo_check`, the Gaussian approximation's CPO expanded with the
+  fit's finite differences, differs by more than 5%. With the companion,
+  every golden written again and the two new ones agree bit for bit: the 85
+  test files that the changes select pass. Without it, the grouped rw2diid
+  fits, whose θ̂ is 0.35 sd from R-INLA's, differ in one configuration's
+  flag (a failure value 0.20 apart; their criteria's tolerance is now 0.6),
+  and gamma_inverse's fitted values are compared by their quantiles and
+  mode: the mean and sd of 1/η are not finite, and R-INLA's sd of the 24th
+  moved from 4.2 to 100 with 137.

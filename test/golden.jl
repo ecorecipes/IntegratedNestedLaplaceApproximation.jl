@@ -608,9 +608,11 @@ const STANDALONE_FLAT = Dict(
     "barrier_fit_fraction_0.1" => (hyper = 2.0,),                                    # 0.64
     "knmodels" => (summary = 0.7, hyper = 2.1, mode = 2.0),                          # 0.22, 0.70, 0.66
     # a grouped rw2diid's posterior, flat towards the group correlation's
-    # boundary (ρ → 1), with and without R-INLA's stupid search
-    "group_rw2diid" => (theta = 1.0, log_posterior = 0.4, deviance = 10.0),          # 0.35, 0.13; DIC 3.3, WAIC 1.0
-    "control_inla_nostupid" => (theta = 1.0, deviance = 10.0),                       # 0.35; DIC 3.3, WAIC 1.0
+    # boundary (ρ → 1), with and without R-INLA's stupid search; at
+    # configurations that far apart, the CPO failure flags of R-INLA's check
+    # of the leave-one-out densities (fix/138) differ at one (failure 0.20)
+    "group_rw2diid" => (theta = 1.0, log_posterior = 0.4, deviance = 10.0, criteria = 0.6),  # 0.35, 0.13; DIC 3.3, WAIC 1.0
+    "control_inla_nostupid" => (theta = 1.0, deviance = 10.0, criteria = 0.6),               # 0.35; DIC 3.3, WAIC 1.0
     # a Student-t model with outliers, its curvatures clamped at 0
     "control_inla_bstrategy" => (deviance = 3.0,),                                   # DIC 1.08, WAIC 1.01
     # INLAjoint's joint models: the baselines' precisions, flat (their sds on

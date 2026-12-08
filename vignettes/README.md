@@ -116,13 +116,14 @@ forked build they used `26.11.21+fixes-0a32e95` or `26.11.21+fixes-8a9f5a1`.
 These two differ only by fix 134, which lets the Newton iterations stop at
 the rounding floor, and it changes none of the vignettes' fits. Each
 vignette's `R/results_fixes.json` records its build. Those builds do not
-carry fixes 135 to 139. The forked build now is `26.11.21+fixes-5267481`,
-with fixes 135 and 136, which `INLACompat()` follows: 136 moves every
-R-INLA fit of non-Gaussian data, most below their printed digits. Fixes 137
-to 139 are listed under "Known R-INLA bugs not yet followed" in
-[upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/).
-Because of one of them, 137, vignette 73 switches off the VB correction of
-the means.
+carry fixes 135 to 139. The forked build now is `26.11.21+fixes-53cccf2`,
+with fixes 135 to 139, which `INLACompat()` follows: 136 moves every
+R-INLA fit of non-Gaussian data, most below their printed digits, and 137
+every fit with the VB correction of the means
+([upstream bugs and fixes](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/upstream_fixes/)).
+Vignette 73 switches off that correction because of 137, with which the
+official build abandons it at 18 of 35 configurations; the forked build
+makes it at all of them.
 
 ## Data
 

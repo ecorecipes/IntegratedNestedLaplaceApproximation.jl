@@ -705,6 +705,25 @@ end
     rinla_fit_bit_for_bit(compiled, g.output[Symbol(case)]; cpo = true, vb)
 end
 
+# The VB correction of the means where its steps need its objective's Hessian
+# (vb_mean_hessian.R, R-INLA bug 137): 300 Poisson counts with an iid effect
+# of sd 2, at the mode and integrated. R-INLA with the fixes recomputes the
+# correction's matrix from the expected curvatures
+# (fix/137-vb-mean-correction-hessian-never-updated), and converges at every
+# configuration, where R-INLA abandoned 3 of 10; R-INLA's fits bit for bit.
+@testset "R-INLA's VB correction with its objective's Hessian bit for bit ($case)" for case in (:eb, :integrated)
+    g = load_golden("vb_mean_hessian")
+    d = g.inputs.data
+    df = DataFrame(y = gvec(d.y), E = gvec(d.E), i = Int.(gvec(d.i)))
+    compiled = compile(StatsModels.@formula(y ~ 1), df; random = [RandomTerm(:i, IID())], family = Poisson(), E = :E,
+                       numerics = INLACompat())
+    o = g.output[case]
+    aborted(c) = any(==(true), vcat(c.aborted))
+    @test !aborted(o.vb_log.mode) && !any(aborted, o.vb_log.configs)
+    rinla_fit_bit_for_bit(compiled, o; cpo = true, design = case === :eb ? EmpiricalBayes() : GridDesign(),
+                          vb = (enable = true,))
+end
+
 # control.vb's options as R-INLA reads them: at least one iteration and one
 # Hessian update, "default" for the full Hessian, |emergency| (not zero); and
 # no corrections of Gaussian data under INLACompat, whatever `enable` says.

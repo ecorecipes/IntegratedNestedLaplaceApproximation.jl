@@ -112,6 +112,27 @@ end
     end
 end
 
+# iidgamma's model with R-INLA's VB correction of the means, with iter_max 24,
+# 25 and 26 (likelihood_links_gaps.R, R-INLA bug 139). With the fixes, its
+# steps shrink steadily but stay above R-INLA's 0.01 sd (0.0149 to 0.0131 at
+# the last), and R-INLA with the fixes drops the unconverged correction, with
+# a warning, where R-INLA kept its last iterate
+# (fix/139-vb-mean-correction-unconverged-kept): the fits are those without
+# the correction. INLACompat's are R-INLA's bit for bit, with the warning.
+@testset "iidgamma with R-INLA's VB correction, unconverged and dropped, INLACompat (iter_max $k)" for k in (24, 25, 26)
+    g, formula, df, kwargs = links_gaps_family_spec("iidgamma")
+    o = load_golden("family_iidgamma_vb").output[Symbol("iter$k")]
+    @test only(gvec(o.vb_aborted)) == 1 && length(gvec(o.vb_steps)) == k && last(gvec(o.vb_steps)) > 0.01
+    r = @test_logs (:warn, r"did not converge in \d+ steps") match_mode = :any begin
+        inla(formula, df; kwargs..., vb = (enable = true, iter_max = k), numerics = INLACompat(), cmin = 0,
+             dic = true, waic = true, cpo = true)
+    end
+    links_gaps_compare(r, o; parity(LINKS_GAPS_TOLERANCES["iidgamma"], family_standalone("iidgamma"))...)
+    links_gaps_compare_criteria(r, o, "iidgamma"; tol = parity(0.0, FAMILY_STANDALONE_FIT_CRITERIA))
+    # the fit without the correction
+    @test r.summary_fixed.mean == inla(formula, df; kwargs..., vb = false, numerics = INLACompat(), cmin = 0).summary_fixed.mean
+end
+
 @testset "Links: inla from R-INLA's mode, INLACompat ($name)" for name in LINKS_GAPS_FLAT
     g, formula, df, kwargs = links_gaps_family_spec(name)
     o = g.output
