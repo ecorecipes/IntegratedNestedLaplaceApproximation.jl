@@ -25,11 +25,22 @@ grid, the VB grid, the θ marginals and `control.mix`'s default), the values
 R-INLA's macOS arm64 build computes; otherwise
 [`golub_welsch_hermite`](@ref)'s.
 """
-gauss_hermite_rule(n::Integer, ::Numerics = ExactNumerics()) = golub_welsch_hermite(n)
+gauss_hermite_rule(n::Integer, ::Numerics = ExactNumerics()) = cached_golub_welsch_hermite(n)
 
 function gauss_hermite_rule(n::Integer, ::INLACompat)
-    haskey(RINLA_GAUSS_HERMITE, n) || return golub_welsch_hermite(n)
+    haskey(RINLA_GAUSS_HERMITE, n) || return cached_golub_welsch_hermite(n)
     x, w = RINLA_GAUSS_HERMITE[n]
+    return (copy(x), copy(w))
+end
+
+# The Golub–Welsch rules by number of points, each computed once (an
+# eigenvalue problem and Newton steps for every node) and copied out, as
+# callers may change them; the summaries take one for every marginal.
+const GOLUB_WELSCH_RULES = Dict{Int, Tuple{Vector{Float64}, Vector{Float64}}}()
+const GOLUB_WELSCH_RULES_LOCK = ReentrantLock()
+
+function cached_golub_welsch_hermite(n::Integer)
+    x, w = @lock GOLUB_WELSCH_RULES_LOCK get!(() -> golub_welsch_hermite(n), GOLUB_WELSCH_RULES, Int(n))
     return (copy(x), copy(w))
 end
 
