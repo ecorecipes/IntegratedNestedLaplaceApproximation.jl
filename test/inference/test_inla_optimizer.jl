@@ -488,6 +488,21 @@ end
     rinla_fit_bit_for_bit(compiled, o)
 end
 
+# A `table:` prior as R-INLA reads it (compat_table_prior, deterministic
+# runs): R writes the table as text with paste(), which keeps 15 significant
+# digits, and INLACompat's TablePrior takes its points as R's as.numeric()
+# reads them back (the golden's inputs hold them before the text).
+@testset "R-INLA's table: prior bit for bit" begin
+    M = IntegratedNestedLaplaceApproximation
+    g = load_golden("compat_table_prior")
+    d = g.inputs.data
+    df = DataFrame(y = gvec(d.y), g = Int.(gvec(d.g)))
+    prior = TablePrior(gvec(g.inputs.theta), gvec(g.inputs.logdens))
+    parts = M.rinla_model(@inlaformula(y ~ 1 + f(g, IID(; precision = prior))), df)
+    compiled = compile(parts.formula, parts.data; random = parts.random, offset = parts.offset, numerics = INLACompat())
+    rinla_fit_bit_for_bit(compiled, g.output)
+end
+
 # Weibull likelihoods (compat_weibull, deterministic runs) with pc.alphaw
 # (its constant in place, fix/029-pc-alphaw-lambda-not-log-lambda): R-INLA's log-likelihood and CDF
 # (INLAWeibull), quantile link and censored and truncated contributions in

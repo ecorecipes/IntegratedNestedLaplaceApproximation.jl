@@ -238,7 +238,8 @@ brent_minimize(::MITBackend, f, lower::Float64, upper::Float64, tol::Float64) = 
     r_character_value(x)
 
 The double that R's `as.numeric(as.character(x))` returns, for the tables
-R-INLA's R code writes for its program ([`rinla_bym2_phi_table`](@ref)):
+R-INLA's R code writes for its program ([`rinla_bym2_phi_table`](@ref)) and
+the points of a `table:` prior ([`TablePrior`](@ref)), which R writes as text:
 R's, whose `as.character` writes at most 15 significant digits, as many as
 R's `scientific()` (format.c, ported in INLACompatGPL) finds in double
 arithmetic, so that its rounding can carry into the last digit kept; or

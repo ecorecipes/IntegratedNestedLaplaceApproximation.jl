@@ -110,6 +110,16 @@
   `ExactNumerics` differentiates found no other such point. The Laplace
   prior at its mean and the PC prior of a correlation at 0 are not smooth
   there.
+- **`INLACompat()` takes a `TablePrior`'s points to 15 significant digits,
+  as R-INLA reads them.** R writes a `table:` prior's points into the
+  prior's text with `paste()`, which keeps 15 significant digits, and
+  R-INLA's R code reads them back with `as.numeric()` before its program
+  builds the spline. `INLACompat()` took the exact values, and its fits
+  differed from R-INLA's by about 10⁻¹³ posterior standard deviations
+  (vignette 06's half-Cauchy prior). It now rounds them as R does, and a fit
+  with a table prior is R-INLA's bit for bit (the new golden
+  `compat_table_prior`). The default numerics keep the exact values, and the
+  PC priors' tables, which `INLACompat()` rounded already, are unchanged.
 
 ### R-INLA's fixes under `INLACompat`
 
@@ -143,6 +153,12 @@
 
 ### Documentation
 
+- **R's `seq()` in Julia, for parity.** The guide's [Numerics and
+  parity](docs/src/guide/numerics.md) page shows how to build a grid as R's
+  `seq(from, to, by)` does, one rounding per point. A Julia range rounds
+  about half of its points differently, which moves a fit with a table prior
+  or a user's integration design on that grid by 10⁻¹⁴ to 10⁻¹² posterior
+  standard deviations from R-INLA's.
 - **A benchmark against R-INLA, and a page on performance.** The
   repository's `benchmark/` directory fits fifteen models, from small GLMMs
   to a Poisson model with 10⁵ observations, written the same in R and in

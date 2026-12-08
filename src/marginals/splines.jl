@@ -140,27 +140,31 @@ end
 second_derivative(s::GMRFLibSpline, x::Real) = s.xmin <= x <= s.xmax ? second_derivative(s.spline, x) : NaN
 
 """
-    CompatSplines(x, y; quantile = false)
+    CompatSplines(x, y; quantile = false, text = false)
 
 [`INLACompat`](@ref)'s [`GMRFLibSpline`](@ref) through `(x, y)`, built when
 first needed and kept per backend (GSL's splines once INLACompatGPL is
 loaded, the package's before; `gpl_cache_key`): `s()` returns it. For the
-tables of priors, whose ExactNumerics spline is built at once.
+tables of priors, whose ExactNumerics spline is built at once. With `text`,
+the points are those that R-INLA reads from a table written as text by R
+(`r_character_value`), as a `table:` prior is.
 """
 struct CompatSplines
     x::Vector{Float64}
     y::Vector{Float64}
     quantile::Bool
+    text::Bool
     splines::Dict{Bool, GMRFLibSpline}
     lock::ReentrantLock
 end
 
-CompatSplines(x::AbstractVector, y::AbstractVector; quantile::Bool = false) =
-    CompatSplines(Vector{Float64}(x), Vector{Float64}(y), quantile, Dict{Bool, GMRFLibSpline}(), ReentrantLock())
+CompatSplines(x::AbstractVector, y::AbstractVector; quantile::Bool = false, text::Bool = false) =
+    CompatSplines(Vector{Float64}(x), Vector{Float64}(y), quantile, text, Dict{Bool, GMRFLibSpline}(), ReentrantLock())
 
 function (s::CompatSplines)()
     key = gpl_cache_key()
+    points(v) = s.text ? r_character_value.(v) : v
     return lock(s.lock) do
-        get!(() -> GMRFLibSpline(s.x, s.y, INLACompat(); s.quantile), s.splines, key)
+        get!(() -> GMRFLibSpline(points(s.x), points(s.y), INLACompat(); s.quantile), s.splines, key)
     end
 end
