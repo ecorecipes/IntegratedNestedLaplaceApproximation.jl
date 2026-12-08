@@ -384,11 +384,12 @@ Gaussian.
 Returns `(density, trimmed, check)`. The density is `nothing` if at most
 four points remain. `trimmed` flags a density that lost points, which R-INLA
 reports as a failure. `check` is [`regularisation_check`](@ref)'s, how much the
-regularisation shapes the density, which [`leave_one_out`](@ref) uses under
-[`ExactNumerics`](@ref); `nothing` under [`INLACompat`](@ref), which
-evaluates the density as R-INLA does, on its compiled grid with libamath's
-`exp` and `log1p` and the fused update `log φ(z) + fma(-2, log(c + eᴸ), L)`,
-`log(c + eᴸ)` as `L + log1p(c e^{-L})` (`GMRFLib_log_apbex`).
+regularisation shapes the density, which [`leave_one_out`](@ref) uses in both
+numerics. [`INLACompat`](@ref) evaluates the density as R-INLA does, on its
+compiled grid with libamath's `exp` and `log1p` and the fused update
+`log φ(z) + fma(-2, log(c + eᴸ), L)`, `log(c + eᴸ)` as `L + log1p(c e^{-L})`
+(`GMRFLib_log_apbex`), and the check as R-INLA with the fixes does
+(fix/138-cpo-regularised-density-bump-unflagged).
 
 Where the log-likelihood is -∞ the density is 0, a point that the trimming
 drops. R-INLA's `L + log1p(c e^{-L})` is NaN there, which makes the whole
@@ -415,11 +416,12 @@ function leave_one_out_density(t::ObservationTerm{<:AbstractLikelihood, <:NamedT
     for (i, Li) in enumerate(L)
         ld[i] = Li == -Inf ? -Inf : ld[i] + fma(-2.0, Li + amath_log1p(c / amath_exp(Li)), Li)
     end
-    return (leave_one_out_spline(z, ld, m, s, INLACompat(); required_difference)..., nothing)
+    return (leave_one_out_spline(z, ld, m, s, INLACompat(); required_difference)...,
+            regularisation_check(z, ld, L, amath_log(c); exp_ = amath_exp))
 end
 
 """
-    regularisation_check(z, ld, L, logc)
+    regularisation_check(z, ld, L, logc; exp_ = exp)
 
 How much the regularisation shapes a leave-one-out density, with log density
 `ld` and log-likelihood `L` on the standardised grid `z` (`logc = log c`), as
@@ -444,8 +446,11 @@ regularisation cuts that density's tails off instead, and its CPO is too
 large: with Gaussian responses each with its own effect and noise of a
 quarter of its standard deviation, by 39% (median). [`leave_one_out`](@ref)
 compares `[lo, hi]` with the Gaussian approximation without the observation.
+
+R-INLA with the fixes makes the same check (`GMRFLib_cpodens_shaped`,
+fix/138-cpo-regularised-density-bump-unflagged), with its `exp` (`exp_`).
 """
-function regularisation_check(z, ld, L, logc)
+function regularisation_check(z, ld, L, logc; exp_ = exp)
     n = length(z)
     active = [logc - L[i] > LOO_ACTIVE for i in 1:n]
     shaped = copy(active)
@@ -465,7 +470,7 @@ function regularisation_check(z, ld, L, logc)
     total = part = 0.0
     for i in 1:n
         isfinite(ld[i]) || continue
-        mass = (z[min(i + 1, n)] - z[max(i - 1, 1)]) / 2 * exp(ld[i] - top)
+        mass = (z[min(i + 1, n)] - z[max(i - 1, 1)]) / 2 * exp_(ld[i] - top)
         total += mass
         shaped[i] && (part += mass)
     end
@@ -474,6 +479,45 @@ function regularisation_check(z, ld, L, logc)
     lo = i1 > 1 ? (z[i1] + z[i1 - 1]) / 2 : z[1]
     hi = i2 < n ? (z[i2] + z[i2 + 1]) / 2 : z[n]
     return (share = total > 0 ? part / total : 0.0, lo = lo, hi = hi)
+end
+
+"""
+    compat_cpo_check(t, m, s, check, method)
+
+R-INLA's second opinion on a compact CPO, with the fixes
+(fix/138-cpo-regularised-density-bump-unflagged): where the regularisation
+shapes the leave-one-out density (`check`, [`regularisation_check`](@ref)'s:
+more than 1% of its mass where the regularisation is active or rises into
+it, or more than 2% of the Gaussian approximation without the observation
+cut off), that approximation's CPO, as GCPO's singleton groups compute it:
+the observation's expansion at the predictor's mean `m` (`c ≥ ε`, with the
+fit's finite differences `method`), its removal from `N(m, s²)`, and 15
+Gauss–Hermite points under the likelihood-tilted Gaussian. NaN elsewhere.
+The caller flags the configuration's CPO where it differs from this by more
+than 5%; its value stands. The normal distribution function, which R-INLA
+takes from GSL, serves only that comparison with 2%.
+"""
+function compat_cpo_check(t::ObservationTerm, m, s, check, method)
+    _, bb, cc = inla_taylor_coefficients(term_derivatives(t, m, method)..., m, t.weight; cmin = eps())
+    q = fma(-(s * s), cc, 1.0)
+    q > 0.0 || return NaN
+    s2 = (s * s) / q
+    mu = fma(s2, fma(cc, m, -bb), m)
+    z_mu, z_sd = (mu - m) / s, sqrt(s2) / s
+    cut = cdf(Normal(), (check.lo - z_mu) / z_sd) + ccdf(Normal(), (check.hi - z_mu) / z_sd)
+    (check.share > LOO_SHAPED_SHARE || cut > LOO_CUT_MASS) || return NaN
+    z, w = ghq15(INLACompat())
+    lp_prec = 1.0 / s2
+    loc_prec = lp_prec + cc
+    loc_sd, loc_mean = 1.0 / sqrt(loc_prec), fma(lp_prec, mu, bb) / loc_prec
+    x = [fma(loc_sd, zj, loc_mean) for zj in z]
+    ll = loglik_values(t, x)
+    val = 0.0
+    for j in eachindex(z)
+        lw = fma(lp_prec * -0.5, (x[j] - mu) * (x[j] - mu), (z[j] * z[j]) * 0.5) + amath_log(w[j])
+        val += amath_exp(fma(t.weight, ll[j], lw))
+    end
+    return val * sqrt(lp_prec / loc_prec)
 end
 
 function leave_one_out_spline(grid, ld, m, s, numerics::Numerics; required_difference::Real = LOO_REQUIRED_DIFFERENCE)
@@ -585,7 +629,7 @@ function cpo_pit(t::ObservationTerm, density::INLADensity, numerics::INLACompat)
 end
 
 """
-    leave_one_out(t, m, s, numerics; required_difference = 3, mode = m)
+    leave_one_out(t, m, s, numerics; required_difference = 3, mode = m, method = derivative_method(numerics))
 
 Per-θ CPO, PIT and failure flag of one observation whose predictor is
 `N(m, s²)`. Also returns the mean, variance and skewness of the
@@ -605,10 +649,15 @@ its CPO by more than 5%: where more than 1% of the density's mass lies where
 the regularisation is active or rises into it, or where the regularisation
 cuts off more than 2% of the Gaussian approximation's mass. Otherwise
 `alternative` is `nothing`, as always under [`INLACompat`](@ref), which keeps
-R-INLA's values and flags.
+R-INLA's values, and flags the configuration as R-INLA with the fixes does
+where the same check finds the density shaped and the Gaussian
+approximation's CPO, expanded at `m` with the fit's finite differences
+`method`, differs by more than 5% ([`compat_cpo_check`](@ref),
+fix/138-cpo-regularised-density-bump-unflagged).
 """
 function leave_one_out(t::ObservationTerm, m, s, numerics::Numerics;
-                       required_difference::Real = LOO_REQUIRED_DIFFERENCE, mode::Real = m)
+                       required_difference::Real = LOO_REQUIRED_DIFFERENCE, mode::Real = m,
+                       method::DerivativeMethod = derivative_method(numerics))
     density, trimmed, check = leave_one_out_density(t, m, s; required_difference)
     r = density === nothing ? nothing : cpo_pit(t, density, numerics)
     failed = density === nothing || trimmed || r.failure > 0
@@ -623,8 +672,15 @@ function leave_one_out(t::ObservationTerm, m, s, numerics::Numerics;
     end
     density === nothing &&
         return (cpo = NaN, pit = NaN, failure = 1.0, moments = (NaN, NaN, NaN), alternative = nothing)
-    return (cpo = r.cpo, pit = r.pit, failure = trimmed ? 1.0 : r.failure, moments = density_moments(density),
-            alternative = nothing)
+    failure = trimmed ? 1.0 : r.failure
+    # R-INLA with the fixes flags the configuration's CPO where the
+    # regularisation shapes the density and its second opinion differs by more
+    # than 5% (fix/138-cpo-regularised-density-bump-unflagged); the values stand.
+    if numerics isa INLACompat && iszero(failure)
+        cpo_check = compat_cpo_check(t, m, s, check, method)
+        !isnan(cpo_check) && abs(amath_log(cpo_check / r.cpo)) > LOO_SECOND_OPINION && (failure = 1.0)
+    end
+    return (cpo = r.cpo, pit = r.pit, failure = failure, moments = density_moments(density), alternative = nothing)
 end
 
 density_moments(density) =
@@ -748,7 +804,8 @@ with_missing(v) = Union{Missing, Float64}[isnan(x) ? missing : x for x in v]
 """
     model_criteria(model, θposterior, latent; dic = false, waic = false, cpo = false, po = false,
                    cpo_diff = θposterior.control.cpo_diff)
-    model_criteria(model, θs, means, sds, p, θmode, predictor_moments, numerics; modes = means, ...)
+    model_criteria(model, θs, means, sds, p, θmode, predictor_moments, numerics; modes = means,
+                   method = derivative_method(numerics), ...)
 
 R-INLA's model criteria. Each is computed per configuration θₖ from the Gaussian
 predictor marginals `N(meansₖ, sdsₖ²)` (by default those of the
@@ -757,7 +814,9 @@ the 0.999-pruned weights of the configurations). The deviance at the mean
 uses `predictor_moments`, the offset-free means and sds of the mixed predictor
 marginals, at `θmode`. `modes` are the predictors at the Laplace mode, which
 differ from `means` by the VB mean correction; [`gaussian_leave_one_out`](@ref)
-expands the likelihoods there.
+expands the likelihoods there. `method` is the fit's finite differences
+(by default the θ posterior's, `control`'s `stencil` and `step_len`), with
+which INLACompat's check of the CPOs expands them ([`leave_one_out`](@ref)).
 
 Returns a `NamedTuple`, each field `nothing` unless requested. Per-observation
 vectors have one entry per linear-predictor row, `missing` for rows
@@ -782,19 +841,21 @@ function model_criteria(model::LatentGaussianModel, tp::ThetaPosterior, lp::Late
                           [lp.configurations[k].predictor_mean for k in configs],
                           [lp.configurations[k].predictor_sd for k in configs], tp.weights[configs], tp.best_θ,
                           lp.predictor_moments, tp.numerics; cpo_diff,
-                          modes = [lp.configurations[k].predictor_mode for k in configs], kwargs...)
+                          modes = [lp.configurations[k].predictor_mode for k in configs],
+                          method = newton_derivative_method(model, tp.numerics, tp.control), kwargs...)
 end
 
 function model_criteria(model::LatentGaussianModel, θs, means, sds, p, θmode, predictor_moments, numerics::Numerics;
                         dic::Bool = false, waic::Bool = false, cpo::Bool = false, po::Bool = false,
-                        cpo_diff::Real = LOO_REQUIRED_DIFFERENCE, modes = means)
+                        cpo_diff::Real = LOO_REQUIRED_DIFFERENCE, modes = means,
+                        method::DerivativeMethod = derivative_method(numerics))
     (dic || po || waic || cpo) || return (dic = nothing, waic = nothing, cpo = nothing, po = nothing, residuals = nothing)
     return with_serial_numerics(() -> criteria_values(model, θs, means, sds, modes, p, θmode, predictor_moments,
-                                                      numerics, dic, waic, cpo, po || waic, cpo_diff), numerics)
+                                                      numerics, dic, waic, cpo, po || waic, cpo_diff, method), numerics)
 end
 
 function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_moments, numerics, dic, waic, cpo, po,
-                         cpo_diff)
+                         cpo_diff, method)
     n, K = npredictor(model), length(p)
     family = fill(NaN, n)
     for (b, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
@@ -813,7 +874,7 @@ function criteria_values(model, θs, means, sds, modes, p, θmode, predictor_mom
                 q.po[row, j], q.po2[row, j], q.po3[row, j] = r.po, r.po2, r.po3
             end
             if cpo
-                r = leave_one_out(t, m, s, numerics; required_difference = cpo_diff, mode = modes[j][row])
+                r = leave_one_out(t, m, s, numerics; required_difference = cpo_diff, mode = modes[j][row], method)
                 q.cpo[row, j], q.pit[row, j], q.failure[row, j] = r.cpo, r.pit, r.failure
                 if r.alternative !== nothing
                     q.alternative_cpo[row, j], q.alternative_pit[row, j] = r.alternative.cpo, r.alternative.pit

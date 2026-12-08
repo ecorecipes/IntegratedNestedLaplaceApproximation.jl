@@ -216,9 +216,14 @@ end
 # those units the combinations of the nodes that the constraints fix
 # (`vb_fixed_combinations`) would get only ε, so R-INLA with the fixes adds
 # c·WWᵀ along them, c the largest diagonal element
-# (fix/124-vb-mean-correction-constrained-combinations).
+# (fix/124-vb-mean-correction-constrained-combinations). R-INLA with the fixes
+# forms the matrix from the expected curvatures of the iteration that updates
+# it, where R-INLA's stays the Gaussian approximation's precision at the mode
+# (fix/137-vb-mean-correction-hessian-never-updated), and drops a correction
+# that has not converged in its iterations, where R-INLA keeps the last iterate
+# (fix/139-vb-mean-correction-unconverged-kept).
 function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::AbstractVector{<:Integer};
-                        iter_max::Integer = 25, emergency::Real = 25,
+                        iter_max::Integer = 25, emergency::Real = 25, hessian_update::Integer = 2,
                         Σ::SparseMatrixCSC{Float64, Int} = gmrflib_qinv(r.compat.problem))
     pre = compat_preopt(model)
     p = r.compat.problem
@@ -238,38 +243,28 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
         M[:, c] .*= scale
     end
     Mt = Matrix(M')
-    MM = force_symmetric!(gmrflib_dgemm_sym(Mt, gmrflib_QM(sparse(r.compat.Q'), M)))
-    for i in 1:nv
-        MM[i, i] += Float64(eps(Float32))
-    end
     W = vb_fixed_combinations(p.constraint, nodes, sd, n)
-    if size(W, 2) > 0
-        c = MM[1, 1]
-        for i in 2:nv
-            MM[i, i] > c && (c = MM[i, i])
-        end
-        for i in 1:nv, j in i:nv
-            s = 0.0
-            for l in axes(W, 2)
-                s = fma(W[i, l], W[j, l], s)
-            end
-            MM[i, j] = MM[j, i] = fma(c, s, MM[i, j])
-        end
-    end
     full = component_theta(model, r.θ)
-    prior_rows = compat_prior_rows(pre, nonzeros(r.prior_precision))
+    prior_values = nonzeros(r.prior_precision)
+    prior_rows = compat_prior_rows(pre, prior_values)
     μp = compat_prior_mean(model, full)
     _, pvar = compat_predictor_moments(pre, Σ, x)
     npred = npredictor(model)
-    # R-INLA recomputes (MᵀQ̃M + εI)⁻¹ in its first two iterations
-    # and when the steps grow, always from the same Q̃ and M.
-    MMinv = gmrflib_spd_inverse(MM, GSL_ROOT3_DBL_EPSILON, INLACompat())
+    # R-INLA with the fixes (fix/137-vb-mean-correction-hessian-never-updated)
+    # recomputes MᵀQM + εI, and inverts it, in its first `hessian_update`
+    # iterations and when the steps grow, from the precision at that
+    # iteration's expected curvatures (GMRFLib_preopt_Qfunc, untabulated): the
+    # Hessian of the correction's objective. It inverts by Cholesky until a
+    # factorisation fails, and then by eigenvalues (`try_first`).
+    try_first = Ref(true)
+    MMinv = Matrix{Float64}(undef, 0, 0)
     errors = Float64[]
     δ_previous = zeros(nv)
     block_scales = [observation_scales(model, full, b) for b in eachindex(model.observations)]
     for iter in 0:iter_max
+        update = iter + 1 <= hessian_update || (iter >= 2 && errors[iter] > errors[iter - 1])
         pmean = compat_predictor_mean(pre, x)
-        bb = zeros(npred)
+        bb, cc = zeros(npred), zeros(npred)
         for (b, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
             d = block.weights[i]
             iszero(d) && continue
@@ -277,11 +272,15 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
             B, C = compat_vb_coefficients(block.likelihood, block.y[i], model.offset[row], full[b],
                                           observation_aux(block.aux, i), d, pmean[row], sqrt(pvar[row]), INLACompat();
                                           scale = scales === nothing ? nothing : scales[i])
-            bb[row] = isnan(B) || isnan(C) ? 0.0 : B
+            isnan(B) || isnan(C) || (bb[row] = B; cc[row] = C)
         end
         gradient = gmrflib_Qx(prior_rows, x .- μp)
         for i in 1:n
             gradient[i] += idxval_dot(pre.cols[i], bb)
+        end
+        if update
+            MM = vb_mean_matrix(Mt, M, compat_precision(pre, prior_values, cc), W)
+            MMinv = gmrflib_spd_inverse(MM, GSL_ROOT3_DBL_EPSILON, INLACompat(); try_first)
         end
         δ = fused_gemv(1.0, MMinv, fused_gemv(-1.0, Mt, gradient))
         any(isnan, δ) && return vb_mean_abandoned(x0, r.θ, :nan)
@@ -311,13 +310,39 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
         x .+= Δ
         maximum(abs.(x .- x0) ./ sd) >= emergency && return vb_mean_abandoned(x0, r.θ, :emergency; emergency)
         (err < 0.01 || cyclic) && break
-        if iter == iter_max - 1
-            warn_vb_mean(r.θ, :unconverged, "stopped after $iter_max steps, its last moving a node by $err posterior " *
-                                            "sds (R-INLA stops below 0.01); the last step is kept")
-            break
-        end
+        # R-INLA with the fixes drops a correction that has not converged in
+        # its iterations (fix/139-vb-mean-correction-unconverged-kept), with
+        # a warning; R-INLA's check was never reached, and it kept the last
+        # iterate.
+        iter == iter_max - 1 && return vb_mean_abandoned(x0, r.θ, :unconverged; steps = iter_max, last = err)
     end
     return x
+end
+
+# The matrix of R-INLA's VB correction of the means: MᵀQM + εI (ε =
+# FLT_EPSILON), its products as GMRFLib's, with c·WWᵀ along the combinations
+# of the nodes that the constraints fix, c its largest diagonal element
+# (fix/124-vb-mean-correction-constrained-combinations).
+function vb_mean_matrix(Mt::Matrix{Float64}, M::Matrix{Float64}, Q::SparseMatrixCSC{Float64, Int}, W::Matrix{Float64})
+    nv = size(M, 2)
+    MM = force_symmetric!(gmrflib_dgemm_sym(Mt, gmrflib_QM(sparse(Q'), M)))
+    for i in 1:nv
+        MM[i, i] += Float64(eps(Float32))
+    end
+    if size(W, 2) > 0
+        c = MM[1, 1]
+        for i in 2:nv
+            MM[i, i] > c && (c = MM[i, i])
+        end
+        for i in 1:nv, j in i:nv
+            s = 0.0
+            for l in axes(W, 2)
+                s = fma(W[i, l], W[j, l], s)
+            end
+            MM[i, j] = MM[j, i] = fma(c, s, MM[i, j])
+        end
+    end
+    return MM
 end
 
 # GMRFLib_ai_vb_prepare_variance for one observation: the Gauss–Hermite
@@ -502,7 +527,8 @@ function compat_latent_configuration(model::LatentGaussianModel, c::ThetaConfigu
     Σ = gmrflib_qinv(problem)
     # R writes emergency to its program with 7 significant digits (Model.ini)
     μ = isempty(nodes) || c.early_stopped ? r.mode :
-        compat_vb_mean(model, r, nodes; Σ = Σ, iter_max = vb.iter_max, emergency = ini_digits(vb.emergency, 7))
+        compat_vb_mean(model, r, nodes; Σ = Σ, iter_max = vb.iter_max, emergency = ini_digits(vb.emergency, 7),
+                       hessian_update = vb.hessian_update)
     std_sd = [c_sqrt(Σ[i, i]) for i in axes(Σ, 1)]
     scale, state = ones(length(std_sd)), nothing
     if !(isempty(variance_nodes) || c.early_stopped)

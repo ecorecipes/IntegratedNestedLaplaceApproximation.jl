@@ -150,6 +150,22 @@ end
     @test all(iszero, loose.cpo.failure)
 end
 
+# R-INLA with the fixes flags those CPOs and keeps their values
+# (fix/138-cpo-regularised-density-bump-unflagged), as INLACompat does, so
+# that refit_cpo replaces them by refits: draft 138's reproducer, its values
+# as printed there (R-INLA flagged the other 54 already).
+@testset "Compact CPOs that the regularisation shapes: INLACompat flags them, as R-INLA with the fixes" begin
+    df = DataFrame(y = repeat([0, 0, 1, 0, 3, 0, 7, 0, 0, 12], 6) .+ repeat([0, 1, 0, 2, 0, 0]; inner = 10),
+                   x = repeat(0.1:0.1:1.0, 6), obs = 1:60)
+    r = inla(@inlaformula(y ~ 1 + x + f(obs, IID())), df; family = Poisson(), numerics = INLACompat(), cpo = true)
+    largest = findall(>=(12), df.y)
+    @test all(>(0), r.cpo.failure)
+    @test all(isapprox.(Float64.(r.cpo.cpo[largest]), [1.39e-5, 4.76e-5, 1.39e-5, 1.08e-4, 1.39e-5, 1.39e-5]; rtol = 5e-3))
+    c = refit_cpo(r; idx = largest).cpo
+    @test all(isapprox.(c.cpo[largest], [0.0184, 0.0157, 0.0184, 0.0134, 0.0184, 0.0184]; rtol = 5e-3))
+    @test all(iszero, c.failure[largest])
+end
+
 # refit_cpo for the families that are densities of the predictor
 # (loggammafrailty, iidlogitbeta): without the observation, the refit's
 # predictor of the shared effect, whose prior is nearly flat, is far wider than

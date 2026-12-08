@@ -31,7 +31,13 @@ function m17_compare(r, o, name; summary, hyper, mlik)
         @test summary_agrees(r.internal_summary_hyperpar, o.internal_summary_hyperpar; tol = hyper)
     end
     @test summary_agrees(r.summary_linear_predictor, o.summary_linear_predictor; tol = summary)
-    @test summary_agrees(r.summary_fitted_values, o.summary_fitted_values; tol = summary)
+    # gamma_inverse's fitted values are 1/η with η Gaussian, whose mean and sd
+    # are not finite: their integrals' values depend on the tail near η = 0
+    # (R-INLA's sd of the 24th moved from 4.2 to 100 with fix/137, which
+    # moved η by 0.012 sd). Without the companion its quantiles and mode.
+    columns = name == "gamma_inverse" && standalone_run() ? ("0.025quant", "0.5quant", "0.975quant", "mode") :
+              ("mean", "sd", "0.025quant", "0.5quant", "0.975quant", "mode")
+    @test summary_agrees(r.summary_fitted_values, o.summary_fitted_values; tol = summary, columns)
     reference = gvec(o.mlik)
     @test close_within(r.mlik.integration, reference[1]; atol = mlik, what = "mlik")
     @test close_within(r.mlik.gaussian, reference[2]; atol = mlik, what = "mlik")
