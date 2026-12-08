@@ -399,33 +399,52 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(abs(differences) >= 1, sprint
                                                      sprintf("%.1e", differences))), align = "r")
 ```
 
-The two builds agree to within $7 \times 10^{-6}$ posterior standard
-deviations, their DIC and WAIC to within $1.1 \times 10^{-5}$, and their
-CPOs to within a relative $2.5 \times 10^{-5}$. Fits with the
-official program plus a single fix show which fixes explain the
+The two builds agree to within $5 \times 10^{-4}$ posterior standard
+deviations, their DIC and WAIC to within $5 \times 10^{-3}$, and their
+CPOs to within a relative $10^{-3}$, all in the negative binomial model.
+Fits with the official program plus single fixes, and with the forked
+build before its latest fixes, show which fixes explain the
 differences:
 
+* the fix of the step of the likelihoods' curvatures
+  ([R-INLA bug 136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+  explains those of the negative binomial model, $4.9 \times 10^{-4}$
+  posterior standard deviations in its precision, $4.7 \times 10^{-3}$
+  in its DIC and a relative $9 \times 10^{-4}$ in its CPOs, and those of
+  the other models' log marginal likelihoods and of their
+  hyperparameters, up to $10^{-5}$ posterior standard deviations;
+* the fixes of the variational Bayes correction of the means
+  [@vanniekerk2024low], of its units
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+  and of its Newton steps' matrix, which the official program forms
+  before the iterations and never updates
+  ([R-INLA bug 137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+  explain those of the fixed effects, fitted values and criteria of the
+  Poisson models, up to $2 \times 10^{-5}$ posterior standard deviations
+  and a relative $2.3 \times 10^{-4}$ in the CPOs;
 * the fix of the skewness correction of the hyperparameters' standard
   deviations
   ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-  explains all but about $6 \times 10^{-8}$ of the differences of the
-  Poisson model with both effects and of the negative binomial model: it
-  moves their hyperparameters and log marginal likelihoods, and through
-  them the rest, the criteria included. In the models with the patient
-  or the county effect alone it moves only the hyperparameter and the log
-  marginal likelihood;
-* the fix of the units of the variational Bayes correction of the means
-  [@vanniekerk2024low]
-  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
-  explains the rest: the fixed effects, fitted values and criteria of
-  the models with the patient or the county effect alone, and all the
-  differences of the Poisson model of the SIDS counts.
+  explains the rest, in the hyperparameters of the Poisson model with
+  both effects, $7 \times 10^{-6}$ posterior standard deviations.
+
+The forked build also flags the CPOs whose leave-one-out density the
+regularisation of its division by the likelihood shapes
+([R-INLA bug 138](https://github.com/ecorecipes/r-inla/tree/fix/138-cpo-regularised-density-bump-unflagged)),
+and keeps their values. The numbers of CPO failures of the two builds:
+
+```{r}
+#| eval: !expr fork_available
+sapply(names(official_fits), function(k) {
+    c(official = sum(official_fits[[k]]$cpo$failure > 0), forked = sum(forked$fits[[k]]$cpo$failure > 0))
+})
+```
 
 The forked build also fixes `inla.cpo()` in compact mode
 ([R-INLA bug 095](https://github.com/ecorecipes/r-inla/tree/fix/095-inla-cpo-compact-mode)).
-The model with the patient effect alone has three CPO failures. Their
-CPOs from the official build's fit, after its `inla.cpo()`, and after
-the forked build's:
+The model with the patient effect alone has three CPO failures in the
+official build. Their CPOs from the official build's fit, after its
+`inla.cpo()`, and after the forked build's:
 
 ```{r}
 #| eval: !expr fork_available

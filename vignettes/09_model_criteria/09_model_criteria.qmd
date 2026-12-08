@@ -173,7 +173,9 @@ division by the likelihood shapes it. These take the CPO and PIT of the
 Gaussian approximation without the observation instead (see
 [model criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
 R-INLA flags 160 of them and keeps their values, whose logarithmic score
-is 1359 (see the R vignette).
+is 1359 (see the R vignette); its forked build, which also flags the
+CPOs that the regularisation shapes, flags all 236, with the same values
+(see "Comparison with R-INLA").
 
 ## Refitting the CPOs
 
@@ -315,14 +317,22 @@ fit_compat = inla(full, epil; family = Poisson(), criteria..., numerics = INLACo
 comparison_table(fit, fit_compat, "epil_full")
 ```
 
-`INLACompat()` reproduces the forked build's results, and the official
-build differs from it only in the last digits; the R vignette's section
-"Official and forked R-INLA" names the fixes behind that. The default
-numerics agree with R-INLA's means and standard deviations to within
-$10^{-3}$ posterior standard deviations, and with its quantiles to within
-0.02, in the upper tails of the precisions. Their log marginal likelihood
-is 0.44 higher, as R-INLA's estimate includes an offset that depends on
-its integration design; the two Gaussian estimates agree (see
+`INLACompat()` reproduces the forked build's results, and its CPO
+failures: it flags all 236 CPOs, and keeps R-INLA's values, whose
+logarithmic score is that of the official build:
+
+```{julia}
+(failures = count(>(0), fit_compat.cpo.failure), log_score = -sum(log, fit_compat.cpo.cpo))
+```
+
+The official build differs from the forked one only in the last digits;
+the R vignette's section "Official and forked R-INLA" names the fixes
+behind that. The default numerics agree with R-INLA's means and standard
+deviations to within $10^{-3}$ posterior standard deviations, and with
+its quantiles to within 0.02, in the upper tails of the precisions.
+Their log marginal likelihood is 0.44 higher, as R-INLA's estimate
+includes an offset that depends on its integration design; the two
+Gaussian estimates agree (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 The same offset makes the Bayes factor between the two models of the
 SIDS counts about 3 in R-INLA. R-INLA's official `inla.cpo()` does not

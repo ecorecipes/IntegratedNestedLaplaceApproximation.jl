@@ -166,8 +166,8 @@ fit = inla(full, epil; family = Poisson(), criteria...)
                                                                     1 column omitted
 
     log marginal likelihood: -658.3121909957703 (integration), -658.3275145358243 (Gaussian)
-    DIC: 1162.4966541799927 (effective parameters 121.65055297991148)
-    WAIC: 1154.8680998648645 (effective parameters 86.78158724907661)
+    DIC: 1162.4966541799927 (effective parameters 121.6505529799116)
+    WAIC: 1154.8680998648645 (effective parameters 86.7815872490766)
 
 ## Results
 
@@ -256,7 +256,7 @@ $p_D$, and WAIC with its $p_W$:
 (mlik = fit.mlik.integration, DIC = fit.dic.dic, p_D = fit.dic.p_eff, WAIC = fit.waic.waic, p_W = fit.waic.p_eff)
 ```
 
-    (mlik = -658.3121909957703, DIC = 1162.4966541799927, p_D = 121.65055297991148, WAIC = 1154.8680998648645, p_W = 86.78158724907661)
+    (mlik = -658.3121909957703, DIC = 1162.4966541799927, p_D = 121.6505529799116, WAIC = 1154.8680998648645, p_W = 86.7815872490766)
 
 The model has 6 fixed effects, 59 patient effects and 236 observation
 effects, but the data determine far fewer: $p_D$ is about 122 and $p_W$
@@ -299,7 +299,9 @@ division by the likelihood shapes it. These take the CPO and PIT of the
 Gaussian approximation without the observation instead (see [model
 criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
 R-INLA flags 160 of them and keeps their values, whose logarithmic score
-is 1359 (see the R vignette).
+is 1359 (see the R vignette); its forked build, which also flags the
+CPOs that the regularisation shapes, flags all 236, with the same values
+(see “Comparison with R-INLA”).
 
 ## Refitting the CPOs
 
@@ -351,7 +353,7 @@ flagged = fit.cpo.failure .> 0
 extrema(refit.cpo.cpo[.!flagged] ./ fit.cpo.cpo[.!flagged])
 ```
 
-    (0.8987344694552547, 0.9217203620411023)
+    (0.8987344694552559, 0.9217203620411036)
 
 They fall by about 10%. The refits remove the failures, and change the
 logarithmic score little, from 613 to 616: the Gaussian approximation’s
@@ -498,15 +500,24 @@ comparison_table(fit, fit_compat, "epil_full")
 | Precision for rand | 8.2026 (1.98) | 8.2028 (1.98) | 8.2028 (1.98) | 8.2028 (1.98) |
 | log marginal likelihood | -658.31 | -658.75 | -658.75 | -658.75 |
 
-`INLACompat()` reproduces the forked build’s results, and the official
-build differs from it only in the last digits; the R vignette’s section
-“Official and forked R-INLA” names the fixes behind that. The default
-numerics agree with R-INLA’s means and standard deviations to within
-$10^{-3}$ posterior standard deviations, and with its quantiles to
-within 0.02, in the upper tails of the precisions. Their log marginal
-likelihood is 0.44 higher, as R-INLA’s estimate includes an offset that
-depends on its integration design; the two Gaussian estimates agree (see
-[numerics and
+`INLACompat()` reproduces the forked build’s results, and its CPO
+failures: it flags all 236 CPOs, and keeps R-INLA’s values, whose
+logarithmic score is that of the official build:
+
+``` julia
+(failures = count(>(0), fit_compat.cpo.failure), log_score = -sum(log, fit_compat.cpo.cpo))
+```
+
+    (failures = 236, log_score = 1358.7499385436097)
+
+The official build differs from the forked one only in the last digits;
+the R vignette’s section “Official and forked R-INLA” names the fixes
+behind that. The default numerics agree with R-INLA’s means and standard
+deviations to within $10^{-3}$ posterior standard deviations, and with
+its quantiles to within 0.02, in the upper tails of the precisions.
+Their log marginal likelihood is 0.44 higher, as R-INLA’s estimate
+includes an offset that depends on its integration design; the two
+Gaussian estimates agree (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 The same offset makes the Bayes factor between the two models of the
 SIDS counts about 3 in R-INLA. R-INLA’s official `inla.cpo()` does not

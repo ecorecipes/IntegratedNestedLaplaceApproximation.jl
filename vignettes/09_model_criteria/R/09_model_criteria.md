@@ -144,7 +144,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 0.765, Running = 0.845, Post = 0.0675, Total = 1.68 
+        Pre = 1.14, Running = 1.36, Post = 0.078, Total = 2.59 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  1.574 0.076      1.422    1.575      1.723  1.575   0
@@ -521,7 +521,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -547,41 +547,63 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(abs(differences) >= 1, sprint
                                                      sprintf("%.1e", differences))), align = "r")
 ```
 
-|                         | epil_patient | epil_full |  epil_nb |     sids | sids_county |
-|:------------------------|-------------:|----------:|---------:|---------:|------------:|
-| log marginal likelihood |      3.0e-08 |  -1.9e-07 | -2.0e-07 |  0.0e+00 |     2.4e-08 |
-| DIC                     |     -1.4e-06 |   4.2e-06 |  1.1e-05 | -1.9e-10 |    -3.2e-07 |
-| WAIC                    |      3.2e-06 |   3.4e-06 |  2.7e-06 | -3.4e-10 |    -4.8e-07 |
-| fixed effects (sd)      |      2.9e-07 |   4.0e-07 |  2.7e-07 |  6.6e-10 |     9.8e-08 |
-| hyperparameters (sd)    |      1.2e-08 |   7.0e-06 |  3.1e-06 |          |     1.1e-08 |
-| CPO (relative)          |      4.5e-07 |   2.5e-05 |  7.8e-07 |  1.2e-09 |     1.2e-06 |
+|                         | epil_patient | epil_full |  epil_nb |    sids | sids_county |
+|:------------------------|-------------:|----------:|---------:|--------:|------------:|
+| log marginal likelihood |     -1.8e-06 |  -2.5e-07 |  4.6e-05 | 7.0e-09 |    -1.1e-06 |
+| DIC                     |      6.9e-05 |  -2.8e-05 | -4.7e-03 | 2.8e-08 |    -1.7e-06 |
+| WAIC                    |      7.3e-05 |  -2.4e-05 | -1.9e-03 | 3.9e-08 |    -2.0e-06 |
+| fixed effects (sd)      |      1.7e-05 |   3.5e-06 |  1.8e-04 | 2.1e-08 |     9.6e-06 |
+| hyperparameters (sd)    |      9.9e-09 |   7.8e-06 |  4.9e-04 |         |     1.0e-05 |
+| CPO (relative)          |      5.6e-06 |   2.3e-04 |  9.2e-04 | 1.4e-08 |     1.2e-04 |
 
-The two builds agree to within $7 \times 10^{-6}$ posterior standard
-deviations, their DIC and WAIC to within $1.1 \times 10^{-5}$, and their
-CPOs to within a relative $2.5 \times 10^{-5}$. Fits with the official
-program plus a single fix show which fixes explain the differences:
+The two builds agree to within $5 \times 10^{-4}$ posterior standard
+deviations, their DIC and WAIC to within $5 \times 10^{-3}$, and their
+CPOs to within a relative $10^{-3}$, all in the negative binomial model.
+Fits with the official program plus single fixes, and with the forked
+build before its latest fixes, show which fixes explain the differences:
 
+- the fix of the step of the likelihoods’ curvatures ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+  explains those of the negative binomial model, $4.9 \times 10^{-4}$
+  posterior standard deviations in its precision, $4.7 \times 10^{-3}$
+  in its DIC and a relative $9 \times 10^{-4}$ in its CPOs, and those of
+  the other models’ log marginal likelihoods and of their
+  hyperparameters, up to $10^{-5}$ posterior standard deviations;
+- the fixes of the variational Bayes correction of the means (van
+  Niekerk and Rue 2024), of its units ([R-INLA bug
+  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+  and of its Newton steps’ matrix, which the official program forms
+  before the iterations and never updates ([R-INLA bug
+  137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+  explain those of the fixed effects, fitted values and criteria of the
+  Poisson models, up to $2 \times 10^{-5}$ posterior standard deviations
+  and a relative $2.3 \times 10^{-4}$ in the CPOs;
 - the fix of the skewness correction of the hyperparameters’ standard
   deviations ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-  explains all but about $6 \times 10^{-8}$ of the differences of the
-  Poisson model with both effects and of the negative binomial model: it
-  moves their hyperparameters and log marginal likelihoods, and through
-  them the rest, the criteria included. In the models with the patient
-  or the county effect alone it moves only the hyperparameter and the
-  log marginal likelihood;
-- the fix of the units of the variational Bayes correction of the means
-  (van Niekerk and Rue 2024) ([R-INLA bug
-  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
-  explains the rest: the fixed effects, fitted values and criteria of
-  the models with the patient or the county effect alone, and all the
-  differences of the Poisson model of the SIDS counts.
+  explains the rest, in the hyperparameters of the Poisson model with
+  both effects, $7 \times 10^{-6}$ posterior standard deviations.
+
+The forked build also flags the CPOs whose leave-one-out density the
+regularisation of its division by the likelihood shapes ([R-INLA bug
+138](https://github.com/ecorecipes/r-inla/tree/fix/138-cpo-regularised-density-bump-unflagged)),
+and keeps their values. The numbers of CPO failures of the two builds:
+
+``` r
+sapply(names(official_fits), function(k) {
+    c(official = sum(official_fits[[k]]$cpo$failure > 0), forked = sum(forked$fits[[k]]$cpo$failure > 0))
+})
+```
+
+             epil_patient epil_full epil_nb sids sids_county
+    official            3       160       0    0           0
+    forked              4       236       1    0          60
 
 The forked build also fixes `inla.cpo()` in compact mode ([R-INLA bug
 095](https://github.com/ecorecipes/r-inla/tree/fix/095-inla-cpo-compact-mode)).
-The model with the patient effect alone has three CPO failures. Their
-CPOs from the official build’s fit, after its `inla.cpo()`, and after
-the forked build’s:
+The model with the patient effect alone has three CPO failures in the
+official build. Their CPOs from the official build’s fit, after its
+`inla.cpo()`, and after the forked build’s:
 
 ``` r
 patient_refit <- inla.cpo(fit_patient, verbose = FALSE)
@@ -591,9 +613,9 @@ data.frame(observation = failed, fit = fit_patient$cpo$cpo[failed],
 ```
 
       observation       fit  official    forked
-    1         229 0.3330252 0.3330651 0.3396969
-    2         230 0.3330252 0.3330651 0.3396969
-    3         231 0.3330252 0.3330651 0.3396970
+    1         229 0.3330252 0.3330651 0.3396977
+    2         230 0.3330252 0.3330651 0.3396977
+    3         231 0.3330252 0.3330651 0.3396977
 
 The official build’s values come from another fit to all the data, and
 differ from the fit’s only in the fifth digit; the forked build’s come
