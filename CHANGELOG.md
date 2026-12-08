@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Performance
+
+- **`INLACompat()`'s VB correction of the means is linear in the number of
+  observations again.** Its loop over the observations scanned a whole
+  block for each one, to find whether any of its observations is scaled
+  (`lp.scale`), so that each iteration took time quadratic in their number.
+  It now takes the block's scales once. A Poisson model with an iid effect
+  per observation fits in about 40 s instead of 199 s at n = 10⁵ (the
+  benchmark's `glm_1e5`, `benchmark/`), and its results are unchanged.
+- **The other loops over the observations take their blocks' scales once
+  too:** the initial values of the latent field under both numerics, the
+  log density that `INLACompat()`'s Newton iterations evaluate, and the VB
+  corrections of the variances. Each was quadratic in the number of
+  observations in the same way (2% of `glm_1e5`'s fit at n = 10⁵).
+- **Gauss–Hermite rules are computed once for each number of points.** The
+  default numerics' summary of a fitted value, among others, took a
+  64-point rule, an eigenvalue problem with Newton steps for each node,
+  every time: 5 to 12% of their fits in the benchmark's profiles. The rules
+  are kept by number of points behind a lock, and each caller gets a copy.
+- **`INLACompat()`'s sparse Cholesky factorisation reuses its frontal
+  matrices.** The port of TAUCS allocated every supernode's frontal matrix
+  afresh for every factorisation, one per Laplace approximation. Each
+  symbolic analysis now keeps them, by size, in a workspace for each
+  factorisation that runs at the same time, and zeroes them before use, so
+  the arithmetic is unchanged. The benchmark's space–time SPDE model
+  allocates 11 GB instead of 32 GB, and fits in 17 s instead of 21 s.
+
 ### R-INLA's fixes under `INLACompat`
 
 - **`INLACompat` follows R-INLA with its fork's fixes 135 and 136 too.**

@@ -474,11 +474,12 @@ function (F::CompatNewtonLogDensity)(x::AbstractVector{Float64})
     setting, model = F.setting, F.setting.model
     η = compat_likelihood_predictor(F.pre, x)
     L = 0.0
+    block_scales = [observation_scales(model, setting.full, k) for k in eachindex(model.observations)]
     for (row, k, i) in F.rows
         block = model.observations[k]
         aux = observation_aux(block.aux, i)
         o = model.offset[row]
-        scales = observation_scales(model, setting.full, k)
+        scales = block_scales[k]
         θ = setting.full[k]
         v = try
             scales === nothing ? loglik(block.likelihood, block.y[i], o + η[row], θ, aux, setting.numerics) :
@@ -532,11 +533,12 @@ function compat_initial_latent(model::LatentGaussianModel, pre::CompatPreopt, θ
     full = component_theta(model, θ)
     npred = likelihood_rows(pre)
     target = zeros(npred)
+    block_scales = [observation_scales(model, full, k) for k in eachindex(model.observations)]
     for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
         iszero(block.weights[i]) && continue
         aux = observation_aux(block.aux, i)
         o = model.offset[row]
-        scales = observation_scales(model, full, k)
+        scales = block_scales[k]
         ℓx(x) = scales === nothing ? loglik(block.likelihood, block.y[i], o + x, full[k], aux, numerics) :
                 lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], x, full[k], aux, numerics)
         target[row] = pseudo_observation(ℓx, o)
