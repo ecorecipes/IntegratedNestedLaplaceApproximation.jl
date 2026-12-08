@@ -4,12 +4,17 @@ using IntegratedNestedLaplaceApproximation
 # The published repository; its CI deploys the pages to gh-pages.
 const REPO = "github.com/ecorecipes/IntegratedNestedLaplaceApproximation.jl"
 
+# The vignettes and their R companions, copied into docs/src/tutorials/ as
+# pages (docs/vignettes.jl).
+include("vignettes.jl")
+const VIGNETTE_PAGES = vignette_navigation(sync_vignettes())
+
 makedocs(;
     sitename = "IntegratedNestedLaplaceApproximation.jl",
     modules = [IntegratedNestedLaplaceApproximation],
     repo = Remotes.GitHub("ecorecipes", "IntegratedNestedLaplaceApproximation.jl"),
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", nothing) == "true", size_threshold = 1_000_000,
-                             size_threshold_warn = 300_000, search_size_threshold_warn = 2_000_000,
+                             size_threshold_warn = 300_000, search_size_threshold_warn = 8_000_000,
                              canonical = "https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/",
                              edit_link = "main", repolink = "https://$REPO"),
     pages = [
@@ -30,7 +35,7 @@ makedocs(;
             "Family parity with R-INLA" => "guide/family_parity.md",
             "R-INLA coverage" => "guide/rinla_coverage.md",
         ],
-        "Vignettes" => "vignettes.md",
+        "Vignettes" => VIGNETTE_PAGES,
         "API reference" => [
             "Front end" => "api/front_end.md",
             "inlabru" => "api/inlabru.md",

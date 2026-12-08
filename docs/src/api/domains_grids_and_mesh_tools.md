@@ -4,7 +4,7 @@ CurrentModule = IntegratedNestedLaplaceApproximation
 
 # Domains, grids and mesh tools
 
-fmesher's tools around meshes (see [Spatial models](@ref)).
+fmesher's tools around meshes (see [Spatial models](@ref guide-spatial-models)).
 
 ## Domain boundaries
 

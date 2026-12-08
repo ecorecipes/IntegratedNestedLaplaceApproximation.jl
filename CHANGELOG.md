@@ -139,6 +139,14 @@
   package is faster than R-INLA on the small and medium models and slower
   on the largest, and a session's first fit takes 5 to 12 s against
   R-INLA's 2 to 4 s.
+- **The vignettes are pages of the documentation.** The documentation's
+  build copies each rendered vignette and its R companion, with their
+  figures, into the site, under "Vignettes" by part, where its pages linked
+  to GitHub's rendering before. It rewrites what Documenter's Markdown
+  cannot show (`docs/vignettes.jl`): Quarto's raw HTML (the references,
+  the figures' anchors and the headings of DataFrames' tables), the links
+  between vignettes, and underscores inside words, which Julia's Markdown
+  takes for emphasis.
 
 ### Known issues
 

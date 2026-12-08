@@ -28,7 +28,7 @@ factors, interactions and functions such as `log(x)`), with latent terms
 | `contrasts` | `contrasts`, by factor: a StatsModels coding, R's name of one (`"contr.sum"`, `"contr.poly"`, ...) or a matrix (see [`RContrasts`](@ref)); otherwise R's defaults, `contr.treatment`, and `contr.poly` for an ordered `CategoricalArray` (with CategoricalArrays loaded) |
 | `design` | `control.inla$int.strategy`: `GridDesign()`, `CCDDesign()`, `EmpiricalBayes()`, or `UserDesign(int_design)` for `"user"` (`std = true` for `"user.std"`, `expert = true` for `"user.expert"`) |
 | `quantiles`, `cdf`, `lincombs` | `quantiles`, `cdf`, `lincomb`: [`LinearCombinations`](@ref) (`inla.make.lincombs`), or a sparse `nlatent × k` matrix |
-| `selection` | `selection`: effects' names and node indices, e.g. `["t" => [1, 2], "x" => 1]` (see [Joint marginals](@ref)) |
+| `selection` | `selection`: effects' names and node indices, e.g. `["t" => [1, 2], "x" => 1]` (see [Joint marginals](@ref inla-joint-marginals)) |
 | `lp_scale`, `control_lp_scale` | `lp.scale`, `control.lp.scale`: a scale number per observation (a column, `missing` or 0 for none), whose group's likelihood takes `offset + βₖ (A x)`; `control_lp_scale = (hyper = (theta1 = (prior = GaussianPrior(1, 1),),),)` sets β₁'s prior (see [`compile`](@ref)) |
 | `dic`, `waic`, `cpo`, `po`, `gcpo`, `residuals` | `control.compute` flags |
 | `numerics`, `cmin` | `ExactNumerics()` or `INLACompat()`; `control.inla$cmin` |
@@ -59,7 +59,7 @@ Missing responses become predictions: their rows appear in
 | `iid1d` … `iid5d`, `iidkd` | `IID1D(n)` … `IID5D(n)`, `IIDKD(order, n)` |
 | `dmatern` | `DMatern(locations)` |
 | `rgeneric`, `cgeneric` | `UserLatent(n, Q, initial; graph, log_prior, log_normalizing_constant, mean)` |
-| `spde2` (`inla.spde2.pcmatern`, `inla.spde2.matern`) | [`spde2_pcmatern`](@ref), [`spde2_matern`](@ref); see [Spatial models](@ref) |
+| `spde2` (`inla.spde2.pcmatern`, `inla.spde2.matern`) | [`spde2_pcmatern`](@ref), [`spde2_matern`](@ref); see [Spatial models](@ref guide-spatial-models) |
 | `fgn`, `fgn2` | `FGN(; order = 4)`, `FGN2(; order = 4)` |
 | `matern2d` | `Matern2D(nrow, ncol; nu = 1)` |
 | `slm` | `SLM(X, W; Qbeta, rho_min, rho_max)` |
@@ -360,7 +360,7 @@ bit (with R's `exp` and `log`, the C library's) but for `inla.tmarginal`'s
 derivative, which is taken by automatic differentiation.
 A table exported from R can be wrapped as `TabulatedMarginal(x, y)`.
 
-## Joint marginals
+## [Joint marginals](@id inla-joint-marginals)
 
 `selection` asks for R-INLA's joint approximation of some latent nodes, the
 fit's `selection`, a [`JointMarginal`](@ref): their means, covariance
@@ -377,7 +377,7 @@ joint_marginal_densities(r)                     # inla.1djmarginal
 summarise(r.selection)                          # summary()
 ```
 
-## Model criteria
+## [Model criteria](@id inla-model-criteria)
 
 ```julia
 r = inla(@inlaformula(y ~ 1 + x + f(t, RW1())), df; family = Poisson(), dic = true, waic = true, cpo = true, gcpo = true)
