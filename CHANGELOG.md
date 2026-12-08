@@ -54,6 +54,20 @@
   tenth of the evaluations or fewer. The modes move by at most 6·10⁻⁸
   posterior standard deviations, the precision to which a maximum can be
   located from the density's values (√ε).
+- **A session's first fit compiles much less.** The precompile workload
+  ran three small fits under the default numerics. It now fits the common
+  models: a Gaussian regression with an iid effect, a Poisson model with an
+  rw1 and the criteria, a binomial GLMM, BYM2, rw2 and ar1 time series, a
+  gamma regression, Weibull and Cox survival with a frailty, an SPDE
+  through a stack, and an inlabru model with a nonlinear predictor. The
+  companion's extension fits them under `INLACompat()`, and again under the
+  default numerics, whose compiled code its methods invalidate. With the
+  next entry's fixes, the first fit of each of the benchmark's models in a
+  new session, the fit itself included, takes 1.7 to 8.6 s instead of 26
+  to 35 s under `INLACompat()`, and 1.8 to 8.8 s instead of 5 to 13 s
+  under the default numerics. Precompiling takes about 35 s longer for the
+  package and 45 s longer for the extension, and loading the companion
+  0.2 s longer.
 
 ### R-INLA's fixes under `INLACompat`
 

@@ -62,11 +62,13 @@ Pkg.add("IntegratedNestedLaplaceApproximation")
 Pkg.add("INLACompatGPL")   # optional (GPL-3.0-or-later)
 ```
 
-Precompiling the package runs a few small fits (a Gaussian and a Poisson
-model, an SPDE and an inlabru model), so that a session's first fit takes
-seconds rather than a minute; this adds about two minutes to the package's
-precompilation. PrecompileTools' preference `precompile_workload = false`
-skips them:
+Precompiling the package runs small fits of the common models (Gaussian,
+Poisson, binomial, gamma and survival likelihoods with iid, random-walk,
+AR(1), BYM2 and SPDE effects, and an inlabru model), and INLACompatGPL's
+extension runs them under `INLACompat()` too, so that a session's first fit
+takes seconds rather than half a minute; this adds about two minutes to the
+package's precompilation, and one to the extension's. PrecompileTools'
+preference `precompile_workload = false` skips them:
 
 ```julia
 using Preferences, IntegratedNestedLaplaceApproximation
