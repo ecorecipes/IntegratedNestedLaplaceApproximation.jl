@@ -421,9 +421,10 @@ function compat_vb_variance(model::LatentGaussianModel, r::LaplaceResult, μ::Ab
         end
         pmean, pvar = compat_predictor_moments(pre, Σk, μ)
         BB, CC = zeros(length(data)), zeros(length(data))
+        block_scales = [observation_scales(model, full, b) for b in eachindex(model.observations)]
         for (k, (row, b, i)) in enumerate(data)
             block = model.observations[b]
-            scales = observation_scales(model, full, b)
+            scales = block_scales[b]
             BB[k], Ck = compat_vb_variance_coefficients(block.likelihood, block.y[i], model.offset[row], full[b],
                                                         observation_aux(block.aux, i), block.weights[i], pmean[row],
                                                         sqrt(pvar[row]), INLACompat();

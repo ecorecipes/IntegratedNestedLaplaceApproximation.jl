@@ -422,11 +422,12 @@ function vb_variance_correction(model::LatentGaussianModel, θ::AbstractVector, 
         # and Sₖᵢ = Cov(ηₖ, xᵢ), with ∂vₖ/∂τᵢ = -cᵢ Sₖᵢ² and ∂Σ/∂τᵢ = -cᵢ Σ eᵢ eᵢᵀ Σ.
         pvar = predictor_variances(s, Σvalues)
         B, C = zeros(length(data)), zeros(length(data))
+        block_scales = [observation_scales(model, full, b) for b in eachindex(model.observations)]
         for (k, (row, b, i)) in enumerate(data)
             block = model.observations[b]
             d, sk = block.weights[i], sqrt(pvar[row])
             aux = observation_aux(block.aux, i)
-            scales = observation_scales(model, full, b)
+            scales = block_scales[b]
             ℓx(x) = scales === nothing ? loglik(block.likelihood, block.y[i], x + model.offset[row], full[b], aux, numerics) :
                     lp_scaled_loglik(block.likelihood, block.y[i], model.offset[row], scales[i], x, full[b], aux, numerics)
             ℓ = [ℓx(sk * z + pmean[k]) for z in xghq]

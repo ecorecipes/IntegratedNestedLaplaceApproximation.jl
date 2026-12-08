@@ -52,11 +52,12 @@ function initial_latent(model::LatentGaussianModel, θ::AbstractVector, numerics
     full = component_theta(model, θ)
     n = model.n_apredictor > 0 ? model.n_apredictor : npredictor(model)
     target = zeros(n)
+    block_scales = [observation_scales(model, full, k) for k in eachindex(model.observations)]
     for (k, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
         (row <= n && !iszero(block.weights[i])) || continue
         aux = observation_aux(block.aux, i)
         o = model.offset[row]
-        scales = observation_scales(model, full, k)
+        scales = block_scales[k]
         ℓx(x) = scales === nothing ? loglik(block.likelihood, block.y[i], o + x, full[k], aux, numerics) :
                 lp_scaled_loglik(block.likelihood, block.y[i], o, scales[i], x, full[k], aux, numerics)
         target[row] = pseudo_observation(ℓx, o)

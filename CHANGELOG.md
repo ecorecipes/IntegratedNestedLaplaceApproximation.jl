@@ -11,6 +11,11 @@
   It now takes the block's scales once. A Poisson model with an iid effect
   per observation fits in about 40 s instead of 199 s at n = 10⁵ (the
   benchmark's `glm_1e5`, `benchmark/`), and its results are unchanged.
+- **The other loops over the observations take their blocks' scales once
+  too:** the initial values of the latent field under both numerics, the
+  log density that `INLACompat()`'s Newton iterations evaluate, and the VB
+  corrections of the variances. Each was quadratic in the number of
+  observations in the same way (2% of `glm_1e5`'s fit at n = 10⁵).
 
 ## 0.2.0 (2026-12-07)
 
