@@ -13,7 +13,10 @@
 #                       INLACompat's `compat_vb_mean`)
 #   latent marginals    the rest of the latent marginals at the integration
 #                       design's points (`latent_configuration`)
-#   summaries           the summary tables (`summary_table`, `summarise`)
+#   summaries           the summary tables: the divergences of their `kld`
+#                       columns (`symmetric_kld`), the modes (`maximise`), the
+#                       quantiles (`solve_cdf`), and the rest (`summary_table`,
+#                       `summarise`)
 #   θ posterior         the hyperparameters' posterior: its mode, Hessian and
 #                       design, with a Laplace approximation at each point
 #                       (`theta_posterior`)
@@ -46,8 +49,9 @@ function frame_name(frame)
 end
 const STAGES = ["VB correction" => ("vb_mean_correction", "compat_vb_mean"),
                 "latent marginals" => ("latent_configuration",),
-                "summaries" => ("summary_table", "summarise"), "θ posterior" => ("theta_posterior",),
-                "compile" => ("compile",)]
+                "summaries: kld" => ("symmetric_kld",), "summaries: mode" => ("maximise",),
+                "summaries: quantiles" => ("solve_cdf",), "summaries: other" => ("summary_table", "summarise"),
+                "θ posterior" => ("theta_posterior",), "compile" => ("compile",)]
 
 frames = Dict{UInt, Vector{Base.StackTraces.StackFrame}}()
 lookup(ip) = get!(() -> Profile.lookup(ip), frames, ip)
@@ -79,7 +83,7 @@ end
         samples)
 println("\nThe fit's stages (share of the samples):")
 for stage in [first.(STAGES); "other"]
-    @printf("  %-17s %5.1f%%\n", stage, 100 * counts[stage] / samples)
+    @printf("  %-21s %5.1f%%\n", stage, 100 * counts[stage] / samples)
 end
 println("\nThe functions with the most samples of their own (share of the samples):")
 for (k, v) in first(sort(collect(self_counts); by = last, rev = true), 15)
