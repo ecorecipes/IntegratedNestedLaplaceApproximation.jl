@@ -45,6 +45,15 @@
   rule, relative tolerance 10⁻¹⁴) it is as accurate as before, and the
   benchmark's `kld` values move by at most 1.3·10⁻⁸ (in `spdetoy`, whose
   divergences reach 0.018), 3·10⁻⁹ in `spacetime` and below 10⁻¹⁰ elsewhere.
+- **A mixture's mode is searched for only between its components' means.**
+  The default numerics found every mode by a 401-point grid over eight
+  standard deviations on either side of the mean before refining it. The
+  density of a Gaussian mixture rises to the left of all its components'
+  means and falls to the right of them, so its maxima lie between them, and
+  a grid of the same spacing over that range finds the same maximum with a
+  tenth of the evaluations or fewer. The modes move by at most 6·10⁻⁸
+  posterior standard deviations, the precision to which a maximum can be
+  located from the density's values (√ε).
 
 ## 0.2.0 (2026-12-07)
 

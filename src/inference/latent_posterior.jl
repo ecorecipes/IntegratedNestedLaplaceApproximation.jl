@@ -533,6 +533,19 @@ mixture_logpdf(d::GaussianMixtureMarginal, x) =
     logsumexp([log(w) - log(σ) + LOG_INV_SQRT_2PI - 0.5 * ((x - μ) / σ)^2 for (μ, σ, w) in zip(d.means, d.sds, d.weights) if w > 0])
 mixture_cdf(d::GaussianMixtureMarginal, x) = sum(w * cdf(Normal(μ, σ), x) for (μ, σ, w) in zip(d.means, d.sds, d.weights))
 
+# The mode of the mixture `d` of log density logf, mean m and sd s. Its
+# density rises to the left of all its components' means and falls to the
+# right of them, so its maxima lie between them: maximise's grid, of the
+# same spacing (s/25), need only cover them, and then a cell on either side.
+function mixture_mode(d::GaussianMixtureMarginal, logf, m, s)
+    lo, hi = extrema(μ for (μ, w) in zip(d.means, d.weights) if w > 0)
+    h = s / 25
+    n = ceil(Int, (hi - lo) / h) + 3
+    n > 401 && return maximise(logf, m, s)
+    xs = range(lo - h, hi + h; length = n)
+    return golden_section(logf, xs, argmax([logf(x) for x in xs]), s)
+end
+
 # mixture_logpdf(d, ·), to the last bit, for a summary's many evaluations: the
 # components' log(w) - log(σ) + log(1/√(2π)) once, and their terms in one
 # buffer (so a function for one task at a time).
@@ -568,7 +581,7 @@ function exact_summary(d::GaussianMixtureMarginal, F = nothing; quantiles = (0.0
     breaks = (-Inf, lo - 5maximum(d.sds), m, hi + 5maximum(d.sds), Inf)
     divergence = length(d.means) == 1 ? 0.0 : kld ? symmetric_kld(logf, 1.0, m, s, breaks) : NaN
     if F === nothing
-        mode = length(d.means) == 1 ? d.means[1] : maximise(logf, m, s)
+        mode = length(d.means) == 1 ? d.means[1] : mixture_mode(d, logf, m, s)
         return (mean = m, sd = s, quantiles = [q(p) for p in quantiles], mode = mode, kld = divergence)
     end
     xg, wg = gmrflib_ghq(64)

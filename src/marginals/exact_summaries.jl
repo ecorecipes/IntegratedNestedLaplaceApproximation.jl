@@ -110,6 +110,12 @@ function maximise(g, μ, σ)
         xs = xs .+ (i == 1 ? -8σ : 8σ)
         i = argmax([g(x) for x in xs])
     end
+    return golden_section(g, xs, i, σ)
+end
+
+# The maximiser of `g` between the neighbours of the grid point xs[i], by
+# golden sections to a relative width of 10⁻¹².
+function golden_section(g, xs, i, σ)
     a, b = xs[max(1, i - 1)], xs[min(length(xs), i + 1)]
     φ = (sqrt(5) - 1) / 2
     c, d = b - φ * (b - a), a + φ * (b - a)
