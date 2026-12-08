@@ -16,6 +16,7 @@ module INLAGPLExt
 
 using INLACompatGPL: INLACompatGPL, GSL, Rmath, RSession
 using IntegratedNestedLaplaceApproximation: IntegratedNestedLaplaceApproximation as INLA, GPLBackend, MITBackend
+using PrecompileTools: PrecompileTools, @setup_workload, @compile_workload
 
 # R-INLA's Rmath from libinlacompatgpl, the official binary's bit for bit;
 # where the library has no build for the platform, R's nmath (Rmath_jll),
@@ -46,6 +47,24 @@ function __init__()
         @info "INLACompatGPL: libinlacompatgpl, R-INLA's Rmath, has no build for this platform; INLACompat takes R's " *
               "nmath (Rmath_jll) in its place, which differs in the last bits for a few percent of arguments." maxlog = 1
     return nothing
+end
+
+# The package's precompile workload (src/precompile.jl) under INLACompat, so
+# that a session's first INLACompat fit finds R-INLA's pipeline compiled, and
+# under ExactNumerics again, whose code this extension's methods invalidate;
+# skipped with the package's (its preference `precompile_workload = false`).
+# The extension's __init__ has not run while it precompiles, so the workload
+# sets the flags it sets.
+if PrecompileTools.workload_enabled(INLA)
+    @setup_workload begin
+        data = INLA.precompile_workload_data()
+        @compile_workload begin
+            INLA.GPL_RINLA_RMATH[] = INLACompatGPL.is_available()
+            INLA.GPL_LOADED[] = true
+            INLA.precompile_workload_fits(data, INLA.INLACompat())
+            INLA.precompile_workload_fits(data, INLA.ExactNumerics())
+        end
+    end
 end
 
 end

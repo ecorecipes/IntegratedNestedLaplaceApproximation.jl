@@ -28,6 +28,59 @@
   factorisation that runs at the same time, and zeroes them before use, so
   the arithmetic is unchanged. The benchmark's space–time SPDE model
   allocates 11 GB instead of 32 GB, and fits in 17 s instead of 21 s.
+- **The default numerics' summaries compute the Kullback–Leibler divergence
+  only where a table shows it, and evaluate a mixture's log density without
+  allocating.** The summaries of the fitted values and of the
+  hyperparameters, and `PosteriorMarginal`, leave the `kld` column out but
+  computed it all the same, with two adaptive quadratures for each marginal.
+  A Gaussian mixture's log density now keeps its components' constants and
+  terms for the whole summary, with the same value to the last bit. The
+  summaries are unchanged, and the benchmark's default fits take a half to a
+  third of their time (`spacetime` 23 s to 10 s, `glm_1e4` 14 s to 6 s).
+- **The `kld` column takes one quadrature instead of two.** The symmetric
+  Kullback–Leibler divergence ½∫(f − g)(log f − log g) was the sum of two
+  integrals whose integrands change sign; their sum's integrand is never
+  negative, and one adaptive quadrature of it needs a third to a quarter of
+  the evaluations of the density. Against a tighter quadrature (a 21-point
+  rule, relative tolerance 10⁻¹⁴) it is as accurate as before, and the
+  benchmark's `kld` values move by at most 1.3·10⁻⁸ (in `spdetoy`, whose
+  divergences reach 0.018), 3·10⁻⁹ in `spacetime` and below 10⁻¹⁰ elsewhere.
+- **A mixture's mode is searched for only between its components' means.**
+  The default numerics found every mode by a 401-point grid over eight
+  standard deviations on either side of the mean before refining it. The
+  density of a Gaussian mixture rises to the left of all its components'
+  means and falls to the right of them, so its maxima lie between them, and
+  a grid of the same spacing over that range finds the same maximum with a
+  tenth of the evaluations or fewer. The modes move by at most 6·10⁻⁸
+  posterior standard deviations, the precision to which a maximum can be
+  located from the density's values (√ε).
+- **A session's first fit compiles much less.** The precompile workload
+  ran four small fits under the default numerics. It now fits the common
+  models: a Gaussian regression with an iid effect, a Poisson model with an
+  rw1 and the criteria, a binomial GLMM, BYM2, rw2 and ar1 time series, a
+  gamma regression, Weibull and Cox survival with a frailty, an SPDE
+  through a stack, and an inlabru model with a nonlinear predictor. The
+  companion's extension fits them under `INLACompat()`, and again under the
+  default numerics, whose compiled code its methods invalidate. With the
+  next entry's fixes, a session's first fit, loading the package included,
+  takes 5 to 11 s instead of 25 to 38 s under `INLACompat()`, and 5 to 12 s
+  instead of 7 to 22 s under the default numerics, for 13 of the
+  benchmark's 15 models (`benchmark/`). Precompiling takes about 35 s
+  longer for the package and 45 s longer for the extension, and loading the
+  companion 0.2 s longer.
+- **Loading CSV no longer discards the fits' compiled code.** Some calls in
+  the fitting pipeline had arguments whose types the compiler could not
+  infer: the sparsity pattern that `INLACompat()`'s Laplace approximations
+  reorder and factorise, the random effects' summaries, R's
+  `regularize.values` (whose captured arguments were boxed), the model's
+  hyperparameters and inlabru's predictors. Methods that CSV's dependencies
+  define (DataStrings, Durations) could match those calls, so `using CSV`
+  invalidated the whole fit's precompiled code, and the first fit compiled
+  it again: the first `INLACompat()` fit of the seeds model took 10 s after
+  `using CSV` and 4 s without it. Their types are now concrete, and it takes
+  4 s either way. The summaries no longer specialise on the fit's arguments
+  (its formula and data, kept for refits), so they are compiled once rather
+  than for every formula.
 
 ### Fixed
 
@@ -117,6 +170,19 @@
   sd 2, at the mode and integrated, with the correction's steps from the
   program's log. `family_iidgamma_vb` has 139's, iidgamma's model with
   `iter.max` 24, 25 and 26, whose unconverged corrections are dropped.
+
+### Documentation
+
+- **A benchmark against R-INLA, and a page on performance.** The
+  repository's `benchmark/` directory fits fifteen models, from small GLMMs
+  to a Poisson model with 10⁵ observations, written the same in R and in
+  Julia, with R-INLA 26.11.21 (on one thread and on all) and with both
+  numerics (on one thread and on eight). It records their warm and first
+  fits, the fits' agreement, and profiles of the largest. The guide's new
+  [Performance](docs/src/guide/performance.md) page summarises it: the
+  package is faster than R-INLA on the small and medium models and slower
+  on the largest, and a session's first fit takes 5 to 12 s against
+  R-INLA's 2 to 4 s.
 
 ## 0.2.0 (2026-12-07)
 

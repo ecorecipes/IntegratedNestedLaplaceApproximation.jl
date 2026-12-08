@@ -53,7 +53,7 @@ function BruModel(components::AbstractVector{Component}, observations::AbstractV
     labels = [c.label for c in components]
     allunique(labels) || throw(ArgumentError("component labels must be distinct"))
     isempty(observations) && throw(ArgumentError("bru needs at least one observation model"))
-    keep = sort(unique(reduce(vcat, [used_components(o, labels) for o in observations])))
+    keep = sort(unique(reduce(vcat, Vector{Int}[used_components(o, labels) for o in observations])))
     # Components copied by used components are part of the model too.
     while true
         targets = [findfirst(==(of), labels) for of in copied_component.(components[keep]) if of !== nothing]
@@ -293,8 +293,8 @@ The combined predictor `η̃(u)` of all observation models at the latent state
 `u` (in R's arithmetic under [`INLACompat`](@ref), as inlabru evaluates it).
 """
 nonlinear_predictor(bm::BruModel, u::AbstractVector, numerics::Numerics = ExactNumerics()) =
-    reduce(vcat, [evaluate_predictor(bm, o, component_effects(bm, o, u, numerics), numerics)
-                  for o in eachindex(bm.observations)])
+    reduce(vcat, AbstractVector[evaluate_predictor(bm, o, component_effects(bm, o, u, numerics), numerics)
+                                for o in eachindex(bm.observations)])
 
 """
     Linearisation

@@ -3,16 +3,17 @@
 # instead of R-INLA's 45-point tabulation (docs/src/design.md, "Two numerics").
 
 """
-    exact_summary(d, F = nothing; quantiles = (0.025, 0.5, 0.975))
+    exact_summary(d, F = nothing; quantiles = (0.025, 0.5, 0.975), kld = true)
 
 The summary of the density `d` (see [`tabulated_summary`](@ref)) computed
 exactly: moments of `X` (or `F(X)`) by adaptive Gauss–Kronrod quadrature
 over the real line, quantiles by solving `P(X ≤ x) = p`, and the mode by
 maximising the density of `X` (or of `F(X)`). `kld` is the symmetric
 Kullback–Leibler divergence between `d` and the Gaussian with its exact
-mean and variance.
+mean and variance; with `kld = false` it is not computed (`NaN`), for a
+summary that leaves it out.
 """
-function exact_summary(d::GaussianINLADensity, F = nothing; quantiles = (0.025, 0.5, 0.975))
+function exact_summary(d::GaussianINLADensity, F = nothing; quantiles = (0.025, 0.5, 0.975), kld::Bool = true)
     μ, σ = user_mean(d), user_sd(d)
     if F === nothing
         return (mean = μ, sd = σ, quantiles = [μ + σ * quantile(Normal(), p) for p in quantiles], mode = μ,
@@ -22,7 +23,7 @@ function exact_summary(d::GaussianINLADensity, F = nothing; quantiles = (0.025, 
     return mapped_summary(logf, μ, σ, F, quantiles, x -> μ + σ * quantile(Normal(), x), 0.0)
 end
 
-function exact_summary(d::SplineINLADensity, F = nothing; quantiles = (0.025, 0.5, 0.975))
+function exact_summary(d::SplineINLADensity, F = nothing; quantiles = (0.025, 0.5, 0.975), kld::Bool = true)
     lo, hi = std_to_user(d, d.correction.xmin), std_to_user(d, d.correction.xmax)
     logf(x) = std_logpdf(d, user_to_std(d, x))
     center = std_to_user(d, d.mean)
@@ -32,12 +33,12 @@ function exact_summary(d::SplineINLADensity, F = nothing; quantiles = (0.025, 0.
     v = integrate(x -> weighted(t -> (t - m)^2, logf, x), breaks) / K
     cdf(x) = spline_cdf(logf, breaks, K, x)
     q(p) = solve_cdf(cdf, x -> exp(logf(x)) / K, p, m, sqrt(v))
-    kld = symmetric_kld(logf, K, m, sqrt(v), breaks)
+    divergence = kld ? symmetric_kld(logf, K, m, sqrt(v), breaks) : NaN
     if F === nothing
         mode = maximise(logf, m, sqrt(v))
-        return (mean = m, sd = sqrt(v), quantiles = [q(p) for p in quantiles], mode = mode, kld = kld)
+        return (mean = m, sd = sqrt(v), quantiles = [q(p) for p in quantiles], mode = mode, kld = divergence)
     end
-    return mapped_summary(logf, m, sqrt(v), F, quantiles, q, kld; breaks = breaks)
+    return mapped_summary(logf, m, sqrt(v), F, quantiles, q, divergence; breaks = breaks)
 end
 
 integrate(f, breaks; atol = 0.0) = first(quadgk(f, breaks...; rtol = 1e-12, atol = atol))
@@ -109,6 +110,12 @@ function maximise(g, μ, σ)
         xs = xs .+ (i == 1 ? -8σ : 8σ)
         i = argmax([g(x) for x in xs])
     end
+    return golden_section(g, xs, i, σ)
+end
+
+# The maximiser of `g` between the neighbours of the grid point xs[i], by
+# golden sections to a relative width of 10⁻¹².
+function golden_section(g, xs, i, σ)
     a, b = xs[max(1, i - 1)], xs[min(length(xs), i + 1)]
     φ = (sqrt(5) - 1) / 2
     c, d = b - φ * (b - a), a + φ * (b - a)
@@ -127,25 +134,31 @@ function maximise(g, μ, σ)
     return (a + b) / 2
 end
 
-# Symmetric KL divergence between the density exp(logf)/K and N(m, s²).
+# Symmetric KL divergence between the density f = exp(logf)/K and
+# g = N(m, s²), ½∫ (f - g)(log f - log g): one quadrature of the sum of the
+# two divergences' integrands, each zero where its density underflows, with
+# one evaluation of logf at each node. The sum is never negative, but it
+# vanishes for near-Gaussian densities, where a relative tolerance alone
+# would never be met.
 function symmetric_kld(logf, K, m, s, breaks)
     lg(x) = -0.5 * ((x - m) / s)^2 - log(s) + LOG_INV_SQRT_2PI
-    lf(x) = logf(x) - log(K)
-    # The integrands change sign and cancel for near-Gaussian densities, so a
-    # relative tolerance alone would never be met.
-    kl1 = integrate(x -> (e = exp(lf(x)); e == 0 ? 0.0 : e * (lf(x) - lg(x))), breaks; atol = 1e-12)
-    kl2 = integrate(x -> weighted(t -> lg(t) - lf(t), lg, x), breaks; atol = 1e-12)
-    return max(0.0, (kl1 + kl2) / 2)
+    function integrand(x)
+        l, g = logf(x) - log(K), lg(x)
+        ef, eg = exp(l), exp(g)
+        return (ef == 0 ? 0.0 : ef * (l - g)) + (eg == 0 ? 0.0 : (g - l) * eg)
+    end
+    return max(0.0, integrate(integrand, breaks; atol = 1e-12) / 2)
 end
 
 """
-    summarise(d, F, numerics; quantiles = (0.025, 0.5, 0.975))
+    summarise(d, F, numerics; quantiles = (0.025, 0.5, 0.975), kld = true)
 
 The summary of the marginal `d` (of `F(X)` for a monotone map `F`, or of `X`
 for `F = nothing`): R-INLA's tabulated summary ([`tabulated_summary`](@ref))
 for an [`INLADensity`](@ref) under [`INLACompat`](@ref), the exact summary
-([`exact_summary`](@ref)) otherwise.
+([`exact_summary`](@ref)) otherwise, without its `kld` for `kld = false`.
 """
-summarise(d::INLADensity, F, ::INLACompat; quantiles = (0.025, 0.5, 0.975)) =
+summarise(d::INLADensity, F, ::INLACompat; quantiles = (0.025, 0.5, 0.975), kld::Bool = true) =
     tabulated_summary(d, F; quantiles = quantiles)
-summarise(d, F, ::Numerics; quantiles = (0.025, 0.5, 0.975)) = exact_summary(d, F; quantiles = quantiles)
+summarise(d, F, ::Numerics; quantiles = (0.025, 0.5, 0.975), kld::Bool = true) =
+    exact_summary(d, F; quantiles = quantiles, kld = kld)

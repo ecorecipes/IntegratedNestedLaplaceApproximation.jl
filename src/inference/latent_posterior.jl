@@ -626,28 +626,57 @@ Statistics.std(d::GaussianMixtureMarginal) =
 mixture_logpdf(d::GaussianMixtureMarginal, x) =
     logsumexp([log(w) - log(σ) + LOG_INV_SQRT_2PI - 0.5 * ((x - μ) / σ)^2 for (μ, σ, w) in zip(d.means, d.sds, d.weights) if w > 0])
 mixture_cdf(d::GaussianMixtureMarginal, x) = sum(w * cdf(Normal(μ, σ), x) for (μ, σ, w) in zip(d.means, d.sds, d.weights))
+
+# The mode of the mixture `d` of log density logf, mean m and sd s. Its
+# density rises to the left of all its components' means and falls to the
+# right of them, so its maxima lie between them: maximise's grid, of the
+# same spacing (s/25), need only cover them, and then a cell on either side.
+function mixture_mode(d::GaussianMixtureMarginal, logf, m, s)
+    lo, hi = extrema(μ for (μ, w) in zip(d.means, d.weights) if w > 0)
+    h = s / 25
+    n = ceil(Int, (hi - lo) / h) + 3
+    n > 401 && return maximise(logf, m, s)
+    xs = range(lo - h, hi + h; length = n)
+    return golden_section(logf, xs, argmax([logf(x) for x in xs]), s)
+end
+
+# mixture_logpdf(d, ·), to the last bit, for a summary's many evaluations: the
+# components' log(w) - log(σ) + log(1/√(2π)) once, and their terms in one
+# buffer (so a function for one task at a time).
+function mixture_logpdf_function(d::GaussianMixtureMarginal)
+    keep = findall(>(0), d.weights)
+    μs, σs = d.means[keep], d.sds[keep]
+    c = [log(w) - log(σ) + LOG_INV_SQRT_2PI for (σ, w) in zip(σs, d.weights[keep])]
+    terms = similar(c)
+    return function (x)
+        for k in eachindex(terms)
+            terms[k] = c[k] - 0.5 * ((x - μs[k]) / σs[k])^2
+        end
+        return logsumexp(terms)
+    end
+end
 shift(d::GaussianMixtureMarginal, offset) = GaussianMixtureMarginal(d.means .+ offset, d.sds, d.weights)
 
 # Mean and sd of a marginal on the user scale.
 marginal_moments(d::GaussianMixtureMarginal) = (mean(d), std(d))
 marginal_moments(d::INLADensity) = (user_mean(d), user_sd(d))
 
-function exact_summary(d::GaussianMixtureMarginal, F = nothing; quantiles = (0.025, 0.5, 0.975))
+function exact_summary(d::GaussianMixtureMarginal, F = nothing; quantiles = (0.025, 0.5, 0.975), kld::Bool = true)
     if all(iszero, d.sds) && allequal(d.means)
         # A point mass, e.g. a predictor row that is identically zero.
         x = F === nothing ? d.means[1] : map_value(F, d.means[1])
         return (mean = x, sd = 0.0, quantiles = fill(x, length(quantiles)), mode = x, kld = 0.0)
     end
     m, s = mean(d), std(d)
+    logf = mixture_logpdf_function(d)
     q(p) = length(d.means) == 1 ? d.means[1] + d.sds[1] * quantile(Normal(), p) :
-           solve_cdf(x -> mixture_cdf(d, x), x -> exp(mixture_logpdf(d, x)), p, m, s)
-    logf(x) = mixture_logpdf(d, x)
+           solve_cdf(x -> mixture_cdf(d, x), x -> exp(logf(x)), p, m, s)
     lo, hi = extrema(d.means)
     breaks = (-Inf, lo - 5maximum(d.sds), m, hi + 5maximum(d.sds), Inf)
-    kld = length(d.means) == 1 ? 0.0 : symmetric_kld(logf, 1.0, m, s, breaks)
+    divergence = length(d.means) == 1 ? 0.0 : kld ? symmetric_kld(logf, 1.0, m, s, breaks) : NaN
     if F === nothing
-        mode = length(d.means) == 1 ? d.means[1] : maximise(logf, m, s)
-        return (mean = m, sd = s, quantiles = [q(p) for p in quantiles], mode = mode, kld = kld)
+        mode = length(d.means) == 1 ? d.means[1] : mixture_mode(d, logf, m, s)
+        return (mean = m, sd = s, quantiles = [q(p) for p in quantiles], mode = mode, kld = divergence)
     end
     xg, wg = gmrflib_ghq(64)
     E(h) = sum(w * sum(wg[j] * h(μ + σ * xg[j]) for j in eachindex(xg)) for (μ, σ, w) in zip(d.means, d.sds, d.weights))
@@ -656,7 +685,7 @@ function exact_summary(d::GaussianMixtureMarginal, F = nothing; quantiles = (0.0
     increasing = map_increasing(F)
     qs = [map_value(F, q(increasing ? p : 1 - p)) for p in quantiles]
     xmode = maximise(x -> logf(x) - map_log_derivative(F, x), m, s)
-    return (mean = mF, sd = sqrt(vF), quantiles = qs, mode = map_value(F, xmode), kld = kld)
+    return (mean = mF, sd = sqrt(vF), quantiles = qs, mode = map_value(F, xmode), kld = divergence)
 end
 
 """
