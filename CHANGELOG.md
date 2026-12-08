@@ -81,6 +81,18 @@
   4 s either way. The summaries no longer specialise on the fit's arguments
   (its formula and data, kept for refits), so they are compiled once rather
   than for every formula.
+- **`INLACompat()`'s sparse Cholesky factorisation runs its dense kernels
+  down the columns.** The ports of the kernels that TAUCS calls for each
+  supernode, ArmPL's `dpotrf`, `dtrsm` and `dsyrk`, took each entry's dot
+  product along the rows of their blocks, with a bounds check at every
+  access. They now run down the columns, which Julia stores contiguously,
+  and each entry still takes its operations in ArmPL's order, so the results
+  are unchanged to the last bit; a new test compares the kernels with the
+  entry-by-entry form at the sizes where ArmPL's algorithms change. They
+  take a fifth to a half of their former time, and the benchmark's
+  space–time SPDE model fits in 10 s instead of 16 s under `INLACompat()`.
+  TAUCS's extend-add and the sparse dot products of its solves and of Q⁻¹
+  skip their bounds checks too.
 
 ### Fixed
 

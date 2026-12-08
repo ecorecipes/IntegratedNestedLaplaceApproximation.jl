@@ -416,7 +416,9 @@ function extend_add!(P::Union{Nothing, Matrix{Float64}}, S::TaucsSymbolic, paren
         position[i] = p
     end
     m = length(st)
-    for jj in (k + 1):m
+    checkbounds(F, m, m)
+    # The update's rows are among the parent's, whose positions fill `position`.
+    @inbounds for jj in (k + 1):m
         pj = position[st[jj]]
         for ii in jj:m
             pi = position[st[ii]]
@@ -630,15 +632,17 @@ end
 # to the first, and the partial sums added in order.
 function gmrflib_sparse_ddot(L::Vector{Float64}, from::Int, to::Int, x::AbstractVector{Float64}, rowind::Vector{Int})
     n = to - from + 1
+    n > 0 && (checkbounds(L, from:to); checkbounds(rowind, from:to))
     a0 = a1 = a2 = a3 = 0.0
     nv = n >= 4 ? n & ~3 : 0
-    for p in from:4:(from + nv - 1)
+    # rowind holds rows of the factor, which index x
+    @inbounds for p in from:4:(from + nv - 1)
         a0 = fma(L[p], x[rowind[p]], a0)
         a1 = fma(L[p + 1], x[rowind[p + 1]], a1)
         a2 = fma(L[p + 2], x[rowind[p + 2]], a2)
         a3 = fma(L[p + 3], x[rowind[p + 3]], a3)
     end
-    for p in (from + nv):to
+    @inbounds for p in (from + nv):to
         a0 = fma(L[p], x[rowind[p]], a0)
     end
     return (((0.0 + a0) + a1) + a2) + a3
