@@ -1177,8 +1177,11 @@ inla_result(compiled::CompiledModel, tp::ThetaPosterior; kwargs...) =
 function fit_result(compiled::CompiledModel, tp::ThetaPosterior; quantiles = (0.025, 0.5, 0.975), cdf = (),
                     lincombs = nothing, vb = nothing, dic::Bool = false, waic::Bool = false, cpo::Bool = false,
                     po::Bool = false, gcpo = false, residuals::Bool = false,
-                    iterations::Union{Nothing, IterationHistory} = nothing, args::Union{Nothing, NamedTuple} = nothing,
-                    control_fixed::NamedTuple = (;), control_predictor::NamedTuple = (;))
+                    iterations::Union{Nothing, IterationHistory} = nothing,
+                    @nospecialize(args::Union{Nothing, NamedTuple} = nothing), control_fixed::NamedTuple = (;),
+                    control_predictor::NamedTuple = (;))
+    # `args` (the formula, data and keywords, for refits) is only stored: not
+    # specialising on it compiles the summaries once for every formula.
     model = compiled.model
     numerics = tp.numerics
     L, lincomb_labels = lincomb_matrix(lincombs, compiled)
@@ -1192,9 +1195,9 @@ function fit_result(compiled::CompiledModel, tp::ThetaPosterior; quantiles = (0.
     term_quantiles(k) = k <= length(compiled.random) ? something(compiled.random[k].quantiles, q) : q
     summary_fixed = summary_table(latent.latent[model.ranges[end]], nothing, numerics, qf; names = compiled.fixed_names,
                                   cdf = cf)
-    summary_random = Dict(term.name => summary_table(latent.latent[model.ranges[k]], nothing, numerics, term_quantiles(k);
-                                                     ids = compiled.term_values[k], cdf = c)
-                          for (k, term) in enumerate(model.terms))
+    term_table(k) = summary_table(latent.latent[model.ranges[k]], nothing, numerics, term_quantiles(k);
+                                  ids = compiled.term_values[k], cdf = c)
+    summary_random = Dict{String, DataFrame}(term.name => term_table(k) for (k, term) in enumerate(model.terms))
     summary_hyperpar = summary_table(tp.marginals, tp.transforms, numerics, q; names = theta_names(model; user = true),
                                      kld = false)
     internal = summary_table(tp.marginals, nothing, numerics, q; names = theta_names(model), kld = false)

@@ -106,7 +106,7 @@ end
 function regularize_values(x::Vector{Float64}, y::Vector{Float64})
     if !issorted(x)
         o = sortperm(x; alg = Base.Sort.DEFAULT_STABLE)
-        x, y = x[o], y[o]
+        return regularize_values(x[o], y[o])
     end
     allunique(x) && return x, y
     ux = unique(x)

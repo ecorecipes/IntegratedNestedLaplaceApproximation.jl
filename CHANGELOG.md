@@ -68,6 +68,19 @@
   under the default numerics. Precompiling takes about 35 s longer for the
   package and 45 s longer for the extension, and loading the companion
   0.2 s longer.
+- **Loading CSV no longer discards the fits' compiled code.** Some calls in
+  the fitting pipeline had arguments whose types the compiler could not
+  infer: the sparsity pattern that `INLACompat()`'s Laplace approximations
+  reorder and factorise, the random effects' summaries, R's
+  `regularize.values` (whose captured arguments were boxed), the model's
+  hyperparameters and inlabru's predictors. Methods that CSV's dependencies
+  define (DataStrings, Durations) could match those calls, so `using CSV`
+  invalidated the whole fit's precompiled code, and the first fit compiled
+  it again: the first `INLACompat()` fit of the seeds model took 10 s after
+  `using CSV` and 4 s without it. Their types are now concrete, and it takes
+  4 s either way. The summaries no longer specialise on the fit's arguments
+  (its formula and data, kept for refits), so they are compiled once rather
+  than for every formula.
 
 ### R-INLA's fixes under `INLACompat`
 

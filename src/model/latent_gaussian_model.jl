@@ -87,8 +87,8 @@ function LatentGaussianModel(terms::AbstractVector{<:LatentTerm}, fixed::FixedEf
     nscale = maximum(b -> maximum(b.lp_scale; init = 0), observations; init = 0)
     nscale <= length(lp_scale) ||
         throw(ArgumentError("an observation takes lp.scale $nscale, but the model has $(length(lp_scale)) scales"))
-    hyper = vcat([collect(hyperparameters(b.likelihood)) for b in observations],
-                 [collect(hyperparameters(t)) for t in terms],
+    hyper = vcat([collect(Hyperparameter, hyperparameters(b.likelihood)) for b in observations],
+                 [collect(Hyperparameter, hyperparameters(t)) for t in terms],
                  isempty(lp_scale) ? Vector{Hyperparameter}[] : [collect(Hyperparameter, lp_scale)])
     free = [(c, j) for (c, hs) in enumerate(hyper) for (j, h) in enumerate(hs) if !h.fixed]
     model_terms = collect(LatentTerm, terms)

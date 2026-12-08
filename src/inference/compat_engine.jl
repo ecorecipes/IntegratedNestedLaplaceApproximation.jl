@@ -121,7 +121,7 @@ function CompatPreopt(model::LatentGaussianModel, remap::Union{Nothing, Abstract
     for (i, p) in enumerate(s.diagonal_positions)
         prior[(i, i)] = p
     end
-    keys_upper = sort!(collect(union(keys(terms), keys(prior), ((i, i) for i in 1:n))); by = reverse)
+    keys_upper = sort!(collect(union(keys(terms), keys(prior), [(i, i) for i in 1:n])); by = reverse)
     I, J = first.(keys_upper), last.(keys_upper)
     pattern = sparse(I, J, zeros(length(I)), n, n)
     like = Vector{Union{Nothing, IdxVal}}(nothing, nnz(pattern))
