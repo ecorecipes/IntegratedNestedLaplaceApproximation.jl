@@ -302,10 +302,12 @@ const GAPS_COMPAT_LIKELIHOODS = ("egp", "egp_negative", "zeroninflatedbinomial2"
 # Those in R-INLA's arithmetic: their derivatives are R-INLA's bit for bit.
 const GAPS_COMPAT_ARITHMETIC = ("egp", "egp_negative", "zeroninflatedbinomial2", "loggammafrailty", "mix_loggamma",
                                 "mix_mloggamma", "mix_gaussian", "fmri", "fmrisurv", "fl")
-# From x = 0 the Newton iterations of egp with a negative tail, and of models
-# whose log-likelihood is sharp, stop elsewhere than R-INLA's, which start from
-# the mode at its previous θ; they start from R-INLA's mode at its θ mode.
-const GAPS_WARM_LAPLACE = ("egp", "fmri", "mix_mloggamma")
+# From x = 0 the Newton iterations of egp (with either tail; with a negative
+# one since R-INLA's step of the finite differences is 10⁻³,
+# fix/136-likelihood-derivative-step-rounding-noise), and of models whose
+# log-likelihood is sharp, stop elsewhere than R-INLA's, which start from the
+# mode at its previous θ; they start from R-INLA's mode at its θ mode.
+const GAPS_WARM_LAPLACE = ("egp", "egp_negative", "fmri", "mix_mloggamma")
 
 @testset "Gap family golden: model, names and log posterior ($name)" for name in GAPS_FAMILY_GOLDENS
     g, formula, df, kwargs = gaps_family_spec(name)

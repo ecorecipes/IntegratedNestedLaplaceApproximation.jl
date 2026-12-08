@@ -4,7 +4,7 @@
 # other than R-INLA's defaults, on poisson_iid_rw1's model and data,
 # inla.rerun, and b.strategy on a Student-t model with outliers. Each fit is
 # R-INLA's (deterministic runs) to the last bit.
-using IntegratedNestedLaplaceApproximation: ControlINLA, GaussianINLADensity
+using IntegratedNestedLaplaceApproximation: ControlINLA, GaussianINLADensity, theta_posterior
 using DataFrames: DataFrame
 using Distributions: TDist
 @isdefined(rinla_cmin) || include(joinpath(@__DIR__, "..", "rinla_bugs.jl"))
@@ -119,14 +119,10 @@ end
 end
 
 # Where an expansion's curvature is not positive, R-INLA takes the finite
-# differences again with larger steps, then clamps the curvature at ε. At one
-# θ its trust region ends early and the undamped iterations fail there, so the
-# damped approximation is kept, with a warning
-# (fix/125-unbounded-curvature-newton-abort).
+# differences again with larger steps, then clamps the curvature at ε.
 @testset "cmin = Inf is R-INLA's adaptive finite differences" begin
     g = load_golden("compat_control_inla_cmin_inf")
-    fit() = student_t_fit(g.inputs.data; control_inla = golden_control(g.inputs.control_inla))
-    r = TEST_GPL ? (@test_logs (:warn, r"converged only for a damped precision") match_mode = :any fit()) : fit()
+    r = student_t_fit(g.inputs.data; control_inla = golden_control(g.inputs.control_inla))
     test_control_inla_fit(r, g.output; name = "control_inla_cmin_inf")
     @test_throws ArgumentError student_t_fit(g.inputs.data; numerics = ExactNumerics(), cmin = Inf)
 end
@@ -137,20 +133,32 @@ end
 # and R-INLA with the fixes bounds the curvature where a Newton step's
 # precision is not positive definite (fix/125-unbounded-curvature-newton-abort;
 # below). So this golden is, on purpose, the official program's (the only
-# one; test/rinla_bugs.jl), and the fit takes that program's cmin. It
-# is compared up to the θ mode: the optimiser's path to it, its basis and the
-# Hessian, along which every Newton iteration expands at cmin. After the mode
-# the fixes of the skewness correction (fix/123-skewness-correction-stale-start)
-# and of the VB correction of the mean (fix/122-vb-mean-correction-units)
-# change the package's arithmetic from the official program's.
+# one; test/rinla_bugs.jl), and the θ stage takes that program's cmin and its
+# step of the likelihoods' finite differences (rinla_control;
+# fix/136-likelihood-derivative-step-rounding-noise). It is compared up to the
+# θ mode: the optimiser's path to it, its basis and the Hessian, along which
+# every Newton iteration expands at cmin. After the mode the fixes of the
+# skewness correction (fix/123-skewness-correction-stale-start) and of the VB
+# correction of the mean (fix/122-vb-mean-correction-units) change the
+# package's arithmetic from the official program's. At one θ of the path the
+# trust region ends early and the undamped iterations fail there, so the
+# damped approximation is kept, as the official program keeps it, but with a
+# warning (fix/125-unbounded-curvature-newton-abort).
 @testset "cmin = -Inf: R-INLA's macOS build expands as at Inf (rinla_cmin)" begin
     g = load_golden("compat_control_inla_cmin_default")
     o = g.output
-    r = student_t_fit(g.inputs.data; cmin = rinla_cmin(-Inf))
+    d = g.inputs.data
+    parts = IntegratedNestedLaplaceApproximation.rinla_model(@inlaformula(y ~ 1 + x + f(t, RW1())),
+                                                              DataFrame(y = gvec(d.y), x = gvec(d.x), t = Int.(gvec(d.t)));
+                                                              offset = nothing, control_predictor = (;))
+    model = compile(parts.formula, parts.data; random = parts.random, family = TDist, offset = parts.offset,
+                    numerics = INLACompat()).model
+    stage() = theta_posterior(model; numerics = INLACompat(), cmin = rinla_cmin(-Inf), control = rinla_control())
+    tp = TEST_GPL ? (@test_logs (:warn, r"converged only for a damped precision") match_mode = :any stage()) : stage()
     t = merge(STANDALONE_STAGE, standalone_tolerances("control_inla_cmin_default"))
-    test_theta_mode(r.theta.mode; θ = gvec(o.mode.theta), Σ = gmatrix(o.misc.cov_intern),
+    test_theta_mode(tp.mode; θ = gvec(o.mode.theta), Σ = gmatrix(o.misc.cov_intern),
                     V = gmatrix(o.misc.cov_intern_eigenvectors), t, skip = standalone_skip("control_inla_cmin_default"))
-    TEST_GPL && @test r.theta.opt_directions == gmatrix(o.opt_directions)
+    TEST_GPL && @test tp.opt_directions == gmatrix(o.opt_directions)
 end
 
 # R-INLA with the fixes at cmin = -Inf: where the precision of a Newton step

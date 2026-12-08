@@ -249,8 +249,15 @@ end
     test_theta_mode(mode; θ = gvec(fit.mode.theta), Σ,
                     σ = (gvec(fit.misc.stdev_corr_positive), gvec(fit.misc.stdev_corr_negative)),
                     V = gmatrix(fit.misc.cov_intern_eigenvectors))
-    # R-INLA prints log π̃(θ*) with 16 decimals and parses it back one ulp off.
-    @test parity_close(-mode.log_posterior, last(gvec(trace.f)); tol = STANDALONE_STAGE.log_posterior, what = "log π̃(θ*)")
+    # R-INLA prints log π̃(θ*) with 16 decimals and parses it back up to an
+    # ulp off; the trace holds it exactly. It is not always the trace's last
+    # value: R-INLA evaluates the mode again after the optimiser's last
+    # evaluation there, with Newton iterations started elsewhere, and a
+    # value that comes out higher is traced but not taken.
+    f = gvec(trace.f)
+    k = findlast(v -> abs(v + gscalar(fit.mode.log_posterior_mode)) <= eps(v), f)
+    @test k !== nothing &&
+          parity_close(-mode.log_posterior, f[k]; tol = STANDALONE_STAGE.log_posterior, what = "log π̃(θ*)")
     tp = IntegratedNestedLaplaceApproximation.theta_posterior(lp, mode; design = GridDesign())
     kept = filter(c -> !c.early_stopped, tp.configurations)
     configs = fit.configs.config

@@ -275,7 +275,7 @@ end
         worst_Q = max(worst_Q, maximum(abs.(Matrix(l.gaussian.Q) .- Matrix(Q))) / maximum(abs, Q))
         worst_lp = max(worst_lp, abs(l.log_posterior - (gscalar(k.log_posterior_orig) + maxlp)))
     end
-    # R-INLA's derivatives are 5-point finite differences (step 1e-4), as ours
+    # R-INLA's derivatives are 5-point finite differences (step 1e-3), as ours
     # under INLACompat; its Newton iterations stop at an RMS step of 2.5e-6.
     @test worst_gradient <= parity(m16_gradient_tolerance(name), FAMILY_STANDALONE_DERIVATIVES.gradient)
     @test worst_hessian <= parity(m16_hessian_tolerance(name), FAMILY_STANDALONE_DERIVATIVES.hessian)
