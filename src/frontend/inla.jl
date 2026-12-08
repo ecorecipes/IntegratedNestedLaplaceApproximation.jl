@@ -862,7 +862,7 @@ function summary_table(marginals, maps, numerics, q; names = nothing, ids = noth
     probabilities = Vector{Vector{Float64}}(undef, length(marginals))
     Threads.@threads for i in eachindex(marginals)                # independent rows
         map = maps === nothing ? nothing : maps[i]
-        rows[i] = summarise(marginals[i], map, numerics; quantiles = q)
+        rows[i] = summarise(marginals[i], map, numerics; quantiles = q, kld)
         points = cdf_points === nothing ? cdf : cdf_points(i, map)
         probabilities[i] = isempty(cdf) ? Float64[] : marginal_probabilities(marginals[i], map, numerics, points)
     end

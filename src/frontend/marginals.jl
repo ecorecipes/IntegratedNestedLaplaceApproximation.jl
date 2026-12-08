@@ -30,7 +30,7 @@ struct PosteriorMarginal{K, F} <: ContinuousUnivariateDistribution
 end
 
 function PosteriorMarginal(density, map = nothing)
-    s = exact_summary(density, map; quantiles = ())
+    s = exact_summary(density, map; quantiles = (), kld = false)
     return PosteriorMarginal(marginal_kernel(density), map, (mean = s.mean, sd = s.sd, mode = s.mode))
 end
 

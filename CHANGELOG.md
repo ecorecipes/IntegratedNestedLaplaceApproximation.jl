@@ -28,6 +28,15 @@
   factorisation that runs at the same time, and zeroes them before use, so
   the arithmetic is unchanged. The benchmark's space–time SPDE model
   allocates 11 GB instead of 32 GB, and fits in 17 s instead of 21 s.
+- **The default numerics' summaries compute the Kullback–Leibler divergence
+  only where a table shows it, and evaluate a mixture's log density without
+  allocating.** The summaries of the fitted values and of the
+  hyperparameters, and `PosteriorMarginal`, leave the `kld` column out but
+  computed it all the same, with two adaptive quadratures for each marginal.
+  A Gaussian mixture's log density now keeps its components' constants and
+  terms for the whole summary, with the same value to the last bit. The
+  summaries are unchanged, and the benchmark's default fits take a half to a
+  third of their time (`spacetime` 23 s to 10 s, `glm_1e4` 14 s to 6 s).
 
 ## 0.2.0 (2026-12-07)
 
