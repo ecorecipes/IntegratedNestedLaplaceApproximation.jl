@@ -6,7 +6,9 @@
 #
 # Where a configuration was run more than once (a model's block run again
 # when the machine's load made its fits' spread large), its fastest run (the
-# smallest median) counts, for every engine alike.
+# smallest median) counts, for every engine alike, and for the first fit in a
+# fresh session its fastest first fit (load and first fit), which a pause of
+# the machine's can slow in a run whose warm fits are the fastest.
 using CSV, DataFrames, Printf, Statistics
 
 const RESULTS = get(ENV, "BENCHMARK_RESULTS", joinpath(@__DIR__, "results"))
@@ -22,11 +24,13 @@ key(engine, setting, threads) = engine == "R-INLA" ? "R $setting" : "$setting t$
 timings.key = key.(timings.engine, timings.setting, timings.threads)
 fits.key = key.(fits.engine, fits.setting, fits.threads)
 chosen = combine(groupby(timings, [:model, :key]), g -> g[argmin(g.median_s), :])
+chosen_first = combine(groupby(timings, [:model, :key]), g -> g[argmin(g.load_s .+ g.first_s), :])
 
-function row(model, k)
-    r = chosen[(chosen.model .== model) .& (chosen.key .== k), :]
+function row(model, k; table = chosen)
+    r = table[(table.model .== model) .& (table.key .== k), :]
     return nrow(r) == 0 ? nothing : r[1, :]
 end
+first_row(model, k) = row(model, k; table = chosen_first)
 seconds(x) = x === nothing ? "–" : x < 1 ? @sprintf("%.3f", x) : x < 100 ? @sprintf("%.2f", x) : @sprintf("%.0f", x)
 function ratio(a, b)
     (a === nothing || b === nothing) && return "–"
@@ -69,7 +73,8 @@ for m in models
     ra, rb, jd, jc = row(m, "R a"), row(m, "R b"), row(m, "default t1"), row(m, "compat t1")
     meta = something(jd, ra)
     @printf(io, "| %s | %d | %d | %d | %s | %s | %s | %s | %s | %s | %s |\n", m, meta.n, meta.latent, meta.nhyper,
-            seconds(warm(ra)), seconds(warm(rb)), seconds(warm(jd)), seconds(warm(jc)), seconds(first_fit(jd)),
+            seconds(warm(ra)), seconds(warm(rb)), seconds(warm(jd)), seconds(warm(jc)),
+            seconds(first_fit(first_row(m, "default t1"))),
             ratio(warm(ra), warm(jd)), ratio(warm(ra), warm(jc)))
 end
 
@@ -82,7 +87,7 @@ println(io, "| model | R-INLA (a) | Julia default | Julia INLACompat | of which 
         " Julia INLACompat |")
 println(io, "|---|---:|---:|---:|---|")
 for m in models
-    ra, jd, jc = row(m, "R a"), row(m, "default t1"), row(m, "compat t1")
+    ra, jd, jc = first_row(m, "R a"), first_row(m, "default t1"), first_row(m, "compat t1")
     loads = join([r === nothing ? "–" : seconds(r.load_s) for r in (ra, jd, jc)], ", ")
     @printf(io, "| %s | %s | %s | %s | %s |\n", m, seconds(first_fit(ra)), seconds(first_fit(jd)),
             seconds(first_fit(jc)), loads)
