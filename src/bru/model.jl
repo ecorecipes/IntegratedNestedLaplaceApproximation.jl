@@ -503,11 +503,19 @@ end
 function compat_latent_jacobian(bm::BruModel, o::Integer, c::Integer, u::AbstractVector, effects::NamedTuple,
                                 η0::AbstractVector)
     label = Symbol(bm.components[c].label)
-    Jc = compat_component_jacobian(bm, o, c, u)
+    Jc = concrete_sparse(compat_component_jacobian(bm, o, c, u))
     moved(effect) = evaluate_predictor(bm, o, merge(effects, NamedTuple{(label,)}((effect,))), INLACompat())
-    I, J, V = inlabru_latent_jacobian(moved, getproperty(effects, label), Jc, η0)
+    I, J, V = inlabru_latent_jacobian(moved, concrete_vector(getproperty(effects, label)), Jc, concrete_vector(η0))
     return sparse(I, J, V, length(η0), size(Jc, 2))
 end
+
+# The finite differences' arrays as concrete types. The effects and the
+# predictor are inferred only abstractly here (the model's components name
+# them), and code inferred for abstract arrays is invalidated, with the fits
+# that call it, by methods that packages loaded later define (CSV's
+# dependencies, for one).
+concrete_vector(x) = convert(Vector{Float64}, x)::Vector{Float64}
+concrete_sparse(A) = convert(SparseMatrixCSC{Float64, Int}, A)::SparseMatrixCSC{Float64, Int}
 
 # The Jacobian under INLACompat of a predictor that uses component `c`'s
 # latent vector or evaluator, with respect to its latent values: along each,
@@ -516,12 +524,13 @@ end
 function compat_state_jacobian(bm::BruModel, o::Integer, c::Integer, u::AbstractVector, effects::NamedTuple,
                                η0::AbstractVector)
     label = Symbol(bm.components[c].label)
-    Jc = compat_component_jacobian(bm, o, c, u)
+    Jc = concrete_sparse(compat_component_jacobian(bm, o, c, u))
     function moved(effect, state)
         replaced = merge(NamedTuple{(label,)}((effect,)), root_effects(bm, c, state, INLACompat()))
         return evaluate_predictor(bm, o, merge(effects, replaced), INLACompat())
     end
-    I, J, V = inlabru_state_jacobian(moved, getproperty(effects, label), Jc, u[bm.blocks[c]], η0)
+    I, J, V = inlabru_state_jacobian(moved, concrete_vector(getproperty(effects, label)), Jc,
+                                     concrete_vector(u[bm.blocks[c]]), concrete_vector(η0))
     return sparse(I, J, V, length(η0), size(Jc, 2))
 end
 

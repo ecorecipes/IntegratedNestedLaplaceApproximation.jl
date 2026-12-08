@@ -73,14 +73,16 @@
   infer: the sparsity pattern that `INLACompat()`'s Laplace approximations
   reorder and factorise, the random effects' summaries, R's
   `regularize.values` (whose captured arguments were boxed), the model's
-  hyperparameters and inlabru's predictors. Methods that CSV's dependencies
-  define (DataStrings, Durations) could match those calls, so `using CSV`
-  invalidated the whole fit's precompiled code, and the first fit compiled
-  it again: the first `INLACompat()` fit of the seeds model took 10 s after
-  `using CSV` and 4 s without it. Their types are now concrete, and it takes
-  4 s either way. The summaries no longer specialise on the fit's arguments
-  (its formula and data, kept for refits), so they are compiled once rather
-  than for every formula.
+  hyperparameters, inlabru's predictors, and the arrays whose finite
+  differences give `INLACompat()`'s inlabru Jacobians (in the companion's
+  Inlabru module). Methods that CSV's dependencies define (DataStrings,
+  Durations) could match those calls, so `using CSV` invalidated the whole
+  fit's precompiled code, and the first fit compiled it again: the first
+  `INLACompat()` fit of the seeds model took 10 s after `using CSV` and 4 s
+  without it. Their types are now concrete, and it takes 4 s either way.
+  The summaries no longer specialise on the fit's arguments (its formula
+  and data, kept for refits), so they are compiled once rather than for
+  every formula.
 - **`INLACompat()`'s sparse Cholesky factorisation runs its dense kernels
   down the columns.** The ports of the kernels that TAUCS calls for each
   supernode, ArmPL's `dpotrf`, `dtrsm` and `dsyrk`, took each entry's dot
