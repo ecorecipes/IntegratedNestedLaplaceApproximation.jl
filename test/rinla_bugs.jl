@@ -8,7 +8,9 @@
 #   (test/frontend/test_control_inla.jl): its macOS build at the default
 #   cmin = -Inf (rinla_cmin), which the fixed program no longer has
 #   (fix/054-cmin-inf-platform-dependent; it aborts there, as R-INLA on Linux does, where the package
-#   converges), compared up to the θ mode, before the fixes that change what
+#   converges), with the official program's step of the likelihoods' finite
+#   differences (rinla_control; fix/136-likelihood-derivative-step-rounding-noise),
+#   compared up to the θ mode, before the fixes that change what
 #   follows (fix/122-vb-mean-correction-units, fix/123-skewness-correction-stale-start);
 # * R's contr.poly (rinla_contr_poly), which is R's, not R-INLA's.
 #
@@ -28,6 +30,13 @@ using SpecialFunctions: logbeta, logfactorial, loggamma
 # Inf, as it reads cmin nowhere else; `cmin = rinla_cmin(-Inf)` reproduces it.
 # The package, and R-INLA with the fixes (fix/054-cmin-inf-platform-dependent), follow the Linux build.
 rinla_cmin(cmin::Real) = isinf(cmin) ? Inf : Float64(cmin)
+
+# The step of the likelihoods' five-point differences: the official program's
+# default is INLA_STEP_SCALE·10⁻⁴, which R-INLA with the fixes, and INLACompat,
+# take as INLA_STEP_SCALE·10⁻³ (fix/136-likelihood-derivative-step-rounding-noise).
+# `control = rinla_control()` reproduces it: a ControlINLA, as control_inla's
+# step_len is rounded to the 7 digits that R writes.
+rinla_control() = INLA.ControlINLA(; step_len = INLA.INLA_STEP_SCALE * 1.0e-4)
 
 # contr.poly (R's stats, which builds R-INLA's designs): from 23 levels on,
 # R's QR finds the monomials rank deficient (and from 24 on pivots them),

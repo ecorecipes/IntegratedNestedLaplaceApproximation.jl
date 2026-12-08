@@ -191,7 +191,7 @@ end
     # The built-ins compute their log-likelihoods as R-INLA's C code does
     # (poisson_families.jl, compat_logliks.jl, INLAGamma and INLAWeibull), the
     # families with Distributions.jl: the last bits differ, and R-INLA's
-    # finite differences (step 1e-4) and its optimiser amplify the
+    # finite differences (step 1e-3) and its optimiser amplify the
     # difference, up to 2e-3 sd for the zero-inflated Poisson, whose
     # posterior is flat where R-INLA's optimiser stops (test_families_inla.jl).
     # R-INLA's golden at the tolerances of fits not in R-INLA's arithmetic

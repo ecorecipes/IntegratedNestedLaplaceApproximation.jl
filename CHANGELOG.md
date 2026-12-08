@@ -44,6 +44,57 @@
   prior at its mean and the PC prior of a correlation at 0 are not smooth
   there.
 
+### R-INLA's fixes under `INLACompat`
+
+- **`INLACompat` follows R-INLA with its fork's fixes 135 and 136 too.**
+  The goldens now come from R-INLA built from the fork's `fixes` at 5267481,
+  and every fit of non-Gaussian data moves with them. [Upstream bugs and
+  fixes](docs/src/upstream_fixes.md) describes both:
+
+  - [`fix/136-likelihood-derivative-step-rounding-noise`](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise):
+    R-INLA takes the likelihoods' curvatures from five-point differences
+    with a default step of 10⁻³, where it took 10⁻⁴. For overdispersed
+    counts in the thousands the rounding of those differences made
+    log π̃(θ | y) noisy, and the θ search stopped short of the mode; it is
+    now 100 times smaller. `INLACompat`'s default `step_len` follows. Most
+    fits move in their sixth digit or beyond, and fits whose optimiser path
+    is sensitive move more. For t, logistic and skew-normal likelihoods
+    with a residual sd of 0.003 or less in the units of the predictor, the
+    larger step's truncation error matters: set `step_len = 1e-4` in
+    `control_inla`. `ExactNumerics` takes exact derivatives and needs
+    neither.
+  - [`fix/135-2diid-summary-ids-read-past-locations`](https://github.com/ecorecipes/r-inla/tree/fix/135-2diid-summary-ids-read-past-locations):
+    R-INLA's 2diid summaries label the second half of the nodes with the
+    units' IDs, where they held values read past an array. No fit changes,
+    and the package does not port 2diid.
+
+### Tests and CI
+
+- **The golden script `compat_seasonal_scaled.R` reads its data where the
+  vignettes keep them now.** The vignettes' reorganisation had moved
+  `drivers.csv`, and the script failed.
+
+### Known issues
+
+- **Three R-INLA bugs are not yet followed: 137, 138 and 139.** `INLACompat`
+  reproduces R-INLA built from its fork's `fixes` at 5267481, which still
+  has them. [Upstream bugs and fixes](docs/src/upstream_fixes.md), "Known
+  R-INLA bugs not yet followed", describes them:
+
+  - [`fix/137-vb-mean-correction-hessian-never-updated`](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated):
+    R-INLA's VB correction of the means steps with the Gaussian
+    approximation's precision instead of its objective's Hessian, and can
+    diverge. `vb = false` avoids it.
+  - [`fix/139-vb-mean-correction-unconverged-kept`](https://github.com/ecorecipes/r-inla/tree/fix/139-vb-mean-correction-unconverged-kept):
+    the same correction keeps an iterate that has not converged, without a
+    warning.
+  - 138: R-INLA's compact CPOs whose leave-one-out density the
+    regularisation shapes are not flagged as failures. Its fix branch is to
+    follow.
+
+  `ExactNumerics` takes the VB correction's exact Hessian, warns where its
+  correction has not converged, and flags those CPOs.
+
 ## 0.2.0 (2026-12-07)
 
 Since 0.1.0 the package also covers three more R packages:

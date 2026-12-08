@@ -5,7 +5,7 @@
 ## variances that the constraints remove. Configurations and marginals are
 ## left out to keep the file small.
 source(file.path("test", "reference", "R", "golden_io.R"))
-drivers <- read.csv(file.path("vignettes", "02_time_series", "drivers.csv"))
+drivers <- read.csv(file.path("vignettes", "30_seasonal_time_series", "drivers.csv"))
 pc <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
 formula <- y ~ belt + f(trend, model = "rw2", scale.model = TRUE, hyper = pc) +
     f(seasonal, model = "seasonal", season.length = 12, scale.model = TRUE, hyper = pc)

@@ -89,7 +89,15 @@ fmesher's (MPL-2.0), run under `INLACompat` without it either way.
 
 This reproduces R-INLA's compact mode, including its approximations:
 
-* five-point finite differences of the likelihood (step 1e-4);
+* five-point finite differences of the likelihood, with the step of R-INLA
+  with fix 136, 1e-3 (the official program's 1e-4 left the curvatures of
+  overdispersed counts in the thousands noisy; see
+  [Bugs fixed under both numerics](@ref)). Its
+  truncation error is negligible for count and exponential families. For
+  location families that are not quadratic, it is about 0.17 (h/σ)⁴ of the
+  curvature (t, logistic, sn), σ the residual sd in the units of the
+  predictor: with σ at or below 0.003, set `control_inla = (step_len = 1e-4,)`
+  (ExactNumerics, with exact derivatives, needs nothing);
 * where Newton's method starts: R-INLA's initial values for the first
   Laplace approximation ([`initial_latent`](@ref IntegratedNestedLaplaceApproximation.initial_latent)), its damping
   (`step.factor`) and the warm starts of later evaluations, which start from
@@ -418,19 +426,27 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   trust region's damped approximation, whose mode is not the posterior's
   (`fix/134-newton-tolerance-below-rounding-floor`; both numerics stop at the
   floor by one rule, R-INLA's with the fixes, see
-  [`rounding_floor`](@ref IntegratedNestedLaplaceApproximation.rounding_floor)).
+  [`rounding_floor`](@ref IntegratedNestedLaplaceApproximation.rounding_floor));
+* the likelihoods' five-point differences, whose default step R-INLA sets at
+  10⁻⁴: for overdispersed counts in the thousands (the negative binomial and
+  its variants, the beta-binomial with many trials) the rounding of the
+  log-likelihood's terms makes the curvatures, and the log posterior of θ,
+  noisy, so that the θ search stops short of the mode, at a point that
+  changes with rounding details
+  (`fix/136-likelihood-derivative-step-rounding-noise`; `INLACompat` takes
+  R-INLA's step with the fix, 10⁻³, and `ExactNumerics` exact derivatives).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that
 fix them.
 
-Three R-INLA bugs were found after this release's reference build, and
-`INLACompat`, which reproduces that build, still has them: R-INLA's
-five-point differences of the likelihoods, whose rounding makes the log
-posterior of θ noisy for large overdispersed counts (R-INLA bug 136); its VB
-correction of the means, which steps with the Gaussian approximation's
-precision instead of its objective's Hessian and can diverge (137); and
-2diid's labels (135). `ExactNumerics` is unaffected by 136 and 137. See
+Three R-INLA bugs are not followed yet: the reference build does not have
+their fixes, and `INLACompat`, which reproduces that build, still has them.
+They are R-INLA's VB correction of the means, which steps with the Gaussian
+approximation's precision instead of its objective's Hessian and can diverge
+(R-INLA bug 137), and keeps a correction that has not converged (139), and
+its compact CPOs whose leave-one-out density the regularisation shapes,
+which it does not flag (138). See
 [Known R-INLA bugs not yet followed](@ref).
 
 fmesher's and inlabru's bugs are fixed the same way, under both numerics:
