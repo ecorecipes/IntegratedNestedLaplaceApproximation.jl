@@ -115,6 +115,9 @@ available ([Numerics and parity](@ref)):
   MIT implementations (`INLACompat(fallbacks = true)`; see
   [Numerics and parity](@ref)).
 
+[Performance](@ref) compares both numerics' speed with R-INLA's on fifteen
+models.
+
 ## Licence
 
 MIT, except the files derived from fmesher, which stay under fmesher's

@@ -26,6 +26,7 @@ makedocs(;
             "Joint models" => "guide/joint_models.md",
             "Adding a likelihood" => "guide/likelihoods.md",
             "Numerics and parity" => "guide/numerics.md",
+            "Performance" => "guide/performance.md",
             "Family parity with R-INLA" => "guide/family_parity.md",
             "R-INLA coverage" => "guide/rinla_coverage.md",
         ],

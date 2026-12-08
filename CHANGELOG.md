@@ -55,19 +55,19 @@
   posterior standard deviations, the precision to which a maximum can be
   located from the density's values (√ε).
 - **A session's first fit compiles much less.** The precompile workload
-  ran three small fits under the default numerics. It now fits the common
+  ran four small fits under the default numerics. It now fits the common
   models: a Gaussian regression with an iid effect, a Poisson model with an
   rw1 and the criteria, a binomial GLMM, BYM2, rw2 and ar1 time series, a
   gamma regression, Weibull and Cox survival with a frailty, an SPDE
   through a stack, and an inlabru model with a nonlinear predictor. The
   companion's extension fits them under `INLACompat()`, and again under the
   default numerics, whose compiled code its methods invalidate. With the
-  next entry's fixes, the first fit of each of the benchmark's models in a
-  new session, the fit itself included, takes 1.7 to 8.6 s instead of 26
-  to 35 s under `INLACompat()`, and 1.8 to 8.8 s instead of 5 to 13 s
-  under the default numerics. Precompiling takes about 35 s longer for the
-  package and 45 s longer for the extension, and loading the companion
-  0.2 s longer.
+  next entry's fixes, a session's first fit, loading the package included,
+  takes 5 to 11 s instead of 25 to 38 s under `INLACompat()`, and 5 to 12 s
+  instead of 7 to 22 s under the default numerics, for 13 of the
+  benchmark's 15 models (`benchmark/`). Precompiling takes about 35 s
+  longer for the package and 45 s longer for the extension, and loading the
+  companion 0.2 s longer.
 - **Loading CSV no longer discards the fits' compiled code.** Some calls in
   the fitting pipeline had arguments whose types the compiler could not
   infer: the sparsity pattern that `INLACompat()`'s Laplace approximations
@@ -126,6 +126,19 @@
 - **The golden script `compat_seasonal_scaled.R` reads its data where the
   vignettes keep them now.** The vignettes' reorganisation had moved
   `drivers.csv`, and the script failed.
+
+### Documentation
+
+- **A benchmark against R-INLA, and a page on performance.** The
+  repository's `benchmark/` directory fits fifteen models, from small GLMMs
+  to a Poisson model with 10⁵ observations, written the same in R and in
+  Julia, with R-INLA 26.11.21 (on one thread and on all) and with both
+  numerics (on one thread and on eight). It records their warm and first
+  fits, the fits' agreement, and profiles of the largest. The guide's new
+  [Performance](docs/src/guide/performance.md) page summarises it: the
+  package is faster than R-INLA on the small and medium models and slower
+  on the largest, and a session's first fit takes 5 to 12 s against
+  R-INLA's 2 to 4 s.
 
 ### Known issues
 
