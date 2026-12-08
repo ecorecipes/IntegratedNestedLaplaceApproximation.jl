@@ -370,15 +370,16 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 5267481 (build tag
-`26.11.21+fixes-5267481`), whose code is that of c30cdc8, the head of
+program here is that of `fixes` at 53cccf2 (build tag
+`26.11.21+fixes-53cccf2`), whose code is that of c4d04a2, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
 125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
-3a8d374 128, 4f38f9e 132, 0a32e95 131, 8a9f5a1 134, 59a9bf2 136 and
-5267481 135, all in the program's C code only). The goldens below were
-written with the program of 0200c03, which differs from 5267481's only in
-118 to 129, 131, 132, 134 to 136 and 003's rest
+3a8d374 128, 4f38f9e 132, 0a32e95 131, 8a9f5a1 134, 59a9bf2 136, 5267481
+135, 7518907 137, a17d977 139, 89036bf 138 and 53cccf2 074's follow-up,
+all in the program's C code only). The goldens below were
+written with the program of 0200c03, which differs from 53cccf2's only in
+118 to 129, 131, 132, 134 to 139, 003's rest and 074's follow-up
 (`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
@@ -387,8 +388,11 @@ d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
 that 003's rest changes and the one it adds with dfb9368's, the one
 that 129 adds with 515ff58's, the 111 that 131 changes and the two it
 adds with 01dfdd1's and 0a32e95's, whose machine code is the same, the
-one that 134 adds with 8a9f5a1's, and 392 of the 394 that 135 and 136
-change and the one that 136 adds with 5267481's; below),
+one that 134 adds with 8a9f5a1's, 392 of the 394 that 135 and 136
+change and the one that 136 adds with 5267481's, and 400 of the 405 that
+137 to 139 change and the two they add with 89036bf's or that of its test
+build with 074's follow-up, whose machine code is 53cccf2's but for the
+build tag; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1591,7 +1595,10 @@ test/reference/build_inla/build.sh install check
   leave-one-out density the regularisation shapes, not flagged):
   `fix/138-cpo-regularised-density-bump-unflagged` (9d0538624), on `fixes`
   as 89036bf (its header conflict with 5267481's resolved); built together,
-  incrementally from 5267481's tree. Machine code (5267481 against
+  incrementally from 5267481's tree, and with 074's follow-up below as
+  53cccf2 (FORK.md in c4d04a2), the final build, whose machine code is that
+  of the test build `89036bf-guardtest` but for `inla_parse_problem`'s build
+  tag (5,403 functions identical). Machine code (5267481 against
   89036bf): 5,281 functions identical; of the 123 that differ, four differ
   in their floating-point operations, `GMRFLib_ai_vb_correct_mean_preopt`
   (137, 139), `GMRFLib_compute_cpodens` and its part, and
@@ -1646,7 +1653,9 @@ test/reference/build_inla/build.sh install check
     under Guard Malloc and 40 times of 40, its machine code differs from
     89036bf's only in that function (and the line numbers after it, in 10
     others, with the same floating-point operations), and the four fits are
-    those of 89036bf's runs that did not crash, bit for bit.
+    those of 89036bf's runs that did not crash, bit for bit. `fix/074` is
+    amended with the guard (6234ca58c), and `fixes` has it as a follow-up,
+    53cccf2.
   * Two new goldens: `vb_mean_hessian`, 137's model at the mode and
     integrated, with the correction's steps from the program's log (at the
     mode before the integration, then by configuration), all converged;

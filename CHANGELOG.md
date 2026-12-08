@@ -132,7 +132,7 @@
 
 - **`INLACompat` follows R-INLA with its fork's fixes 137, 138 and 139
   too.** The goldens now come from R-INLA built from the fork's `fixes` at
-  89036bf. Every fit with the VB correction of the means moves, most below
+  53cccf2. Every fit with the VB correction of the means moves, most below
   their printed digits, and fits with compact CPOs gain failure flags.
   [Upstream bugs and fixes](docs/src/upstream_fixes.md) describes them:
 

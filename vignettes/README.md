@@ -116,7 +116,7 @@ forked build they used `26.11.21+fixes-0a32e95` or `26.11.21+fixes-8a9f5a1`.
 These two differ only by fix 134, which lets the Newton iterations stop at
 the rounding floor, and it changes none of the vignettes' fits. Each
 vignette's `R/results_fixes.json` records its build. Those builds do not
-carry fixes 135 to 139. The forked build now is `26.11.21+fixes-89036bf`,
+carry fixes 135 to 139. The forked build now is `26.11.21+fixes-53cccf2`,
 with fixes 135 to 139, which `INLACompat()` follows: 136 moves every
 R-INLA fit of non-Gaussian data, most below their printed digits, and 137
 every fit with the VB correction of the means

@@ -510,7 +510,14 @@ than no correction. `ExactNumerics` keeps its last iterate, with a warning, a
 deliberate difference: it scales a step that would move a node by more than
 5 sd down as a whole (R-INLA clamps each node at 5 sd, which can turn the step
 away from descent), and halves a step of 0.01 sd or more until it decreases
-the objective (Armijo's condition), so that its iterates do not overshoot. It
+the objective (Armijo's condition), so that its iterates do not overshoot.
+Smaller steps, below R-INLA's convergence threshold, are taken in full: the
+expectations' derivatives come from Stein's identity, from the log-likelihoods
+alone as R-INLA's do, and agree with the derivatives of the objective's
+quadrature only to the quadrature's accuracy, so that near the fixed point
+the two differ by noise (in a refit whose predictor's sd is 600 times the
+likelihood's width, the quadrature of the objective rises along a step of
+0.0046 sd along which Stein's slope falls). It
 gives up, keeping the Laplace mode, where an observation's expected
 log-likelihood is not finite, as where the predictor's Gaussian approximation
 reaches outside the likelihood's support, with a warning that names the
