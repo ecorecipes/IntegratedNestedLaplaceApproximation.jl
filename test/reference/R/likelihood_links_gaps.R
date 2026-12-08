@@ -1,7 +1,8 @@
 ## The links of R-INLA's families that its program can fit and the package
 ## lacked, and iidgamma: the quantile links of xpoisson, xbinomial (also its
 ## population quantile link) and exppower, the loga link of iidlogitbeta, and
-## iidgamma with its hyperparameters fixed. One golden file per model, named
+## iidgamma with its hyperparameters fixed (also with R-INLA's VB correction of
+## the means: iidgamma_vb). One golden file per model, named
 ## family_<name>, with DIC, WAIC and CPO/PIT. Inputs are exact in R-INLA's
 ## 7-digit files (covariates to 4 decimals, continuous responses to 6
 ## significant digits).
@@ -136,7 +137,7 @@ models$iidlogitbeta_loga <- function() {
 ## start at 0, below R-INLA's support bound FLT_EPSILON, where its quadratic
 ## penalty holds it; R-INLA's VB correction diverges for this model, so it is
 ## off.
-models$iidgamma <- function() {
+iidgamma_data <- function() {
     d <- covariates(2506, n = 40)
     n <- nrow(d)
     d$w <- round(runif(n, 0.5, 2), 4)
@@ -145,14 +146,45 @@ models$iidgamma <- function() {
     Y <- matrix(NA, 2 * n, 2)
     Y[1:n, 1] <- d$y
     Y[n + 1:n, 2] <- 0
-    data <- list(Y = Y, xx = c(d$x, rep(NA, n)), u = c(1:n, 1:n), w = c(rep(1, n), d$w), off = c(rep(0, n), rep(1, n)))
-    fixed <- list(theta1 = list(initial = 0.7, fixed = TRUE), theta2 = list(initial = 0.7, fixed = TRUE))
+    list(d = d, data = list(Y = Y, xx = c(d$x, rep(NA, n)), u = c(1:n, 1:n), w = c(rep(1, n), d$w),
+                            off = c(rep(0, n), rep(1, n))))
+}
+iidgamma_fixed <- list(theta1 = list(initial = 0.7, fixed = TRUE), theta2 = list(initial = 0.7, fixed = TRUE))
+
+models$iidgamma <- function() {
+    m <- iidgamma_data()
     family_golden("iidgamma", Y ~ -1 + xx + f(u, model = "iid", hyper = joint_effect),
-                  c("poisson", "iidgamma"), d,
+                  c("poisson", "iidgamma"), m$d,
                   "Poisson counts with an iid gamma effect (iidgamma as the second likelihood, log shape and log rate fixed at 0.7, scale w, offset 1)",
-                  data = data, scale = w, offset = off,
-                  control.family = list(list(), list(hyper = fixed)),
+                  data = m$data, scale = w, offset = off,
+                  control.family = list(list(), list(hyper = iidgamma_fixed)),
                   control.inla = list(control.vb = list(enable = FALSE)))
+}
+
+## The same model with R-INLA's VB correction of the means, with iter.max 24,
+## 25 (the default) and 26 (R-INLA bug 139, docs/src/upstream_fixes.md): the
+## correction does not converge in them, and R-INLA with the fork's fixes 137
+## and 139 drops it, with a warning, where it kept the last iterate (5 sds off
+## with 25 iterations, at the mode with 24 or 26). Each fit with the number of
+## corrections the log reports aborted.
+models$iidgamma_vb <- function() {
+    m <- iidgamma_data()
+    fit <- function(iter.max) {
+        r <- golden_inla(Y ~ -1 + xx + f(u, model = "iid", hyper = joint_effect), family = c("poisson", "iidgamma"),
+                         data = m$data, scale = w, offset = off, control.compute = criteria,
+                         control.family = list(list(), list(hyper = iidgamma_fixed)),
+                         control.inla = list(control.vb = list(enable = TRUE, verbose = TRUE, iter.max = iter.max)))
+        out <- golden_extract(r)
+        out$vb_aborted <- length(grep("is aborted", r$logfile))
+        out$vb_steps <- golden_vec(as.numeric(sub(".*max\\(dx/sd\\)\\[([^]]*)\\].*", "\\1",
+                                                  grep("max\\(dx/sd\\)", r$logfile, value = TRUE))))
+        out
+    }
+    write_golden("family_iidgamma_vb",
+                 inputs = list(data = as.list(m$d), family = c("poisson", "iidgamma"), iter_max = c(24, 25, 26)),
+                 output = list(iter24 = fit(24), iter25 = fit(25), iter26 = fit(26)),
+                 description = paste("iidgamma's model with R-INLA's VB correction of the means, iter.max 24, 25 and 26",
+                                     "(R-INLA bug 139): unconverged, the correction is dropped"))
 }
 
 selected <- commandArgs(trailingOnly = TRUE)
