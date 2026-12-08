@@ -370,15 +370,15 @@ R 4.5.3's nmath linked statically (`RMATH=static`, the `rmath` stage, as
 only by those fixes. It is the reference for the models they change:
 `INLA_REFERENCE_BINARY=fixes` runs it (`golden_io.R`), with the R package of
 the same commit from `$INLA_REFERENCE_DIR/Rlib-fixes` (`INLA_FIXES_RLIB`). The
-program here is that of `fixes` at 8a9f5a1 (build tag
-`26.11.21+fixes-8a9f5a1`), whose code is that of cb2365a, the head of
+program here is that of `fixes` at 5267481 (build tag
+`26.11.21+fixes-5267481`), whose code is that of c30cdc8, the head of
 `fixes` (FORK.md since), and the R package that of ed0f755 (cb17bd8 added
 118, 3f9a4f0 119 to 121, 0c297c6 122, d763295 123, d03d4cd 124, b745bff
 125, e2fe1f1 126, 80a32a9 127, dfb9368 the rest of 003, 515ff58 129,
-3a8d374 128, 4f38f9e 132, 0a32e95 131 and 8a9f5a1 134, all in the
-program's C code only). The goldens below were written with the program of
-0200c03, which differs from 8a9f5a1's only in 118 to 129, 131, 132, 134
-and 003's rest
+3a8d374 128, 4f38f9e 132, 0a32e95 131, 8a9f5a1 134, 59a9bf2 136 and
+5267481 135, all in the program's C code only). The goldens below were
+written with the program of 0200c03, which differs from 5267481's only in
+118 to 129, 131, 132, 134 to 136 and 003's rest
 (`hyper_interpolators`, the one golden 118 changes, was
 written again with cb17bd8's, the two that 120 changes with 3f9a4f0's, the
 462 that 122 and 123 change with d763295's, the 84 that 124 changes with
@@ -386,8 +386,9 @@ d03d4cd's, the one that 125 changes and the two it adds with b745bff's, the
 18 that 126 and 127 change and the five they add with 80a32a9's, the two
 that 003's rest changes and the one it adds with dfb9368's, the one
 that 129 adds with 515ff58's, the 111 that 131 changes and the two it
-adds with 01dfdd1's and 0a32e95's, whose machine code is the same, and the
-one that 134 adds with 8a9f5a1's; below),
+adds with 01dfdd1's and 0a32e95's, whose machine code is the same, the
+one that 134 adds with 8a9f5a1's, and 392 of the 394 that 135 and 136
+change and the one that 136 adds with 5267481's; below),
 and the R package of 0200c03 or
 a585c6c; the R functions
 changed since (`inla.rerun()` by 068's revert, `inla.matern.cov()` at ν ≤ 0
@@ -1408,3 +1409,173 @@ test/reference/build_inla/build.sh install check
   iterate before the step and ahead of the divergence test. With the
   companion `compat_newton_floor` agrees bit for bit, without a recovery;
   with the rule off its fits take the damped approximation and differ.
+
+* **136** (the likelihoods' curvatures by five-point differences with a
+  step of 1e-4: the second difference multiplies the rounding of the
+  log-likelihood's values by 16/(3 h²), the values are rounded at the
+  magnitude of the terms a likelihood adds, about y |η| for the negative
+  binomial, and for counts in the thousands log π(θ | y) varied by 1e-3
+  between evaluations at the same θ):
+  `fix/136-likelihood-derivative-step-rounding-noise` (ea1eae9c3, one
+  commit on b696fc7), on `fixes` as 59a9bf2, and **135** (2diid's
+  `summary.random` IDs of its second half read past the end of its
+  locations, changing from run to run):
+  `fix/135-2diid-summary-ids-read-past-locations` (e39d7553a, one commit
+  on b696fc7), on `fixes` as 5267481 (FORK.md in ddcfae7 and c30cdc8),
+  built together, incrementally from 8a9f5a1's tree (8a9f5a1's program
+  kept). The five-point step's default is now 1e-3 (the seven-point stencil
+  keeps 5e-4, and Gaussian data take 1), and the 2diid model's second
+  components take the units' locations. Machine code (8a9f5a1 against
+  5267481): 5,379 functions identical; `inla_parse_ffield` differs in 135's
+  code,
+  `inla_parse_INLA` in the step's constant and the line numbers after the
+  comment, `inla_parse_problem` in the build tag; 10 others differ only in
+  the line numbers they pass to their error messages (10 or 20 lines
+  further down), and 12 in the placement of their data. The verbose logs
+  give the step as 0.001 (0.0001 before). Reproducers (the constant
+  clock): 136's first example (3000 negative binomial counts with an iid
+  effect at fixed θ, from six starts 1e-9 to 6e-9 from the mode) spreads
+  its log marginal likelihood over 3.2e-5 (4.7e-3 with the official
+  program); its second (vignette 60's American robins, eight
+  hyperparameters, empirical Bayes) stops 0.092 below the reference mode
+  in log posterior from each of its four starts (the official program:
+  0.33); 135's three runs give the IDs 1, …, 60 in both halves; vignette
+  33's bike rentals (negative binomial) give a log marginal likelihood of
+  −6066.056447 and θ̂ (3.100022, 6.604752, 10.893193), for −6066.057149 and
+  (3.100173, 6.604442, 10.901435), which INLACompat with the step
+  reproduces bit for bit.
+  * The golden survey, all 172 scripts with 5267481's program
+    (`build-inla-fixes/goldens-5267481`, 81 minutes, niced on a loaded
+    machine; `compat_seasonal_scaled.R`, whose data the vignettes'
+    reorganisation had moved, again after its path was fixed): no fit of
+    Gaussian data changes (the Gaussian fits of the ten goldens that also
+    hold others are bit-identical; `smaller_options`' fit with
+    `disable.gaussian.check` moves by 3e-8), and every golden with a fit of
+    non-Gaussian data does: 393, the 358 that the probe (part 4 of the
+    fix's specification: INLACompat with the step, on the 86 test files
+    that the coverage map selects for `derivative_method`) loaded, the 28
+    PIT goldens and five other fits that it did not load
+    (`criteria_exponentialsurv`, `criteria_weibullsurv`, `excursions`'
+    Poisson rw1, `latent_besag_scale_scotland`, `compat_safe_off`), and the
+    fits of `bru_api_predict` and `marginal_utilities`, whose random draws
+    differ too (main's kept: their tests compare draws within their Monte
+    Carlo errors, and R's utilities on the golden's own marginals).
+    `latent_2diid` changes in its 60 IDs alone (135), and `joint_predict_*`
+    in their random draws alone (main's kept). Of the
+    608 fits, 587 move by at most 3.8e-3 sd in their means, 8e-4 in the
+    log marginal likelihood and 2.3e-3 in θ̂, with medians of 5e-7 sd,
+    1.6e-6 and 1.8e-6; their first evaluations of log π(θ | y) differ by
+    a median of 2.2e-8. The other 21 are path-sensitive: their first
+    evaluations differ by 1e-9 to 1e-6 (the S families' by more, below),
+    their paths part at evaluations 2 to 5, and their shifts are not
+    corrections. Those of the specification's table moved as the probe
+    predicted, to two digits:
+    * INLAjoint's `joint_multi` (first difference 3.1e-7, parting at
+      evaluation 5, with 110 evaluations where there were 100; log marginal
+      likelihood 0.16, θ̂ 0.019), `joint_cv_cs` (−6.1e-7, 4; 0.031,
+      0.0058; its association copies' marginals, bimodal over the sign of
+      their scaling β, 0.66 ± 0.76, move by up to 17 sd),
+      `joint_sre_weibull` (8e-8, 4; 0.027, 0.037) and `joint_sre_ind`
+      (1.8e-7, 4; 3.7e-4, 1.0e-3);
+    * `family_iidlogitbeta_loga` (−5.8e-5, 3; 0.034, 0.0055), whose
+      posterior is flat, and `family_weibullsurv_cure` (2.3e-8, 2; 0.032,
+      0.002);
+    * `knmodels`' type IV fits, whose precisions are flat (2d, 3d and 4d:
+      1.6e-7 to 3e-7, 3 and 4; up to 0.012);
+    * `compat_control_inla_hessian` (−1.2e-9, 2; 0.0072, 2.3e-7), whose
+      deliberately pathological options (a diagonal Hessian, skewness
+      scales not normalised) make its hyperparameters' marginals move by
+      up to 492 sd, and `compat_control_inla_cmin_inf` (6.2e-8, 5; 0.0022,
+      0.0039), whose adaptive loop starts at the default step;
+    * the 24th of `inlabma_sids_bma`'s fits (8.0e-4).
+
+    Nine more, which the probe failed too, without printing the sizes, or
+    whose files it did not run (`lgcp_1d_spde`, `inla_cut`):
+    * `family_sn` and `criteria_sn` (one fit: 3.6e-9, parting at
+      evaluation 3, with 92 evaluations where there were 89; 0.43, 8.6e-3,
+      means 0.18 sd), a skew-normal with an iid effect whose precision,
+      2e4 ± 9e3, is that of a vanishing effect, flat in its log;
+    * `family_egp` (−5e-7, 2; 0.10 in the Gaussian approximation's log
+      marginal likelihood, 0.021 in the integrated one, θ̂ 9.5e-4), whose
+      tail is 0.07 ± 0.11;
+    * `lgcp_1d_spde` (−8.4e-9, 2; 0.011 in the integrated log marginal
+      likelihood alone, θ̂ 3e-6), whose range, 67 ± 102 on [0, 10], places
+      its outer integration points far out;
+    * `family_stochvolln` (5.1e-8, 2; 4.3e-3), `family_stochvolnig` (6.3e-8,
+      2; 2.5e-3, 5.3e-3; the AR's precision 2e4 ± 2e4), `family_pom`
+      (7.5e-9, 2; 2.4e-3) and `family_exppower` (3.2e-9, 3; 1.2e-3);
+    * `inla_cut`'s large counts: group 2's fit without its counts and its
+      fit of them alone (θ̂ 4.1e-3; 2.0e-3 and 3.8e-3), where the other 11
+      group fits move by 1e-5 at most: counts in the thousands, the fix's
+      own class;
+    * `family_1poissonS` (below).
+
+    Where `family_sn` and `family_egp` stop now, log π(θ | y) is higher
+    than where they stopped: by 8.0e-4 and 2.7e-6 with 5267481's program
+    (8.0e-4 and 2.4e-6 with 8a9f5a1's), both points evaluated in one run as
+    a user design (`int.strategy = "user"`). ExactNumerics agrees: its mode of
+    the skew-normal is 0.030 of R-INLA's posterior sds from where 5267481's
+    program stops and 0.034 from where 8a9f5a1's did, and its log π(θ | y)
+    is higher at the former by 1.0e-3; its mode of egp is 2.6e-4 sd from the
+    former (2.5e-8 below it in log π(θ | y)) and 2.0e-3 sd from the latter
+    (1.9e-6 below).
+
+    The zero- and one-inflated S families (`0poissonS`, `1poissonS`,
+    `0binomialS`) start at a degenerate θ, β = (−4, 0), where the inflation
+    probability is nearly unidentified: its logit drifts (to −17 for
+    1poissonS), where the likelihood is flat, and log π(θ | y) there
+    moves by up to 1 with any change of the step
+    (1poissonS: −682.72, −683.29, −682.23 and −682.24 with the old default,
+    an explicit 1e-4, an explicit 1e-3 and the new default; with the
+    explicit 1e-4 the inner mode's intercept is −14.8). Their first
+    evaluations differ by 0.33, 1.07 and 1.9, and they end within 7.4e-4,
+    2.6e-3 and 4e-6 in the log marginal likelihood. Fix 125's fallback to
+    the damped approximation, at θ far from the mode, now fires 16 times in
+    0poissonS's run (0 before), 8 times in 1poissonS's (10) and 14 times in
+    0binomialS's (14). `family_gamma_inverse` (mean 1/η) twice reaches the
+    rescue of a non-finite curvature (a stencil point beyond η = 0, at a θ
+    far from the mode); its fit moves by 2.8e-7 in the log marginal
+    likelihood.
+  * A new golden, `nbinomial_large_counts` (all reruns' noise 0): 300
+    negative binomial counts (mean e^8, size 2) with an iid effect of 30
+    groups, at fixed θ from the mode and from three starts 1e-9 to 3e-9
+    from it, and free. Its log marginal likelihoods at fixed θ spread over
+    1.45e-5 (9.1e-4 with 8a9f5a1's program); the free fit moves by 2.2e-3
+    in the log marginal likelihood and 3e-3 in θ̂. ExactNumerics' free fit
+    is 0.003 of R-INLA's posterior sds from its θ̂, and 3.4e-3 from its
+    Gaussian approximation's log marginal likelihood.
+
+  The package's INLACompat follows: `INLA_DEFAULT_STEP` is
+  `INLA_STEP_SCALE * 1e-3`, for the Newton iterations' expansions
+  (`derivative_method(::INLACompat, ::ControlINLA)`) and everywhere else
+  that R-INLA takes `step.len` (the criteria's and CPO's expansions, the
+  saturated deviance, `ll.info`); the three-point initial values keep
+  1e-4. With the companion, every golden written again and the new one
+  agree bit for bit: the 109 test files that the changes select pass, with
+  these tests changed for the new step:
+  * the official program's `compat_control_inla_cmin_default` is compared
+    with that program's step too (`rinla_control`, test/rinla_bugs.jl), as
+    a `ControlINLA`: `control_inla`'s `step_len` is rounded to the 7 digits
+    that R writes, and the official default is 1e-4 (1 + 1.1e-10). Its θ
+    stage is that program's bit for bit again, and the test now checks the
+    warning of 125's fallback there, as `compat_control_inla_cmin_inf`, the
+    fixed program's fit, no longer has one: with the new step its trust
+    region does not end early;
+  * R-INLA's new path for `taucs_poisson_iid_rw1` evaluates its mode three
+    times, with Newton iterations started elsewhere (−log π̃ 54.03749545211,
+    54.037495448353 and 54.037495448313), and takes the second: the trace's
+    last value, 4e-11 higher in log π̃, is not the mode's, and the test
+    compares with the trace's value at the mode that R-INLA prints;
+  * `egp_negative`'s Laplace approximations at R-INLA's configurations start
+    from R-INLA's mode, as `egp`'s do: from x = 0 the iterations with the
+    new step stop elsewhere at one configuration.
+
+  Without the companion, three fits' gaps grow past their tolerances, which
+  are now about three times the gaps measured: `compat_control_inla_bstrategy`'s
+  DIC and WAIC (1.08 and 1.01), the skew-normal's hyperparameters and
+  marginal likelihoods (0.29 and 0.41; its group effect's precision is
+  flat), and `lgcp_1d_spde`'s field (0.2 sds in its upper quantiles).
+  INLACompat warns once per fit where it keeps a damped approximation, at
+  each θ where R-INLA with the fixes does: now in 0poissonS's fit too,
+  which is R-INLA's bit for bit; 1poissonS's and 0binomialS's warned
+  before.

@@ -23,7 +23,7 @@ using IntegratedNestedLaplaceApproximation: loglik_derivatives, inla_stencil_der
             worst[:hess_compat] = max(worst[:hess_compat], abs(hc - info[i, 2]) / abs(info[i, 2]))
         end
     end
-    # R-INLA's stored derivatives are finite differences (step 1e-4).
+    # R-INLA's stored derivatives are finite differences (step 1e-3).
     @test worst[:grad_exact] < 1e-9
     @test worst[:hess_exact] < 1e-6
     @test worst[:grad_compat] < 1e-9

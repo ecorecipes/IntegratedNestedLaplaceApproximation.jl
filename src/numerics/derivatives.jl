@@ -63,11 +63,14 @@ const INLA_STEP_SCALE = eps(Float64) / 2.220446049e-16
 """
     INLA_DEFAULT_STEP
 
-R-INLA's default step for the 5-point stencil, `INLA_STEP_SCALE * 1e-4`
-(1.000000000112731e-4). Models whose likelihoods are all Gaussian with the
+The default step of R-INLA's 5-point stencil, `INLA_STEP_SCALE * 1e-3`
+(1.000000000112731e-3), with the fork's fix 136
+(`fix/136-likelihood-derivative-step-rounding-noise`; the official program
+takes `1e-4`, whose rounding is noise in the curvatures of overdispersed
+counts in the thousands). Models whose likelihoods are all Gaussian with the
 identity link use a step of 1 instead (exact for quadratics).
 """
-const INLA_DEFAULT_STEP = INLA_STEP_SCALE * 1.0e-4
+const INLA_DEFAULT_STEP = INLA_STEP_SCALE * 1.0e-3
 
 """
     inla_stencil_derivatives(f, x0, h; batch = false, stencil = 5)

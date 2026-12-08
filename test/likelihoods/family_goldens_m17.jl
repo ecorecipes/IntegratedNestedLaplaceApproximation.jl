@@ -146,7 +146,7 @@ function m17_loglik_derivatives(ℓ, y, x, offset, θ, aux, numerics)
 end
 
 # The worst relative errors of our η-derivatives against R-INLA's (its
-# ll.info, 5-point finite differences with step 1e-4) at its modes.
+# ll.info, 5-point finite differences with step 1e-3) at its modes.
 function m17_derivative_errors(g, model, numerics)
     worst_gradient = worst_hessian = 0.0
     for k in g.output.configs.config

@@ -11,6 +11,7 @@
 # about three to five times those, the others' about ten times 6e-3.
 const FAMILY_STANDALONE_FLAT = Dict(
     "tweedie" => 1.5,                  # 0.41, 0.21
+    "sn" => 1.5,                       # 0.29, 0.41 (2026-12-07; its group effect's precision, 2e4 ± 9e3, is flat)
     "mix_mloggamma" => 1.0,            # 0.24, 0.15
     "egp" => 0.5,                      # 0.080, 0.12
     "weibullsurv_cure" => 0.5,         # 0.066, 0.049
@@ -18,7 +19,6 @@ const FAMILY_STANDALONE_FLAT = Dict(
     "multiple_likelihoods" => 0.3,     # 0.062, 0.037
     "gamma_inverse" => 0.3,            # 0.060
     "stochvolln" => 0.3,               # 0.054
-    "sn" => 0.2,                       # 0.042, 0.037
     "gaussianjw" => 0.2,               # 0.041, 0.019
     "0nbinomialS" => 0.1,              # 0.022, 0.010
     "bgev_covariates" => 0.1,          # 0.017, 0.018

@@ -87,7 +87,7 @@ end
             worst_hessian = max(worst_hessian, maximum(abs.(g2 .- info[r, 2]) ./ max.(1e-3, abs.(info[r, 2]))))
         end
     end
-    # R-INLA's derivatives are 5-point finite differences (step 1e-4).
+    # R-INLA's derivatives are 5-point finite differences (step 1e-3).
     @test worst_gradient <= parity(m15_gradient_tolerance(name), FAMILY_STANDALONE_DERIVATIVES.gradient)
     @test worst_hessian <= parity(m15_hessian_tolerance(name), FAMILY_STANDALONE_DERIVATIVES.hessian)
 end

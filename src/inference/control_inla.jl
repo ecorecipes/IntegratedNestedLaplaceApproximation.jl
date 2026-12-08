@@ -60,7 +60,7 @@ The Newton iterations of the Laplace approximations (under `INLACompat`):
   first Laplace approximation of a fit by `|step_factor|` and take full steps
   in the others.
 * `stencil` (5 or 7; other values are 5, as R writes them) and `step_len`
-  (0: R-INLA's default for the stencil, `10⁻⁴` or `5·10⁻⁴`; 1 for Gaussian
+  (0: R-INLA's default for the stencil, `10⁻³` or `5·10⁻⁴`; 1 for Gaussian
   data): the likelihoods' finite differences, also those of the GCPO.
 * `b_strategy` (`"keep"` or `"skip"`, or R's 1 and 0): with `cmin`, `"skip"`
   drops the linear term of the clamped expansions.
@@ -299,13 +299,13 @@ end
 
 The likelihoods' derivatives of the Newton iterations and the GCPO: under
 [`INLACompat`](@ref) R-INLA's finite differences with `control`'s `stencil`
-and `step_len` (or the stencil's default step, `10⁻⁴` for 5 points and
-`5·10⁻⁴` for 7, times R-INLA's [`INLA_STEP_SCALE`](@ref)); otherwise the
-numerics' own.
+and `step_len` (or the stencil's default step, [`INLA_DEFAULT_STEP`](@ref),
+`10⁻³`, for 5 points and `5·10⁻⁴` for 7, both times R-INLA's
+[`INLA_STEP_SCALE`](@ref)); otherwise the numerics' own.
 """
 derivative_method(numerics::Numerics, ::ControlINLA) = derivative_method(numerics)
 function derivative_method(numerics::INLACompat, c::ControlINLA)
-    step = c.step_len > 0 ? c.step_len : INLA_STEP_SCALE * (c.stencil == 5 ? 1.0e-4 : 5.0e-4)
+    step = c.step_len > 0 ? c.step_len : (c.stencil == 5 ? INLA_DEFAULT_STEP : INLA_STEP_SCALE * 5.0e-4)
     return FiniteDifferenceDerivatives(step, numerics, c.stencil)
 end
 

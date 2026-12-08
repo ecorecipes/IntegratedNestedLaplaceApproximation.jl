@@ -12,7 +12,7 @@ using ForwardDiff
 # * agaussian, ggaussian: Gaussian data, whose log posterior R-INLA rebuilds
 #   with a finite-difference stencil (noise ~1e-7 absolute; see the
 #   Gaussian-data tests of test_golden_likelihoods.jl);
-# * Hessians: R-INLA's are 5-point finite differences (step 1e-4) of its
+# * Hessians: R-INLA's are 5-point finite differences (step 1e-3) of its
 #   log-likelihoods, whose rounding (its fast lgamma's jitters by tens of
 #   ulps, for example) they amplify; the families in R-INLA's arithmetic
 #   (M17_COMPAT_ARITHMETIC) reproduce them bit for bit;

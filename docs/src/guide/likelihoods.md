@@ -140,7 +140,7 @@ arithmetic (its fast `exp` and `log`, its tables of log-factorials, its
 fused multiply-adds), so that their fits reproduce R-INLA's to the last bit.
 A family defined from Distributions.jl evaluates the same function in
 Julia's arithmetic, which differs in the last bits; R-INLA's finite
-differences (step 10⁻⁴) and its optimiser amplify such differences to
+differences (step 10⁻³) and its optimiser amplify such differences to
 about 10⁻⁴ of a posterior standard deviation, well within the tolerances of
 the comparisons with R-INLA. A family opts in to R-INLA's arithmetic with
 `compat`: functions of the linear predictor `η` and the internal θ vector,

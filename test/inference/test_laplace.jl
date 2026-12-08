@@ -85,6 +85,46 @@ end
     end
 end
 
+# R-INLA takes the likelihoods' curvatures from five-point differences, whose
+# rounding of the negative binomial's terms (each about y|η|) made log π̃ of
+# counts in the thousands vary between evaluations at the same θ with the
+# official step of 1e-4; R-INLA with the fixes, and INLACompat, take 1e-3
+# (fix/136-likelihood-derivative-step-rounding-noise; nbinomial_large_counts.R):
+# at fixed θ from the mode and three starts 1e-9 to 3e-9 from it, and free.
+@testset "Negative binomial counts in the thousands: R-INLA's fits bit for bit" begin
+    g = load_golden("nbinomial_large_counts")
+    i, o = g.inputs, g.output
+    df = DataFrame(y = Int.(gvec(i.data[:y])), g = Int.(gvec(i.data[:g])))
+    formula = @inlaformula(y ~ 1 + f(g, IID()))
+    θ, x0 = gvec(i.theta), gvec(i.mode_x)
+    at_theta(x) = inla(formula, df; family = NegativeBinomial(), numerics = INLACompat(), cmin = 0,
+                       control_mode = x === nothing ? (theta = θ, fixed = true) : (theta = θ, x = x, fixed = true))
+    test_bit_for_bit(at_theta(nothing), o.at_mode; name = "nbinomial_large_counts_at_mode")
+    for (k, offset) in enumerate(gvec(i.offsets))
+        r = at_theta(x0 .+ offset)
+        start = o.starts[k]
+        if standalone_run()
+            @test within("mlik", maximum(abs.(collect(values(r.mlik)) .- gvec(start.mlik))), STANDALONE_FIT.mlik)
+        else
+            @test collect(values(r.mlik)) == gvec(start.mlik)
+            @test same_table(r.summary_fixed, start.summary_fixed)
+        end
+    end
+    free = inla(formula, df; family = NegativeBinomial(), numerics = INLACompat(), cmin = 0)
+    test_bit_for_bit(free, o.free; name = "nbinomial_large_counts_free")
+    # ExactNumerics, with exact derivatives, agrees with that free fit: θ̂
+    # 0.003 of its sds apart, the intercept's mean by 5e-5 sd and its sd by
+    # 2e-4, the Gaussian approximation's log marginal likelihood by 3.4e-3
+    # (R-INLA's integrated one is biased).
+    exact = inla(formula, df; family = NegativeBinomial(), cmin = 0)
+    d = exact.theta.mode.θ .- gvec(o.free.mode.theta)
+    @test sqrt(d' * (gmatrix(o.free.misc.cov_intern) \ d)) < 0.02
+    @test exact.mlik.gaussian ≈ gvec(o.free.mlik)[2] atol = 0.01
+    sd = gvec(o.free.summary_fixed.data[:sd])
+    @test all(abs.(exact.summary_fixed.mean .- gvec(o.free.summary_fixed.data[:mean])) .<= 1e-3 .* sd)
+    @test all(abs.(exact.summary_fixed.sd .- sd) .<= 1e-3 .* sd)
+end
+
 @testset "Newton converges for Poisson data with a constrained rw1" begin
     rng = Xoshiro(3)
     n = 25

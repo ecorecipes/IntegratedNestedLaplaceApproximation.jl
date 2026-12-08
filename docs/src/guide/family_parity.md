@@ -23,7 +23,7 @@ In the tables:
   program, 0), nor does `INLACompat`; under `ExactNumerics` the package
   gives exact ones.
 * **derivatives**: under `INLACompat` the derivatives in `η` are R-INLA's
-  five-point finite differences (step 10⁻⁴) of the log-likelihood, so they
+  five-point finite differences (step 10⁻³) of the log-likelihood, so they
   are R-INLA's wherever the log-likelihood is. "R" here means the
   derivatives R-INLA stores at its configurations are reproduced bit for
   bit.
