@@ -11,13 +11,18 @@
 # rows after a block of 64 or 128 columns), updates up to 200 × 64, and up to
 # 32 constraints. Larger problems use the same algorithms, where ArmPL may
 # choose others.
+#
+# TAUCS's kernels (dpotrf, dtrsm, dsyrk) run their loops down the columns,
+# which Julia stores contiguously: a column's entries advance together, each
+# through its own operations in the order described, with dot products
+# accumulated in a vector of partial sums.
 
 # LAPACK's unblocked dpotf2 as ArmPL runs it: the diagonal is a_jj minus a dot
 # product (fused from zero), the column below it a_ij minus fused products in
 # order, times 1/l_jj.
 function armpl_dpotf2_lower!(A::AbstractMatrix{Float64})
-    n = size(A, 1)
-    for j in 1:n
+    n = LinearAlgebra.checksquare(A)
+    @inbounds for j in 1:n
         t = 0.0
         for k in 1:(j - 1)
             t = fma(A[j, k], A[j, k], t)
@@ -27,12 +32,14 @@ function armpl_dpotf2_lower!(A::AbstractMatrix{Float64})
         d = sqrt(s)
         A[j, j] = d
         r = 1 / d
-        for i in (j + 1):n
-            u = A[i, j]
-            for k in 1:(j - 1)
-                u = fma(-A[i, k], A[j, k], u)
+        for k in 1:(j - 1)
+            a = A[j, k]
+            for i in (j + 1):n
+                A[i, j] = fma(-A[i, k], a, A[i, j])
             end
-            A[i, j] = u * r
+        end
+        for i in (j + 1):n
+            A[i, j] *= r
         end
     end
     return true
@@ -41,18 +48,34 @@ end
 # A[R, J] -= A[R, P] A[J, P]ᵀ for the rows R ⊇ J of the columns J: each entry a
 # dot product fused from zero, then subtracted (one fused product for a
 # single column), as ArmPL's dsyrk and dgemm compute these updates.
-function armpl_update_minus!(A::AbstractMatrix{Float64}, rows, J, P)
-    for j in J, i in rows
-        i >= j || continue
-        if length(P) == 1
-            p = first(P)
-            A[i, j] = fma(-A[i, p], A[j, p], A[i, j])
-        else
-            t = 0.0
-            for l in P
-                t = fma(A[i, l], A[j, l], t)
+function armpl_update_minus!(A::AbstractMatrix{Float64}, rows::UnitRange{Int}, J::UnitRange{Int},
+                             P::UnitRange{Int})
+    checkbounds(A, rows, J)
+    checkbounds(A, rows, P)
+    if length(P) == 1
+        p = first(P)
+        @inbounds for j in J
+            a = A[j, p]
+            for i in max(j, first(rows)):last(rows)
+                A[i, j] = fma(-A[i, p], a, A[i, j])
             end
-            A[i, j] -= t
+        end
+        return A
+    end
+    t = Vector{Float64}(undef, last(rows))
+    @inbounds for j in J
+        R = max(j, first(rows)):last(rows)
+        for i in R
+            t[i] = 0.0
+        end
+        for l in P
+            a = A[j, l]
+            for i in R
+                t[i] = fma(A[i, l], a, t[i])
+            end
+        end
+        for i in R
+            A[i, j] -= t[i]
         end
     end
     return A
@@ -99,56 +122,76 @@ then those.
 """
 function armpl_dtrsm_right_lower_trans!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64})
     m, n = size(B)
-    n > 32 && m * n^2 > 28^3 && return armpl_dtrsm_recursive!(B, L)
-    return armpl_dtrsm_blocks!(B, L, 1:n)
+    size(L) == (n, n) || throw(DimensionMismatch("L must be $n × $n for B's $n columns"))
+    t = Vector{Float64}(undef, m)                   # the updates' partial sums
+    n > 32 && m * n^2 > 28^3 && return armpl_dtrsm_recursive!(B, L, t)
+    return armpl_dtrsm_blocks!(B, L, 1:n, t)
 end
 
 # Columns `J` of B L⁻ᵀ in blocks of four, given the earlier columns.
-function armpl_dtrsm_blocks!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64}, J::UnitRange{Int})
+function armpl_dtrsm_blocks!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64}, J::UnitRange{Int},
+                             t::Vector{Float64})
     m = size(B, 1)
     step = m == 1 ? length(J) : 4
     for j0 in first(J):step:last(J)
         K = j0:min(j0 + step - 1, last(J))
-        for j in K
+        @inbounds for j in K
             r = 1 / L[j, j]
-            for i in 1:m
-                t = B[i, j]
-                for k in j0:(j - 1)
-                    t = fma(-B[i, k], L[j, k], t)
+            for k in j0:(j - 1)
+                a = L[j, k]
+                for i in 1:m
+                    B[i, j] = fma(-B[i, k], a, B[i, j])
                 end
-                B[i, j] = t * r
+            end
+            for i in 1:m
+                B[i, j] *= r
             end
         end
-        armpl_trsm_update!(B, L, (last(K) + 1):last(J), K)
+        armpl_trsm_update!(B, L, (last(K) + 1):last(J), K, t)
     end
     return B
 end
 
-function armpl_dtrsm_recursive!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64})
+function armpl_dtrsm_recursive!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64}, t::Vector{Float64})
     n = size(B, 2)
-    n <= 32 && return armpl_dtrsm_blocks!(B, L, 1:n)
+    n <= 32 && return armpl_dtrsm_blocks!(B, L, 1:n, t)
     n1 = prevpow(2, n - 1)
     J1, J2 = 1:n1, (n1 + 1):n
-    armpl_dtrsm_recursive!(view(B, :, J1), view(L, J1, J1))
+    armpl_dtrsm_recursive!(view(B, :, J1), view(L, J1, J1), t)
     if length(J2) == 1
         for k0 in 1:4:n1
-            armpl_trsm_update!(B, L, J2, k0:min(k0 + 3, n1))
+            armpl_trsm_update!(B, L, J2, k0:min(k0 + 3, n1), t)
         end
     else
-        armpl_trsm_update!(B, L, J2, J1)
+        armpl_trsm_update!(B, L, J2, J1, t)
     end
-    armpl_dtrsm_recursive!(view(B, :, J2), view(L, J2, J2))
+    armpl_dtrsm_recursive!(view(B, :, J2), view(L, J2, J2), t)
     return B
 end
 
-# B[:, l] -= B[:, K] L[l, K]ᵀ for the columns l, each a dot product fused from zero.
-function armpl_trsm_update!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64}, ls, K)
-    for l in ls, i in axes(B, 1)
-        t = 0.0
-        for k in K
-            t = fma(B[i, k], L[l, k], t)
+# B[:, l] -= B[:, K] L[l, K]ᵀ for the columns l, each a dot product fused from
+# zero, with `t` (of B's rows) for the partial sums.
+function armpl_trsm_update!(B::AbstractMatrix{Float64}, L::AbstractMatrix{Float64}, ls::UnitRange{Int},
+                            K::UnitRange{Int}, t::Vector{Float64})
+    m = size(B, 1)
+    isempty(ls) && return B
+    checkbounds(B, 1:m, ls)
+    checkbounds(B, 1:m, K)
+    checkbounds(L, ls, K)
+    checkbounds(t, 1:m)
+    @inbounds for l in ls
+        for i in 1:m
+            t[i] = 0.0
         end
-        B[i, l] -= t
+        for k in K
+            a = L[l, k]
+            for i in 1:m
+                t[i] = fma(B[i, k], a, t[i])
+            end
+        end
+        for i in 1:m
+            B[i, l] -= t[i]
+        end
     end
     return B
 end
@@ -158,18 +201,30 @@ end
 # from zero) and then subtracted.
 function armpl_dsyrk_lower_minus!(C::AbstractMatrix{Float64}, A::AbstractMatrix{Float64})
     m, k = size(A)
+    size(C) == (m, m) || throw(DimensionMismatch("C must be $m × $m for A's $m rows"))
     if k == 1
-        for j in 1:m, i in j:m
-            C[i, j] = fma(-A[i, 1], A[j, 1], C[i, j])
+        @inbounds for j in 1:m
+            a = A[j, 1]
+            for i in j:m
+                C[i, j] = fma(-A[i, 1], a, C[i, j])
+            end
         end
         return C
     end
-    for j in 1:m, i in j:m
-        t = 0.0
-        for l in 1:k
-            t = fma(A[i, l], A[j, l], t)
+    t = Vector{Float64}(undef, m)
+    @inbounds for j in 1:m
+        for i in j:m
+            t[i] = 0.0
         end
-        C[i, j] -= t
+        for l in 1:k
+            a = A[j, l]
+            for i in j:m
+                t[i] = fma(A[i, l], a, t[i])
+            end
+        end
+        for i in j:m
+            C[i, j] -= t[i]
+        end
     end
     return C
 end

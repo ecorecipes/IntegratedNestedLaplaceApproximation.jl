@@ -45,6 +45,7 @@ include("impact/include_test.jl")
         include_test("gmrf/test_conditioned_gaussian.jl")
         include_test("gmrf/test_golden_gmrf.jl")
         include_test("gmrf/test_taucs.jl")
+        include_test("gmrf/test_armpl_kernels.jl")
         include_test("gmrf/test_reordering.jl")
         # R-INLA's inla.qinv, inla.qsolve, inla.qsample, inla.qreordering and inla.scale.model
         include_test("gmrf/test_qtools.jl")
