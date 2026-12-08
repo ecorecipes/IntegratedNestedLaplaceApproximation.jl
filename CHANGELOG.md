@@ -37,6 +37,14 @@
   terms for the whole summary, with the same value to the last bit. The
   summaries are unchanged, and the benchmark's default fits take a half to a
   third of their time (`spacetime` 23 s to 10 s, `glm_1e4` 14 s to 6 s).
+- **The `kld` column takes one quadrature instead of two.** The symmetric
+  Kullback–Leibler divergence ½∫(f − g)(log f − log g) was the sum of two
+  integrals whose integrands change sign; their sum's integrand is never
+  negative, and one adaptive quadrature of it needs a third to a quarter of
+  the evaluations of the density. Against a tighter quadrature (a 21-point
+  rule, relative tolerance 10⁻¹⁴) it is as accurate as before, and the
+  benchmark's `kld` values move by at most 1.3·10⁻⁸ (in `spdetoy`, whose
+  divergences reach 0.018), 3·10⁻⁹ in `spacetime` and below 10⁻¹⁰ elsewhere.
 
 ## 0.2.0 (2026-12-07)
 

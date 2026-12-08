@@ -128,15 +128,20 @@ function maximise(g, μ, σ)
     return (a + b) / 2
 end
 
-# Symmetric KL divergence between the density exp(logf)/K and N(m, s²).
+# Symmetric KL divergence between the density f = exp(logf)/K and
+# g = N(m, s²), ½∫ (f - g)(log f - log g): one quadrature of the sum of the
+# two divergences' integrands, each zero where its density underflows, with
+# one evaluation of logf at each node. The sum is never negative, but it
+# vanishes for near-Gaussian densities, where a relative tolerance alone
+# would never be met.
 function symmetric_kld(logf, K, m, s, breaks)
     lg(x) = -0.5 * ((x - m) / s)^2 - log(s) + LOG_INV_SQRT_2PI
-    lf(x) = logf(x) - log(K)
-    # The integrands change sign and cancel for near-Gaussian densities, so a
-    # relative tolerance alone would never be met.
-    kl1 = integrate(x -> (e = exp(lf(x)); e == 0 ? 0.0 : e * (lf(x) - lg(x))), breaks; atol = 1e-12)
-    kl2 = integrate(x -> weighted(t -> lg(t) - lf(t), lg, x), breaks; atol = 1e-12)
-    return max(0.0, (kl1 + kl2) / 2)
+    function integrand(x)
+        l, g = logf(x) - log(K), lg(x)
+        ef, eg = exp(l), exp(g)
+        return (ef == 0 ? 0.0 : ef * (l - g)) + (eg == 0 ? 0.0 : (g - l) * eg)
+    end
+    return max(0.0, integrate(integrand, breaks; atol = 1e-12) / 2)
 end
 
 """
