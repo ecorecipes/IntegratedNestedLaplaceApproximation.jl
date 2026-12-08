@@ -85,7 +85,10 @@ Where the density is smooth at a point at which a quantity can be exactly
 zero, such as a residual, branch on its sign with a comparison,
 `z >= 0 ? f(z) : g(z)`, rather than through `abs` or `sign`: at an exact
 zero, nested dual numbers can take `abs`'s two branches at different levels,
-and the curvature there then has the wrong sign.
+and the curvature there then has the wrong sign. R-INLA's `exppower`
+(`PGeneralizedGaussian`) is not smooth at a zero residual unless its power is
+2, and its curvature there jumps as the power crosses 2, so its
+θ-derivatives at an exactly zero residual are undefined.
 
 ## Hyperparameters
 
