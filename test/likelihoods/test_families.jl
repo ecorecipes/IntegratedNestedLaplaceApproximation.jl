@@ -1,7 +1,7 @@
 using IntegratedNestedLaplaceApproximation: loglik_derivatives, hyperparameters, family, log_incomplete_gamma,
     PoissonFamily, ZeroInflatedFamily,
     student_kld, student_kld_derivative, weibull_distance, log_jacobian, log_probabilities, probabilities,
-    inla_pc_dof_distance
+    inla_pc_dof_distance, distribution, inverse_link, observation_derivatives
 using Distributions: logpdf, logcdf, logccdf, cdf, pdf, mean, insupport
 using SpecialFunctions: loggamma, logbeta, digamma
 using LogExpFunctions: logistic
@@ -161,6 +161,34 @@ end
         f, df, ddf = loglik_derivatives(ℓ, y, [7.0], θ, aux, AutomaticDerivatives())
         @test only(ddf) ≈ only(df) rtol = 1e-12
     end
+end
+
+# Smooth log-densities written with `abs` (Distributions.jl's logistic, -|z|,
+# and exponential power, |y - μ|, and DiffRules' rule for the logistic
+# function, e^-|x|), differentiated by nested dual numbers at an exact zero,
+# where ForwardDiff's levels took abs's two branches: the curvature at a zero
+# residual had the wrong sign, the logistic's and the exponential power's at
+# its initial power 2, and so had the logit link's third derivative at η = -0.
+@testset "automatic derivatives at exact zeros" begin
+    ℓ, θ, aux = Likelihood(Logistic), [0.3], (scale = 1.7,)
+    s = sqrt(3) / (π * 1.7 * exp(0.3))
+    for y in (0.0, 1.25), method in (AutomaticDerivatives(), AnalyticDerivatives())
+        @test only(loglik_derivatives(ℓ, [y], [y], θ, aux, method)[3]) ≈ -1 / (2s^2)
+    end
+    @test observation_derivatives(ℓ, 1.25, 1.25, θ, aux, true).f2 ≈ -1 / (2s^2)
+    ℓe, θe, auxe = Likelihood(PGeneralizedGaussian), [0.7, 0.0], (scale = 1.3,)
+    @test only(loglik_derivatives(ℓe, [0.4], [0.4], θe, auxe, AutomaticDerivatives())[3]) ≈ -exp(0.7) * 1.3
+    @test observation_derivatives(ℓe, 0.4, 0.4, θe, auxe, false).f3 == 0
+    # The values are Distributions.jl's.
+    for (y, η) in ((0.0, 0.0), (0.0, -0.0), (1.25, 0.4), (-0.3, 0.8))
+        @test loglik(ℓ, y, η, θ, aux) === logpdf(distribution(ℓ, η, θ, aux), y)
+        @test loglik(ℓe, y, η, θe, auxe) === logpdf(distribution(ℓe, η, θe, auxe), y)
+    end
+    D(f) = x -> ForwardDiff.derivative(f, x)
+    σ‴ = D(D(D(e -> inverse_link(LogitLink(), e, nothing, nothing))))
+    @test σ‴(-0.0) == σ‴(0.0) == -1 / 8
+    beta_f3(η) = observation_derivatives(Likelihood(Beta), 0.3, η, [1.0], (scale = 1.0,), false).f3
+    @test beta_f3(-0.0) == beta_f3(0.0)
 end
 
 @testset "likelihood priors" begin

@@ -82,6 +82,21 @@
   (its formula and data, kept for refits), so they are compiled once rather
   than for every formula.
 
+### Fixed
+
+- **`ExactNumerics` takes the right curvature at an exactly zero residual.**
+  Distributions.jl writes the logistic log-density with `abs(z)`. At z = 0,
+  ForwardDiff's nested dual numbers took its two branches at different
+  levels, and the curvature had the wrong sign: +1/(2s²) for −1/(2s²).
+  Newton's method meets it at its first step, from η = 0, wherever y = 0.
+  The exponential power had the same fault at its initial power 2, and so
+  had the logit link's third derivative, which the implicit θ-gradient
+  takes, at η = −0. Each is now evaluated in two analytic branches, with its
+  values unchanged. A survey of every family, link and prior that
+  `ExactNumerics` differentiates found no other such point. The Laplace
+  prior at its mean and the PC prior of a correlation at 0 are not smooth
+  there.
+
 ### R-INLA's fixes under `INLACompat`
 
 - **`INLACompat` follows R-INLA with its fork's fixes 135 and 136 too.**

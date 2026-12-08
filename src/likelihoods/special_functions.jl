@@ -10,6 +10,20 @@
 # the far tails of interval-censored survival times or the cloglog link.
 log1mexp(x::Real) = x < -LOG_TWO ? log1p(-exp(x)) : log(-expm1(x))
 
+# The logistic function 1/(1 + e⁻ˣ): LogExpFunctions' logistic, whose values it
+# gives, with the derivative of dual numbers in two analytic branches,
+# e⁻ˣ/(1 + e⁻ˣ)² for x ≥ 0 and eˣ/(1 + eˣ)² otherwise, which are the same
+# function. DiffRules' rule, e^-|x|/(1 + e^-|x|)², goes through `abs`, whose
+# branch the levels of nested dual numbers can take differently at x = ±0
+# (ForwardDiff's `signbit` of a dual number breaks a tie on its partials): the
+# third derivative of the logit link then had the wrong sign at η = -0.
+logistic(x::Real) = LogExpFunctions.logistic(x)
+function logistic(d::ForwardDiff.Dual{T}) where {T}
+    x = ForwardDiff.value(d)
+    e = x >= 0 ? exp(-x) : exp(x)
+    return ForwardDiff.Dual{T}(logistic(x), e / (1 + e)^2 * ForwardDiff.partials(d))
+end
+
 """
     log_incomplete_beta(a, b, x)
 
