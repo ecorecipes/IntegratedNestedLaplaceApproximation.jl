@@ -405,6 +405,8 @@ frontal matrix afresh. What remains:
   bounds checks (`getindex` and `checkbounds`, most of them in these
   kernels, are half the samples). Kernels that keep their order of
   operations but not their overheads would cut `INLACompat()`'s time there.
+  Since this run, they do: `spacetime` takes about 10 s under
+  `INLACompat()` on one thread instead of 16.3 s, with the same results.
 * **The VB correction of the means** (`glm_1e5`: 38% of the default
   numerics' time, 16% of `INLACompat()`'s): a Newton iteration over the
   latent field at each point of the design, whose cost grows with the
