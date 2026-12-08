@@ -73,14 +73,28 @@
   infer: the sparsity pattern that `INLACompat()`'s Laplace approximations
   reorder and factorise, the random effects' summaries, R's
   `regularize.values` (whose captured arguments were boxed), the model's
-  hyperparameters and inlabru's predictors. Methods that CSV's dependencies
-  define (DataStrings, Durations) could match those calls, so `using CSV`
-  invalidated the whole fit's precompiled code, and the first fit compiled
-  it again: the first `INLACompat()` fit of the seeds model took 10 s after
-  `using CSV` and 4 s without it. Their types are now concrete, and it takes
-  4 s either way. The summaries no longer specialise on the fit's arguments
-  (its formula and data, kept for refits), so they are compiled once rather
-  than for every formula.
+  hyperparameters, inlabru's predictors, and the arrays whose finite
+  differences give `INLACompat()`'s inlabru Jacobians (in the companion's
+  Inlabru module). Methods that CSV's dependencies define (DataStrings,
+  Durations) could match those calls, so `using CSV` invalidated the whole
+  fit's precompiled code, and the first fit compiled it again: the first
+  `INLACompat()` fit of the seeds model took 10 s after `using CSV` and 4 s
+  without it. Their types are now concrete, and it takes 4 s either way.
+  The summaries no longer specialise on the fit's arguments (its formula
+  and data, kept for refits), so they are compiled once rather than for
+  every formula.
+- **`INLACompat()`'s sparse Cholesky factorisation runs its dense kernels
+  down the columns.** The ports of the kernels that TAUCS calls for each
+  supernode, ArmPL's `dpotrf`, `dtrsm` and `dsyrk`, took each entry's dot
+  product along the rows of their blocks, with a bounds check at every
+  access. They now run down the columns, which Julia stores contiguously,
+  and each entry still takes its operations in ArmPL's order, so the results
+  are unchanged to the last bit; a new test compares the kernels with the
+  entry-by-entry form at the sizes where ArmPL's algorithms change. They
+  take a fifth to a half of their former time, and the benchmark's
+  space–time SPDE model fits in 10 s instead of 16 s under `INLACompat()`.
+  TAUCS's extend-add and the sparse dot products of its solves and of Q⁻¹
+  skip their bounds checks too.
 
 ### Fixed
 
@@ -183,6 +197,14 @@
   package is faster than R-INLA on the small and medium models and slower
   on the largest, and a session's first fit takes 5 to 12 s against
   R-INLA's 2 to 4 s.
+- **The vignettes are pages of the documentation.** The documentation's
+  build copies each rendered vignette and its R companion, with their
+  figures, into the site, under "Vignettes" by part, where its pages linked
+  to GitHub's rendering before. It rewrites what Documenter's Markdown
+  cannot show (`docs/vignettes.jl`): Quarto's raw HTML (the references,
+  the figures' anchors and the headings of DataFrames' tables), the links
+  between vignettes, and underscores inside words, which Julia's Markdown
+  takes for emphasis.
 
 ## 0.2.0 (2026-12-07)
 

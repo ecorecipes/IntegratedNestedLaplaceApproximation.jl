@@ -1,6 +1,7 @@
 Manifest.toml
 Manifest-v*.toml
 /docs/build/
+/docs/src/tutorials/
 # ci/test_standalone.jl's environment
 /ci/env-standalone/
 # The opt-in test groups' environments (test/optional/runtests.jl)

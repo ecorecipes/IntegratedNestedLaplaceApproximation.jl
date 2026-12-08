@@ -86,6 +86,12 @@ Median seconds:
 | `glm_1e5` | 13.39 | 37.91 | 36.20 | 10.55 | 15.69 | 27.19 |
 | `lgcp` | 1.91 | 0.835 | 0.793 | 1.66 | 0.476 | 0.697 |
 
+Since this run, `INLACompat()`'s ports of R-INLA's dense kernels run down
+their blocks' columns without bounds checks, with the same order of
+operations and so the same results. Its `spacetime` fit takes about 10 s
+on one thread instead of 16.3 s, and its other SPDE models 10 to 20% less;
+the next full run of the benchmark will update the table.
+
 The two numerics do different work. `INLACompat()` follows R-INLA's
 algorithm and reads each marginal's summaries off a spline of its density
 on a fixed grid, as R-INLA does. The default numerics summarise each

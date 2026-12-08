@@ -41,8 +41,8 @@ The package has two sets of numerics, chosen with `numerics = ...` in
   and PIT of the Gaussian approximation without the observation, with the
   failure flag: where the density fails, as R-INLA flags it, and where its
   regularisation shapes it, if that moves the CPO by more than 5% (see
-  [Model criteria](@ref)). (`INLACompat` keeps R-INLA's values, and flags
-  them where R-INLA with the fixes does, by the same check.)
+  [Model criteria](@ref inla-model-criteria)). (`INLACompat` keeps R-INLA's
+  values, and flags them where R-INLA with the fixes does, by the same check.)
 * Marginals are Gaussian mixtures over the θ design. Their summaries
   (moments, quantiles, mode, KL divergence) are computed by adaptive
   quadrature and root finding. The `integration` marginal likelihood is a
@@ -450,7 +450,8 @@ Where R-INLA has bugs, the port fixes them under both numerics:
   R-INLA does not flag (`fix/138-cpo-regularised-density-bump-unflagged`;
   `INLACompat` flags them as R-INLA with the fix does, and keeps R-INLA's
   values, which [`refit_cpo`](@ref) then refits; `ExactNumerics` takes the
-  Gaussian approximation's values, see [Model criteria](@ref)).
+  Gaussian approximation's values, see
+  [Model criteria](@ref inla-model-criteria)).
 
 The docstring of each model, family or prior says what R-INLA does, and
 [Upstream bugs and fixes](@ref) lists the bugs with the forks' branches that

@@ -2,7 +2,7 @@
 CurrentModule = IntegratedNestedLaplaceApproximation
 ```
 
-# Spatial models
+# [Spatial models](@id guide-spatial-models)
 
 SPDE models represent Gaussian fields with Matérn covariance through a
 finite-element basis on a mesh (Lindgren, Rue and Lindström, 2011). This
