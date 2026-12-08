@@ -16,6 +16,11 @@
   log density that `INLACompat()`'s Newton iterations evaluate, and the VB
   corrections of the variances. Each was quadratic in the number of
   observations in the same way (2% of `glm_1e5`'s fit at n = 10⁵).
+- **Gauss–Hermite rules are computed once for each number of points.** The
+  default numerics' summary of a fitted value, among others, took a
+  64-point rule, an eigenvalue problem with Newton steps for each node,
+  every time: 5 to 12% of their fits in the benchmark's profiles. The rules
+  are kept by number of points behind a lock, and each caller gets a copy.
 
 ## 0.2.0 (2026-12-07)
 
