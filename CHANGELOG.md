@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+- **`INLACompat()`'s VB correction of the means is linear in the number of
+  observations again.** Its loop over the observations scanned a whole
+  block for each one, to find whether any of its observations is scaled
+  (`lp.scale`), so that each iteration took time quadratic in their number.
+  It now takes the block's scales once. A Poisson model with an iid effect
+  per observation fits in about 40 s instead of 199 s at n = 10⁵ (the
+  benchmark's `glm_1e5`, `benchmark/`), and its results are unchanged.
+
 ## 0.2.0 (2026-12-07)
 
 Since 0.1.0 the package also covers three more R packages:

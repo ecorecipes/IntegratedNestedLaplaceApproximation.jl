@@ -266,13 +266,14 @@ function compat_vb_mean(model::LatentGaussianModel, r::LaplaceResult, nodes::Abs
     MMinv = gmrflib_spd_inverse(MM, GSL_ROOT3_DBL_EPSILON, INLACompat())
     errors = Float64[]
     δ_previous = zeros(nv)
+    block_scales = [observation_scales(model, full, b) for b in eachindex(model.observations)]
     for iter in 0:iter_max
         pmean = compat_predictor_mean(pre, x)
         bb = zeros(npred)
         for (b, block) in enumerate(model.observations), (i, row) in enumerate(block.rows)
             d = block.weights[i]
             iszero(d) && continue
-            scales = observation_scales(model, full, b)
+            scales = block_scales[b]
             B, C = compat_vb_coefficients(block.likelihood, block.y[i], model.offset[row], full[b],
                                           observation_aux(block.aux, i), d, pmean[row], sqrt(pvar[row]), INLACompat();
                                           scale = scales === nothing ? nothing : scales[i])
