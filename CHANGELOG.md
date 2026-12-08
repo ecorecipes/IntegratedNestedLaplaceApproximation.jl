@@ -21,6 +21,13 @@
   64-point rule, an eigenvalue problem with Newton steps for each node,
   every time: 5 to 12% of their fits in the benchmark's profiles. The rules
   are kept by number of points behind a lock, and each caller gets a copy.
+- **`INLACompat()`'s sparse Cholesky factorisation reuses its frontal
+  matrices.** The port of TAUCS allocated every supernode's frontal matrix
+  afresh for every factorisation, one per Laplace approximation. Each
+  symbolic analysis now keeps them, by size, in a workspace for each
+  factorisation that runs at the same time, and zeroes them before use, so
+  the arithmetic is unchanged. The benchmark's space–time SPDE model
+  allocates 11 GB instead of 32 GB, and fits in 17 s instead of 21 s.
 
 ## 0.2.0 (2026-12-07)
 

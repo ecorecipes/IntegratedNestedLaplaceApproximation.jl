@@ -6,6 +6,27 @@
 # with the dense kernels of the arm64 build (ArmPL, see armpl_kernels.jl), so
 # that the factor agrees with R-INLA's bit for bit.
 
+# A factorisation's working storage: the frontal matrices by supernode, each
+# matrix that a factorisation has finished with kept by its size for the next
+# (so that factorisations with one analysis allocate their fronts once), and
+# the positions of a front's rows.
+struct TaucsWorkspace
+    fronts::Vector{Union{Nothing, Matrix{Float64}}}
+    free::Dict{Int, Vector{Matrix{Float64}}}
+    position::Vector{Int}
+end
+TaucsWorkspace(n::Int, nsn::Int) =
+    TaucsWorkspace(Vector{Union{Nothing, Matrix{Float64}}}(nothing, nsn + 1), Dict{Int, Vector{Matrix{Float64}}}(),
+                   zeros(Int, n))
+
+# The workspaces of an analysis, one for each factorisation that runs at the
+# same time (as the latent marginals' threads do).
+struct TaucsWorkspaces
+    idle::Vector{TaucsWorkspace}
+    lock::ReentrantLock
+end
+TaucsWorkspaces() = TaucsWorkspaces(TaucsWorkspace[], ReentrantLock())
+
 """
     TaucsSymbolic(Q, remap)
 
@@ -38,6 +59,8 @@ struct TaucsSymbolic
     # rows of its supernode, in TAUCS's order (not sorted).
     Lcolptr::Vector{Int}
     Lrowind::Vector{Int}
+    # The factorisations' frontal matrices, kept for the next (taucs_factor).
+    workspaces::TaucsWorkspaces
 end
 
 nsupernodes(S::TaucsSymbolic) = length(S.sn_size)
@@ -91,7 +114,7 @@ function TaucsSymbolic(Q::SparseMatrixCSC, remap::AbstractVector{<:Integer})
     order, sn_parent = supernode_postorder(first_child, next_child)
     Lcolptr, Lrowind = factor_pattern(n, sn_size, sn_struct)
     return TaucsSymbolic(n, collect(Int, remap), Acolptr, Arowind, Asource, sn_size, sn_struct, first_child,
-                         next_child, order, sn_parent, Lcolptr, Lrowind)
+                         next_child, order, sn_parent, Lcolptr, Lrowind, TaucsWorkspaces())
 end
 
 # taucs_ccs_etree: the elimination tree of the lower-triangular A by Liu's
@@ -311,16 +334,29 @@ matrix are ArmPL's `dpotrf`, `dtrsm` and `dsyrk`. Throws a
 `PosDefException` if a diagonal block is not positive definite.
 """
 function taucs_factor(S::TaucsSymbolic, Q::SparseMatrixCSC{Float64})
+    ws = acquire_workspace(S)
+    try
+        return taucs_factor!(ws, S, Q)
+    finally
+        release_workspace(S, ws)
+    end
+end
+
+function taucs_factor!(ws::TaucsWorkspace, S::TaucsSymbolic, Q::SparseMatrixCSC{Float64})
     nzQ = nonzeros(Q)
     nsn = nsupernodes(S)
     values = zeros(length(S.Lrowind))
-    fronts = Vector{Union{Nothing, Matrix{Float64}}}(nothing, nsn + 1)
-    position = zeros(Int, S.n)                  # TAUCS's bitmap: a row's position in a front
+    fronts = ws.fronts
+    for (s, F) in enumerate(fronts)                 # those of a factorisation that failed
+        F === nothing || (release_front!(ws, F); fronts[s] = nothing)
+    end
+    position = ws.position                          # TAUCS's bitmap: a row's position in a front
     for s in S.sn_order
         st = S.sn_struct[s]
         m = length(st)
         k = S.sn_size[s]
-        F = something(fronts[s], zeros(m, m))
+        F = fronts[s]
+        F === nothing && (F = zero_front!(ws, m))
         fronts[s] = nothing
         for (p, i) in enumerate(st)
             position[i] = p
@@ -346,19 +382,36 @@ function taucs_factor(S::TaucsSymbolic, Q::SparseMatrixCSC{Float64})
         end
         parent = S.sn_parent[s]
         if m > k && parent <= nsn
-            fronts[parent] = extend_add!(fronts[parent], S, parent, F, st, k, position)
+            fronts[parent] = extend_add!(fronts[parent], S, parent, F, st, k, position, ws)
         end
+        release_front!(ws, F)
     end
     return TaucsFactor(S, values)
 end
+
+# A workspace of S's for one factorisation, and its return.
+function acquire_workspace(S::TaucsSymbolic)
+    pool = S.workspaces
+    ws = @lock pool.lock isempty(pool.idle) ? nothing : pop!(pool.idle)
+    return something(ws, TaucsWorkspace(S.n, nsupernodes(S)))
+end
+release_workspace(S::TaucsSymbolic, ws::TaucsWorkspace) = @lock S.workspaces.lock push!(S.workspaces.idle, ws)
+
+# An m × m frontal matrix of zeros, one of the workspace's if it has one.
+function zero_front!(ws::TaucsWorkspace, m::Int)
+    free = get(ws.free, m, nothing)
+    (free === nothing || isempty(free)) && return zeros(m, m)
+    return fill!(pop!(free), 0.0)
+end
+release_front!(ws::TaucsWorkspace, F::Matrix{Float64}) = push!(get!(Vector{Matrix{Float64}}, ws.free, size(F, 1)), F)
 
 # multifrontal_supernodal_front_extend_add: add a child's update matrix (the
 # lower triangle of F[k+1:end, k+1:end], rows st[k+1:end]) to its parent's
 # frontal matrix, created with zeros by the first child.
 function extend_add!(P::Union{Nothing, Matrix{Float64}}, S::TaucsSymbolic, parent::Int, F::Matrix{Float64},
-                     st::Vector{Int}, k::Int, position::Vector{Int})
+                     st::Vector{Int}, k::Int, position::Vector{Int}, ws::TaucsWorkspace)
     pst = S.sn_struct[parent]
-    P === nothing && (P = zeros(length(pst), length(pst)))
+    P === nothing && (P = zero_front!(ws, length(pst)))
     for (p, i) in enumerate(pst)
         position[i] = p
     end
