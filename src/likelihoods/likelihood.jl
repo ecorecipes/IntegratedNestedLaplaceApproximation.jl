@@ -34,6 +34,7 @@ links, or a link with hyperparameters, covariates or a quantile level (R-INLA's
 """
 function inverse_link end
 inverse_link(link::Link, η, θ, aux) = linkinv(link, η)
+inverse_link(::LogitLink, η, θ, aux) = logistic(η)
 
 """
     link_probabilities(ℓ, η, θ, aux)

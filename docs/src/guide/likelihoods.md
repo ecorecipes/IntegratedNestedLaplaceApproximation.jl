@@ -81,6 +81,11 @@ compoisson = Family("compoisson"; link = LogLink(),
 `check(y, aux)` says whether a response is valid; by default a response is
 valid if it is in the distribution's support (or has a finite log-density).
 The functions must accept ForwardDiff's dual numbers for `μ`, `η` and `θ`.
+Where the density is smooth at a point at which a quantity can be exactly
+zero, such as a residual, branch on its sign with a comparison,
+`z >= 0 ? f(z) : g(z)`, rather than through `abs` or `sign`: at an exact
+zero, nested dual numbers can take `abs`'s two branches at different levels,
+and the curvature there then has the wrong sign.
 
 ## Hyperparameters
 

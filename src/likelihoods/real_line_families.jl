@@ -16,6 +16,18 @@ default_hyperparameters(::LogisticFamily) =
                                 user_name = "precision for the logistic observations"),)
 distribution(::LogisticFamily, μ, θ, aux) = Logistic(μ, sqrt(3) / (π * aux.scale * θ.precision))
 
+# Distributions.jl's logpdf of the Logistic, u - 2 log(1 + eᵘ) - log s with
+# u = -|z|, z = (y - μ)/s, whose values it gives, with the two signs of z as
+# two analytic branches. Through `abs`, nested dual numbers can take the two
+# signs at different levels at z = 0 (ForwardDiff's `signbit` of a dual number
+# breaks a tie on its partials), and the curvature at a zero residual had the
+# wrong sign: +1/(2s²) for -1/(2s²).
+function loglik(ℓ::Likelihood{LogisticFamily}, y::Real, η, θ, aux)
+    d = distribution(ℓ, η, θ, aux)
+    z = (y - d.μ) / d.θ
+    return (z >= 0 ? -z - 2 * log1pexp(-z) : z - 2 * log1pexp(z)) - log(d.θ)
+end
+
 # R-INLA's evaluation (loglikelihood_logistic), for INLACompat: κ = τ·scale·π/√3,
 # log κ - κ(y - μ) - 2 log1p(exp(-κ(y - μ))) and the CDF 1/(1 + exp(-κ(y - μ))),
 # with libamath's exp, log and log1p and its fused last product.
@@ -47,11 +59,27 @@ default_hyperparameters(::ExpPowerFamily) =
      power = Hyperparameter("Log power for exponential power observations", ShiftedLogTransform(1.0), GaussianPrior(0.0, 100.0),
                             0.0; user_name = "Power for exponential power observations"))
 
-# α from the internal log precision θ₁.
-function distribution(ℓ::Likelihood{ExpPowerFamily}, η, θ, aux)
+# α and β from the internal θ.
+function exppower_scale_power(θ, aux)
     β = 1 + exp(θ[2])
-    α = exp((loggamma(1 / β) - loggamma(3 / β) - θ[1] - log(aux.scale)) / 2)
+    return exp((loggamma(1 / β) - loggamma(3 / β) - θ[1] - log(aux.scale)) / 2), β
+end
+
+function distribution(ℓ::Likelihood{ExpPowerFamily}, η, θ, aux)
+    α, β = exppower_scale_power(θ, aux)
     return PGeneralizedGaussian(inverse_link(ℓ, η, θ, aux), α, β; check_args = false)
+end
+
+# Distributions.jl's logpdf, log(β/(2α)) - log Γ(1/β) - (|y - μ|/α)^β, whose
+# values it gives, with |y - μ| in two analytic branches, as the logistic's:
+# at the initial power β = 2 the curvature at a zero residual had the wrong
+# sign. β is not promoted to the type of μ, so that the third derivative there
+# is that of a constant power. (For β ≠ 2 the density is not smooth at a zero
+# residual.)
+function loglik(ℓ::Likelihood{ExpPowerFamily}, y::Real, η, θ, aux)
+    α, β = exppower_scale_power(θ, aux)
+    r = y - inverse_link(ℓ, η, θ, aux)
+    return log(β / (2 * α)) - loggamma(1 / β) - ((r >= 0 ? r : -r) / α)^β
 end
 
 """
