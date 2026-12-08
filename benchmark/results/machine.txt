@@ -1,0 +1,12 @@
+date: 2026-12-08T01:25:10Z
+cpu: Apple M1 Max, 10 cores (8 performance, 2 efficiency)
+memory: 64 GB
+os: macOS 27.2.1 (arm64)
+julia: 1.12.7
+R: 4.6.2
+R-INLA: 26.11.21 (program 26.11.21+5972dd5 )
+fmesher: 0.8.0.9005 
+inlabru: 2.15.0.9007 
+R-INLA default num.threads: 10:1 
+package: IntegratedNestedLaplaceApproximation 0.2.0 (2cdc052), INLACompatGPL 0.1.0
+julia threads (-t auto): 8
