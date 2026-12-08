@@ -8,13 +8,17 @@
 R-INLA's `table:` prior: the log density of the internal value `θ`
 interpolated through the points `(xᵢ, yᵢ)` by a natural cubic spline, and
 extrapolated linearly outside them; under [`INLACompat`](@ref) as GMRFLib's
-splines do, with GSL's spline ([`GMRFLibSpline`](@ref)).
+splines do, with GSL's spline ([`GMRFLibSpline`](@ref)), through the points
+as R-INLA reads them: R writes the table as text with `paste()`, which keeps
+15 significant digits, and R-INLA's R code reads it back with
+`as.numeric()`.
 """
 struct TablePrior{S, C} <: HyperPrior
     spline::S
     compat::C
 end
-TablePrior(x::AbstractVector, y::AbstractVector) = TablePrior(GMRFLibSpline(x, y, ExactNumerics()), CompatSplines(x, y))
+TablePrior(x::AbstractVector, y::AbstractVector) =
+    TablePrior(GMRFLibSpline(x, y, ExactNumerics()), CompatSplines(x, y; text = true))
 
 function logdensity(p::TablePrior, θ)
     s = p.spline
@@ -201,5 +205,7 @@ function pc_phi_table(φ, d, u, α)
     h = diff(θ)
     ssum = foldl(+, libm_exp.(logprior) .* (vcat(0.0, h) .+ vcat(h, 0.0))) / 2.0
     logprior = logprior .- libm_log(ssum)
-    return TablePrior(r_character_value.(θ), r_character_value.(logprior))
+    # R-INLA's R code writes the table with paste(), as text
+    θ, logprior = r_character_value.(θ), r_character_value.(logprior)
+    return TablePrior(GMRFLibSpline(θ, logprior, ExactNumerics()), CompatSplines(θ, logprior))
 end

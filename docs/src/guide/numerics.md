@@ -119,6 +119,9 @@ This reproduces R-INLA's compact mode, including its approximations:
   parameters to 15 ([`model_ini`](@ref IntegratedNestedLaplaceApproximation.model_ini)),
   and the numbers of `control.inla` (`inla`'s `control_inla`, see
   [`ControlINLA`](@ref IntegratedNestedLaplaceApproximation.ControlINLA)) to 7;
+* the points of a [`TablePrior`](@ref), R-INLA's `table:` prior, to 15
+  significant digits, as R writes them in the prior's text and R-INLA's R
+  code reads them back;
 * `scale.model` constants computed, as R-INLA does, with a `√ε` ridge;
 * the VB corrections of the mean and, with `vb = :variance`, of the
   variances (R-INLA's `control.vb` strategy `"variance"`);
@@ -330,7 +333,13 @@ Parity also needs R's inputs bit for bit. Data that R computes, such as
 standardised covariates, must be computed as R does: `Statistics.mean` and
 `std` round differently from R's `colMeans` (a sum, then a division) and `sd`
 (two passes), and on the Piemonte data that difference, in the last bits of
-the covariates, moves θ̂ by up to 10⁻³.
+the covariates, moves θ̂ by up to 10⁻³. Likewise R's `seq(from, to, by = h)` is
+`from + k * h` for k = 0, 1, …, rounded once, which in Julia is
+`[from + k * h for k in 0:n]`: a range such as `from:h:to`, or
+`from .+ (0:n) .* h`, computes its points in extended precision, and some of
+them differ from R's in the last bit (half of `seq(-15, 25, by = 0.05)`'s). A
+table prior or a user's integration design on such a grid then gives a fit
+that differs from R-INLA's by 10⁻¹⁴ to 10⁻¹² posterior standard deviations.
 
 R-INLA's own C takes `exp`, `log`, `log1p`, `expm1` and `pow` from Arm's
 libamath, which the port reproduces in Julia. Its GSL, fmesher and R take
@@ -669,7 +678,7 @@ using IntegratedNestedLaplaceApproximation, INLACompatGPL   # Pkg.add("INLACompa
 | inlabru's operations (in R) | inlabru fits: R's `^` and the C library's functions in the predictors, the marginal and aggregation mappers, forward differences, inlabru's stack and state order, line search and the settings of its INLA runs | the package's linearisation (exact derivatives, Julia's arithmetic), its line search and R-INLA's default settings, with inlabru's stopping rule, within the iteration's tolerance | inlabru's, ported (`INLACompatGPL.Inlabru`) |
 | R's `splinefun`, `spline` (in R) | R-INLA's marginal utilities ([`TabulatedMarginal`](@ref IntegratedNestedLaplaceApproximation.TabulatedMarginal)), the tables of the bym2 and rw2diid PC priors | the package's (FMM's SPLINE and SEVAL, Hyman's filter), to rounding | R's, ported |
 | R's `optimize()` (in R) | inlabru's line search, `inla.mmarginal`, `inla.hpdmarginal`, the mode in the summary of a joint approximation | the package's Brent (netlib's `fmin`), within the tolerance | R's, ported |
-| R's `as.character()` (in R) | the tables of PC priors R-INLA writes for its program | 15 significant digits (0.6%) | R's, ported |
+| R's `as.character()` (in R) | the tables of PC priors R-INLA writes for its program, the points of a `table:` prior ([`TablePrior`](@ref)) | 15 significant digits (0.6%) | R's, ported |
 | R's `fft()` (in R) | rw2diid's φ table (its eigenvalues, in R's complex arithmetic) | the eigenvalues in closed form (rw2diid fits to about 10⁻³ sd) | R's (`fft.c`) |
 | R's `contr.poly` (in R) | the contrasts of ordered factors | the orthonormal polynomials to rounding (R's within 10⁻⁹, fits within 10⁻⁵ sd) | R's (LINPACK's `dqrdc2` on R's reference BLAS), ported, below 23 levels (R's are wrong from there on) |
 
