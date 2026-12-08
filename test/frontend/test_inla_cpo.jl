@@ -152,8 +152,10 @@ end
 
 # R-INLA with the fixes flags those CPOs and keeps their values
 # (fix/138-cpo-regularised-density-bump-unflagged), as INLACompat does, so
-# that refit_cpo replaces them by refits: draft 138's reproducer, its values
-# as printed there (R-INLA flagged the other 54 already).
+# that refit_cpo replaces them by refits: the reproducer of R-INLA bug 138
+# (docs/src/upstream_fixes.md), 60 counts whose six largest R-INLA did not
+# flag (it flagged the other 54), with their CPOs and refits as R-INLA gives
+# them, to three digits.
 @testset "Compact CPOs that the regularisation shapes: INLACompat flags them, as R-INLA with the fixes" begin
     df = DataFrame(y = repeat([0, 0, 1, 0, 3, 0, 7, 0, 0, 12], 6) .+ repeat([0, 1, 0, 2, 0, 0]; inner = 10),
                    x = repeat(0.1:0.1:1.0, 6), obs = 1:60)
