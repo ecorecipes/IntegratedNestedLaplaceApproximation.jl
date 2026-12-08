@@ -589,7 +589,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -616,20 +616,30 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |                         |    full | reduced | poisson | overdispersed |
 |:------------------------|--------:|--------:|--------:|--------------:|
-| log marginal likelihood |       0 |       0 |       0 |       1.1e-06 |
-| fixed effects (sd)      | 3.0e-04 | 1.9e-04 | 4.8e-10 |       3.4e-07 |
-| hyperparameters (sd)    |         |         |         |       3.1e-07 |
+| log marginal likelihood | 1.7e-07 | 1.5e-07 | 1.1e-08 |       1.0e-06 |
+| fixed effects (sd)      | 5.0e-04 | 3.1e-04 | 4.9e-09 |       2.4e-05 |
+| hyperparameters (sd)    |         |         |         |       4.3e-07 |
 
-The differences are tiny. As refits with the official program plus one
-fix show, the fix of the units of the variational Bayes correction of
-the means (van Niekerk and Rue 2024) ([R-INLA bug
-122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
-accounts for those of the fixed effects, up to 3e-4 posterior standard
-deviations in the logistic regressions, and the fix of the skewness
-correction of the hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
-for the marginal likelihood of the model with the observations’ effects;
-the two together account for its last digits.
+The differences are tiny. Refits with the official program plus single
+fixes, and with the forked build before its latest fixes, show which
+fixes explain them:
+
+- the fixes of the variational Bayes correction of the means (van
+  Niekerk and Rue 2024) account for those of the fixed effects, up to
+  5e-4 posterior standard deviations in the logistic regressions: of its
+  units ([R-INLA bug
+  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
+  and of its Newton steps’ matrix, which the official program forms
+  before the iterations and never updates ([R-INLA bug
+  137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated));
+- the fix of the step of the likelihoods’ curvatures ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+  accounts for the last digits of the marginal likelihoods, up to 2e-7;
+- the fix of the skewness correction of the hyperparameters’ standard
+  deviations ([R-INLA bug
+  123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+  accounts for the rest of the marginal likelihood of the model with the
+  observations’ effects, 1e-6.
 
 ## Summary
 

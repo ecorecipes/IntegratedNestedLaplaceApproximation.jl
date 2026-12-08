@@ -419,16 +419,16 @@ fit_overdispersed_compat = inla(@inlaformula(deaths ~ nonwhite_prop + period + f
 comparison_table(fit_overdispersed, fit_overdispersed_compat, "overdispersed")
 ```
 
-`INLACompat()` reproduces the forked build's fits bit for bit, with their
-DIC and WAIC. The official build differs from the forked one by up to
-3e-4 posterior standard deviations, in the fixed effects of the logistic
-regressions, through a fix that the R vignette's section "Official and
-forked R-INLA" names. The default numerics differ from R-INLA by less
-than 1e-3 posterior standard deviations, except in the upper tail of the
-precision of the observations' effects (0.03). Their log marginal
-likelihood of the model with those effects is 0.37 below R-INLA's, as
-R-INLA's estimate includes an offset that depends on its integration
-design (see
+`INLACompat()` reproduces the forked build's fits bit for bit, with
+their DIC and WAIC. The official build differs from the forked one by up
+to 5e-4 posterior standard deviations, in the fixed effects of the
+logistic regressions, through the fixes of the variational Bayes
+correction that the R vignette's section "Official and forked R-INLA"
+names. The default numerics differ from R-INLA by less than 1e-3
+posterior standard deviations, except in the upper tail of the precision
+of the observations' effects (0.03). Their log marginal likelihood of
+the model with those effects is 0.37 below R-INLA's, as R-INLA's
+estimate includes an offset that depends on its integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

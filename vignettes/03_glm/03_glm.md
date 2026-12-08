@@ -197,8 +197,8 @@ fit_full = inla(formula_full, lowbwt; family = Binomial(), contrasts = race, dic
                                                                    3 columns omitted
 
     log marginal likelihood: -144.43591566294864 (integration), -144.43591566294864 (Gaussian)
-    DIC: 221.1738312508959 (effective parameters 8.610290572105697)
-    WAIC: 222.04398526336726 (effective parameters 8.959423703293677)
+    DIC: 221.1738312508961 (effective parameters 8.610290572105782)
+    WAIC: 222.04398526336715 (effective parameters 8.959423703293682)
 
 ## Results
 
@@ -495,7 +495,7 @@ fitted_deaths = sids.expected .* fit_poisson.summary_fitted_values.mean
 sum((sids.deaths .- fitted_deaths) .^ 2 ./ fitted_deaths) / (nrow(sids) - 3)
 ```
 
-    1.6263274249636248
+    1.6263274249636246
 
 about 1.6: the counts vary more than the Poisson allows, as Cressie and
 Chan (1989) found. A random effect for each observation,
@@ -627,13 +627,13 @@ comparison_table(fit_reduced, fit_reduced_compat, "reduced")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 0.1442 (0.9378) | 0.1441 (0.9378) | 0.14406 (0.9378) | 0.1441 (0.9378) |
-| LWT | -0.018 (0.006803) | -0.017999 (0.006803) | -0.017997 (0.006803) | -0.017999 (0.006803) |
+| (Intercept) | 0.1442 (0.9378) | 0.1442 (0.9378) | 0.14406 (0.9378) | 0.1442 (0.9378) |
+| LWT | -0.018 (0.006803) | -0.018 (0.006803) | -0.017997 (0.006803) | -0.018 (0.006803) |
 | RACE2 | 1.369 (0.5214) | 1.369 (0.5214) | 1.3691 (0.5214) | 1.369 (0.5214) |
 | RACE3 | 0.96206 (0.4303) | 0.96206 (0.4303) | 0.96207 (0.4303) | 0.96206 (0.4303) |
 | SMOKE | 1.0753 (0.3925) | 1.0753 (0.3925) | 1.0753 (0.3925) | 1.0753 (0.3925) |
-| HT | 1.9759 (0.6907) | 1.9757 (0.6907) | 1.9758 (0.6907) | 1.9757 (0.6907) |
-| UI | 0.92537 (0.4475) | 0.92539 (0.4475) | 0.92543 (0.4475) | 0.92539 (0.4475) |
+| HT | 1.9759 (0.6907) | 1.9759 (0.6907) | 1.9758 (0.6907) | 1.9759 (0.6907) |
+| UI | 0.92537 (0.4475) | 0.92537 (0.4475) | 0.92543 (0.4475) | 0.92537 (0.4475) |
 | log marginal likelihood | -132.61 | -132.61 | -132.61 | -132.61 |
 
 ``` julia
@@ -647,20 +647,21 @@ comparison_table(fit_overdispersed, fit_overdispersed_compat, "overdispersed")
 |:---|---:|---:|---:|---:|
 | (Intercept) | -0.38374 (0.0839) | -0.38374 (0.0839) | -0.38374 (0.0839) | -0.38374 (0.0839) |
 | nonwhite_prop | 1.1558 (0.188) | 1.1558 (0.188) | 1.1558 (0.188) | 1.1558 (0.188) |
-| period1979-84 | -0.0015335 (0.07128) | -0.0015343 (0.07128) | -0.0015343 (0.07128) | -0.0015343 (0.07128) |
+| period1979-84 | -0.0015335 (0.07128) | -0.001534 (0.07128) | -0.0015343 (0.07128) | -0.001534 (0.07128) |
 | Precision for obs | 15.234 (5.121) | 15.239 (5.117) | 15.239 (5.117) | 15.239 (5.117) |
 | log marginal likelihood | -479.89 | -479.52 | -479.52 | -479.52 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, with
 their DIC and WAIC. The official build differs from the forked one by up
-to 3e-4 posterior standard deviations, in the fixed effects of the
-logistic regressions, through a fix that the R vignette’s section
-“Official and forked R-INLA” names. The default numerics differ from
-R-INLA by less than 1e-3 posterior standard deviations, except in the
-upper tail of the precision of the observations’ effects (0.03). Their
-log marginal likelihood of the model with those effects is 0.37 below
-R-INLA’s, as R-INLA’s estimate includes an offset that depends on its
-integration design (see [numerics and
+to 5e-4 posterior standard deviations, in the fixed effects of the
+logistic regressions, through the fixes of the variational Bayes
+correction that the R vignette’s section “Official and forked R-INLA”
+names. The default numerics differ from R-INLA by less than 1e-3
+posterior standard deviations, except in the upper tail of the precision
+of the observations’ effects (0.03). Their log marginal likelihood of
+the model with those effects is 0.37 below R-INLA’s, as R-INLA’s
+estimate includes an offset that depends on its integration design (see
+[numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
