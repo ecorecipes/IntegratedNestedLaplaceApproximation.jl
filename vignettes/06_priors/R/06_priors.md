@@ -125,7 +125,7 @@ summary(fit)
 ```
 
     Time used:
-        Pre = 1.31, Running = 0.665, Post = 0.0428, Total = 2.02 
+        Pre = 1.36, Running = 0.957, Post = 0.0766, Total = 2.4 
     Fixed effects:
                  mean    sd 0.025quant 0.5quant 0.975quant  mode   kld
     (Intercept) 3.029 0.201       2.62    3.029      3.439 3.029 0.002
@@ -508,7 +508,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 

@@ -241,7 +241,10 @@ $$
 
 With $\lambda = u / \tan(0.99\,\pi/2)$ it also puts probability 0.01 on
 $\sigma_u > u$ [@faraway2020define]. Its log density of $\theta$, with
-the change of variables above, on a grid of $\theta$:
+the change of variables above, on a grid of $\theta$, built as R's
+`seq(-15, 25, by = 0.05)` builds it, from the start and multiples of the
+step, so that its points are those of the R vignette to the last bit
+(the range `-15:0.05:25` rounds 417 of the 801 points differently):
 
 ```{julia}
 λ = u / tan(0.99 * π / 2)
@@ -249,7 +252,7 @@ function half_cauchy(θ)
     σ = exp(-θ / 2)
     return log(2 / (π * λ)) - log1p((σ / λ)^2) - θ / 2 - log(2)
 end
-θ = collect(-15:0.05:25)
+θ = [-15 + 0.05k for k in 0:800]
 fit_cauchy = inla(@inlaformula(nitrogen ~ 1 + f(site, IID(; precision = TablePrior(θ, half_cauchy.(θ))))), reeds)
 summarise(sd_marginal(fit_cauchy))
 ```
@@ -306,18 +309,21 @@ fit_compat = inla(formula, reeds; numerics = INLACompat())
 comparison_table(fit, fit_compat, "default")
 ```
 
-`INLACompat()` reproduces the forked build's results, and the official
-build differs from it by up to $7 \times 10^{-5}$ posterior standard
-deviations; the R vignette's section "Official and forked R-INLA" names
-the fixes behind that. The default numerics agree with R-INLA on the
-means and standard deviations of the hyperparameters to within 0.003
-posterior standard deviations, but give the intercept a posterior
-standard deviation 5% larger, 0.211 against 0.201: the intercept's
-uncertainty grows quickly with that of the site effects, whose posterior
-has a long upper tail, and the two integrate over the hyperparameters
-differently. Their log marginal likelihood is 0.46 higher, as R-INLA's
-estimate includes an offset that depends on its integration design; the
-two Gaussian estimates agree to 0.001 (see
+`INLACompat()` reproduces the forked build's results bit for bit, for
+this model and for the others, the half-Cauchy prior's table included: R
+writes a `table:` prior as text, to 15 significant digits, and
+`INLACompat()` reads the points of a `TablePrior` as R-INLA reads them.
+The official build differs from the forked one by up to
+$7 \times 10^{-5}$ posterior standard deviations; the R vignette's section
+"Official and forked R-INLA" names the fixes behind that. The default
+numerics agree with R-INLA on the means and standard deviations of the
+hyperparameters to within 0.003 posterior standard deviations, but give
+the intercept a posterior standard deviation 5% larger, 0.211 against
+0.201: the intercept's uncertainty grows quickly with that of the site
+effects, whose posterior has a long upper tail, and the two integrate
+over the hyperparameters differently. Their log marginal likelihood is
+0.46 higher, as R-INLA's estimate includes an offset that depends on its
+integration design; the two Gaussian estimates agree to 0.001 (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
