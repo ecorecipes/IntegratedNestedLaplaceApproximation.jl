@@ -161,7 +161,7 @@ fit_nb = last(fits[2])
                                                                    3 columns omitted
 
     log marginal likelihood: -409.88761320126326 (integration), -409.890531467941 (Gaussian)
-    WAIC: 761.7811957848553 (effective parameters 7.879207044628966)
+    WAIC: 761.7811957848553 (effective parameters 7.879207044628969)
 
 ## Results
 
@@ -378,7 +378,7 @@ vcat(fit_nb.summary_hyperpar[:, [:name, :mean, :sd, Symbol("0.5quant")]],
  mlik = mixture.mlik.integration - fit_nb.mlik.integration)
 ```
 
-    (fixed_effects = 5.751206434153509e-8, mlik = -1.099351720768027e-9)
+    (fixed_effects = 5.751206496722603e-8, mlik = -1.099351720768027e-9)
 
 The error is small here: the precision’s posterior is the size’s, the
 fixed effects agree to within 1e-7 posterior standard deviations, and
@@ -511,11 +511,11 @@ comparison_table(fit_gp, fit_gp_compat, "gpoisson")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | -0.36388 (0.4436) | -0.36385 (0.4437) | -0.3627 (0.4415) | -0.36385 (0.4437) |
-| color2 | -0.26224 (0.297) | -0.26223 (0.297) | -0.26183 (0.2964) | -0.26223 (0.297) |
+| (Intercept) | -0.36388 (0.4436) | -0.36384 (0.4437) | -0.3627 (0.4415) | -0.36384 (0.4437) |
+| color2 | -0.26224 (0.297) | -0.26224 (0.297) | -0.26183 (0.2964) | -0.26224 (0.297) |
 | color3 | -0.50853 (0.3427) | -0.50852 (0.3427) | -0.50793 (0.3421) | -0.50852 (0.3427) |
 | color4 | -1.1729 (0.4615) | -1.1729 (0.4615) | -1.1661 (0.4497) | -1.1729 (0.4615) |
-| spine2 | -0.10188 (0.3785) | -0.10189 (0.3786) | -0.10235 (0.3775) | -0.10189 (0.3786) |
+| spine2 | -0.10188 (0.3785) | -0.10188 (0.3786) | -0.10235 (0.3775) | -0.10188 (0.3786) |
 | spine3 | 0.21302 (0.2154) | 0.21302 (0.2154) | 0.21268 (0.2136) | 0.21302 (0.2154) |
 | weight | 0.64288 (0.1201) | 0.64287 (0.1201) | 0.64277 (0.1193) | 0.64287 (0.1201) |
 | Overdispersion for gpoisson | 1.0992 (0.1954) | 1.0993 (0.1954) | 1.1024 (0.196) | 1.0993 (0.1954) |

@@ -172,7 +172,7 @@ summary(fits$`negative binomial`)
 ```
 
     Time used:
-        Pre = 0.377, Running = 0.63, Post = 0.0243, Total = 1.03 
+        Pre = 8.94, Running = 4.65, Post = 2.29, Total = 15.9 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.309 0.576     -1.442   -0.309      0.821 -0.309   0
@@ -289,11 +289,12 @@ about 170 to 185 in WAIC. Among them the generalised Poisson has the
 best marginal likelihood and WAIC, by about 7 to 10 and 10 to 12, while
 by R-INLA’s CPOs the negative binomial, the mixture and the generalised
 Poisson have nearly the same logarithmic score, and the gamma-count a
-worse one. R-INLA flags none of these CPOs, but some are wrong, as the
-Julia vignette’s refits without each observation show: the generalised
-Poisson’s CPO of the 7 satellites of crab 165 is 200 times too small,
-and the gamma-count’s, from probabilities that R-INLA clamps at
-$2^{-23}$, are biased (see [model
+worse one. R-INLA’s official build flags none of these CPOs (its forked
+build flags one, see “Official and forked R-INLA”), but some are wrong,
+as the Julia vignette’s refits without each observation show: the
+generalised Poisson’s CPO of the 7 satellites of crab 165 is 200 times
+too small, and the gamma-count’s, from probabilities that R-INLA clamps
+at $2^{-23}$, are biased (see [model
 criteria](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/inla/#Model-criteria)).
 With the Julia vignette’s refits their logarithmic scores are 376.4 and
 382.3: the generalised Poisson is the best by this criterion too.
@@ -302,10 +303,11 @@ mode its refits keep the observation ([R-INLA bug
 095](https://github.com/ecorecipes/r-inla/tree/fix/095-inla-cpo-compact-mode)).
 The observation-level effect is not comparable on WAIC: each count
 dominates its own effect, so its WAIC conditions on it. Its CPOs,
-computed from the fit to all the data, fail (R-INLA flags 171 of them);
-[vignette 09](../../09_model_criteria/R/09_model_criteria.qmd) explains
-why. Its marginal likelihood, which is valid, is the worst of the
-overdispersed models.
+computed from the fit to all the data, fail (R-INLA’s official build
+flags 171 of them, its forked build all 173); [vignette
+09](../../09_model_criteria/R/09_model_criteria.qmd) explains why. Its
+marginal likelihood, which is valid, is the worst of the overdispersed
+models.
 
 <a href="#fig-frequencies" class="quarto-xref">Figure 1</a> compares the
 numbers of females with each count of satellites with those the Poisson
@@ -535,7 +537,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-8a9f5a1"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -562,33 +564,67 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| poisson | 0 | 1.2e-07 |  |
-| nbinomial | -2.0e-08 | 5.1e-08 | 5.9e-08 |
-| mix | 2.0e-05 | 2.4e-06 | 1.7e-08 |
+| poisson | 5.5e-08 | 6.4e-07 |  |
+| nbinomial | 1.5e-06 | 4.2e-05 | 3.2e-08 |
+| mix | 2.0e-05 | 3.8e-05 | 2.8e-08 |
 | gpoisson | -6.7e-02 | 2.6e-02 | 1.6e-02 |
-| gammacount | 5.4e-07 | 2.0e-05 | 1.7e-06 |
-| iid | -4.3e-08 | 1.6e-07 | 8.9e-09 |
-| mixture_pc7 | -3.7e-04 | 4.5e-05 | 6.2e-07 |
-| nbinomial_weak | 5.6e-08 | 5.8e-08 | 5.8e-08 |
-| salm_poisson | 0 | 1.5e-08 |  |
-| salm_nbinomial | 1.5e-07 | 1.1e-06 | 1.3e-07 |
-| salm_iid | 6.3e-07 | 3.1e-07 | 6.7e-06 |
+| gammacount | 3.8e-06 | 1.6e-04 | 7.6e-07 |
+| iid | -1.2e-07 | 2.5e-04 | 2.8e-08 |
+| mixture_pc7 | -3.7e-04 | 4.5e-05 | 6.3e-07 |
+| nbinomial_weak | 2.3e-06 | 5.2e-05 | 4.3e-08 |
+| salm_poisson | -5.1e-10 | 3.1e-08 |  |
+| salm_nbinomial | -5.2e-05 | 3.8e-05 | 3.4e-05 |
+| salm_iid | -2.0e-07 | 3.4e-07 | 1.5e-05 |
 
 The differences are small but for the generalised Poisson, up to 0.026
 posterior standard deviations and 0.07 in the log marginal likelihood.
-As refits with the official program plus one fix show, they come from a
-portability bug of R-INLA’s official macOS build ([R-INLA bug
-054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
-with the default `cmin = -Inf` it takes the adaptive step of the
-likelihood’s finite differences that other builds take only for
-`cmin = Inf`. That fix alone reproduces the forked build’s generalised
-Poisson, gamma-count and mixture fits to about 1e-6. The remaining
-differences, below 1e-5, come from the fixes of the units of the
-variational Bayes correction of the means ([R-INLA bug
-122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
-and of the skewness correction of the hyperparameters’ standard
-deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+Fits with the official program plus single fixes, and with the forked
+build before its latest fixes, show which fixes explain them:
+
+- a portability bug of R-INLA’s official macOS build ([R-INLA bug
+  054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
+  with the default `cmin = -Inf` it takes the adaptive step of the
+  likelihood’s finite differences that other builds take only for
+  `cmin = Inf`. It accounts for the differences of the generalised
+  Poisson, and for those of the mixtures’ log marginal likelihoods, up
+  to $4 \times 10^{-4}$;
+- the fixes of the variational Bayes correction of the means, of its
+  units ([R-INLA bug
+  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+  and of its Newton steps’ matrix, which the official program forms
+  before the iterations and never updates ([R-INLA bug
+  137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+  account for those of the other models’ fixed effects, up to
+  $2.5 \times 10^{-4}$ posterior standard deviations;
+- the fixes of the step of the likelihoods’ curvatures ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+  and of the skewness correction of the hyperparameters’ standard
+  deviations ([R-INLA bug
+  123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+  account for the rest, below $4 \times 10^{-5}$ posterior standard
+  deviations in the hyperparameters and $6 \times 10^{-5}$ in the log
+  marginal likelihoods.
+
+The forked build also flags the CPOs whose leave-one-out density the
+regularisation of its division by the likelihood shapes ([R-INLA bug
+138](https://github.com/ecorecipes/r-inla/tree/fix/138-cpo-regularised-density-bump-unflagged)),
+and keeps their values. The numbers of CPO failures of the two builds:
+
+``` r
+crab_fits <- c("poisson", "nbinomial", "mix", "gpoisson", "gammacount", "iid")
+sapply(crab_fits, function(k) {
+    c(official = sum(official_fits[[k]]$cpo$failure > 0), forked = sum(forked$fits[[k]]$cpo$failure > 0))
+})
+```
+
+             poisson nbinomial mix gpoisson gammacount iid
+    official       0         0   0        0          0 171
+    forked         0         0   0        1          0 173
+
+The forked build flags the generalised Poisson’s CPO of crab 165, 200
+times too small, and all those of the observation-level effect. It does
+not flag the gamma-count’s, whose bias comes from the clamped
+probabilities rather than from the division.
 
 ## Summary
 
