@@ -415,7 +415,7 @@ fit_quadratic.summary_fixed[:, columns]
 (additive = fit_gam.waic.waic, quadratic = fit_quadratic.waic.waic)
 ```
 
-    (additive = 66.40772156826318, quadratic = 65.99523397842827)
+    (additive = 66.40772156826634, quadratic = 65.99523397842829)
 
 The two models fit about equally well by WAIC: the smooth effect of age
 is close to a quadratic, and with 83 children and 18 cases the data
@@ -478,11 +478,11 @@ comparison_table(fit_quadratic, fit_quadratic_compat, "quadratic")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | -5.6483 (2.038) | -5.6486 (2.038) | -5.6671 (2.038) | -5.6486 (2.038) |
-| StartVert | -0.2276 (0.07084) | -0.22759 (0.07084) | -0.22818 (0.07084) | -0.22759 (0.07084) |
-| NumVert | 0.56042 (0.2191) | 0.56039 (0.2191) | 0.55909 (0.2191) | 0.56039 (0.2191) |
-| Age | 0.10253 (0.03343) | 0.10255 (0.03343) | 0.10359 (0.03343) | 0.10255 (0.03343) |
-| Age2 | -0.00050644 (0.0001831) | -0.00050656 (0.0001831) | -0.0005044 (0.0001831) | -0.00050656 (0.0001831) |
+| (Intercept) | -5.6483 (2.038) | -5.6468 (2.038) | -5.6671 (2.038) | -5.6468 (2.038) |
+| StartVert | -0.2276 (0.07084) | -0.22758 (0.07084) | -0.22818 (0.07084) | -0.22758 (0.07084) |
+| NumVert | 0.56042 (0.2191) | 0.56036 (0.2191) | 0.55909 (0.2191) | 0.56036 (0.2191) |
+| Age | 0.10253 (0.03343) | 0.10249 (0.03343) | 0.10359 (0.03343) | 0.10249 (0.03343) |
+| Age2 | -0.00050644 (0.0001831) | -0.00050621 (0.0001831) | -0.0005044 (0.0001831) | -0.00050621 (0.0001831) |
 | log marginal likelihood | -58.82 | -58.82 | -58.82 | -58.82 |
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, as it
@@ -496,9 +496,17 @@ posterior standard deviations, in the upper tail of the floor size’s
 precision: R-INLA’s search for the mode of the hyperparameters stops
 short of it, where their posterior is flat, and builds their marginals
 around that point, while the default numerics find the mode itself.
-Their log marginal likelihood of the rents model is 2.3 above R-INLA’s,
-whose estimates include an offset that depends on the integration design
-(see [numerics and
+R-INLA ends its search when an iteration improves the log posterior by
+less than `tolerance.f`, 0.002 by default, an absolute amount: here the
+forked build’s search ends 0.065 below the mode in log posterior, with
+the norm of the gradient still 0.99, and `INLACompat()` ends at the same
+point. The likelihood is Gaussian, so this is not noise. In R, a search
+restarted where it ended, `control.inla = list(restart = 3)`, reaches
+the mode, and moves the 0.975 quantile of the floor size’s precision by
+0.47 posterior standard deviations; a smaller `tolerance` comes close to
+it. The default numerics’ log marginal likelihood of the rents model is
+2.3 above R-INLA’s, whose estimates include an offset that depends on
+the integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

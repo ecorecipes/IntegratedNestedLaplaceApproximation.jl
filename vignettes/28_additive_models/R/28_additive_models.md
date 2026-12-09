@@ -182,7 +182,7 @@ summary(fit_munich)
 ```
 
     Time used:
-        Pre = 0.779, Running = 2.9, Post = 0.0734, Total = 3.76 
+        Pre = 3.51, Running = 4.8, Post = 0.115, Total = 8.43 
     Fixed effects:
                       mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     Gute_Wohnlage    0.622 0.109      0.407    0.623      0.836  0.623   0
@@ -488,7 +488,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-8a9f5a1"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -516,10 +516,10 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 |           | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:----------|------------------------:|-------------------:|---------------------:|
 | munich    |                 4.3e-02 |            1.7e-02 |              9.5e-02 |
-| gam       |                -2.6e-07 |            1.2e-07 |              3.2e-06 |
-| quadratic |                       0 |            3.1e-02 |                    — |
+| gam       |                -2.9e-05 |            3.1e-04 |              1.0e-04 |
+| quadratic |                 1.9e-07 |            3.3e-02 |                    — |
 
-Refits with the official program plus one fix name the fixes behind the
+Refits with builds that differ by one fix name the fixes behind the
 differences:
 
 - The rents model’s differences, 0.1 posterior standard deviations in
@@ -548,10 +548,20 @@ differences:
   means (van Niekerk and Rue 2024) ([R-INLA bug
   122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)):
   the squared age, up to 59,049, has a coefficient of tiny variance,
-  whose correction the official build damps.
-- The differences of the logistic additive model, about 3e-6, come from
-  the skewness correction of the hyperparameters’ standard deviations
-  ([R-INLA bug
+  whose correction the official build damps. The fix of the correction’s
+  Newton steps’ matrix, which the official program forms before the
+  iterations and never updates ([R-INLA bug
+  137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+  moves them by a further 2e-3.
+- The logistic additive model differs by up to 3e-4 posterior standard
+  deviations, in its fixed effect, through the same fix of the
+  variational Bayes correction’s matrix (137); its hyperparameters
+  differ by up to 1e-4, and its log marginal likelihood by 3e-5, through
+  the fix of the step of the likelihoods’ curvatures ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise)),
+  which moves the last digits of the search for their mode, and in the
+  last digits through the skewness correction of the hyperparameters’
+  standard deviations ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 
 The two builds’ modes of the rents model’s hyperparameters, on R-INLA’s
@@ -570,6 +580,18 @@ knitr::kable(modes, digits = 4)
 | Log precision for floor_size                |    -0.4471 |    -0.2795 |
 | Log precision for location                  |     1.0751 |     1.0611 |
 | log posterior                               | -5600.6334 | -5600.6921 |
+
+Neither search reaches the mode. R-INLA ends its search when an
+iteration improves the log posterior by less than `tolerance.f`, 0.002
+by default, an absolute amount, which a flat posterior meets far from
+its mode: the forked build’s search ends where the norm of the gradient
+is still 0.99, 0.065 below the mode in log posterior, and the official
+build’s 0.006 below. The likelihood is Gaussian, so this is not noise in
+the log posterior, nor a bug. A search restarted where it ended,
+`control.inla = list(restart = 3)`, or one with a smaller `tolerance`,
+such as `1e-5`, reaches the mode or comes close to it; with
+`restart = 3`, the forked build’s 0.975 quantile of the floor size’s
+precision moves by 0.47 posterior standard deviations.
 
 ## Summary
 
