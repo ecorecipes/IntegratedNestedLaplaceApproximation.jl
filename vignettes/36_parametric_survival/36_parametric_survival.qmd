@@ -358,21 +358,19 @@ fit_compat = inla(formula, larynx; family = weibull, dic = true, waic = true, nu
 comparison_table(fit_weibull, fit_compat, "weibull")
 ```
 
-`INLACompat()` agrees with the forked build to within a few 1e-4
-posterior standard deviations, in $\alpha$: R-INLA chooses a few of its
-routines at start-up by timing them, and for the Weibull models the
-choice changes the last digits of its fits from run to run, by about as
-much. With R-INLA's clock held constant, as in the package's tests,
 `INLACompat()` reproduces the forked build's fits bit for bit, this one
-and the other five, with their DIC and WAIC. The official build differs
-from the forked one in the Weibull models' log marginal likelihoods, by
-$\lambda - \log \lambda \approx 3.39$ for the PC prior on $\alpha$ of
-rate $\lambda = 5$, and in its summaries by up to 0.006 posterior
-standard deviations (in the log-normal model), through fixes that the R
-vignette's section "Official and forked R-INLA" names. The default
-numerics differ in the third digit of the summaries of $\alpha$, whose
-marginal they compute exactly rather than from R-INLA's tables, and
-their log marginal likelihood is 0.1 above R-INLA's (see
+and the other five, with their DIC and WAIC. These renders hold R-INLA's
+clock constant, as the package's tests do: R-INLA chooses a few of its
+routines at start-up by timing them, and for the Weibull models the
+choice changes the last digits of its fits from run to run. The official
+build differs from the forked one in the Weibull models' log marginal
+likelihoods, by $\lambda - \log \lambda \approx 3.39$ for the PC prior
+on $\alpha$ of rate $\lambda = 5$, and in its summaries by up to 0.006
+posterior standard deviations (in the log-normal model), through fixes
+that the R vignette's section "Official and forked R-INLA" names. The
+default numerics differ in the third digit of the summaries of $\alpha$,
+whose marginal they compute exactly rather than from R-INLA's tables,
+and their log marginal likelihood is 0.1 above R-INLA's (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

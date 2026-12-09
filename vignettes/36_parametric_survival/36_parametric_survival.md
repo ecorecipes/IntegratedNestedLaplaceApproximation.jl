@@ -228,7 +228,7 @@ fit_weibull = inla(formula, larynx; family = weibull, dic = true, waic = true)
 
     log marginal likelihood: -164.39020843881588 (integration), -165.4831346770795 (Gaussian)
     DIC: 293.0924209915237 (effective parameters 4.394186158882064)
-    WAIC: 294.6778933928651 (effective parameters 5.547430424110237)
+    WAIC: 294.6778933928651 (effective parameters 5.547430424110258)
 
 ## Results
 
@@ -247,7 +247,7 @@ fit_weibull.summary_fixed
 | 2 | stage2 | 0.115902 | 0.460409 | -0.786458 | 0.115893 | 1.01831 | 0.115874 | 1.2117e-9 |
 | 3 | stage3 | 0.658317 | 0.355243 | -0.0379423 | 0.658315 | 1.35459 | 0.658311 | 8.94131e-11 |
 | 4 | stage4 | 1.6489 | 0.404046 | 0.857814 | 1.64861 | 2.44164 | 1.64801 | 1.51815e-6 |
-| 5 | age | 0.0201645 | 0.0142155 | -0.00769737 | 0.0201645 | 0.0480265 | 0.0201645 | 2.35356e-11 |
+| 5 | age | 0.0201645 | 0.0142155 | -0.00769737 | 0.0201645 | 0.0480265 | 0.0201645 | 2.35407e-11 |
 
 </div>
 
@@ -444,7 +444,7 @@ time_ratio = transform_marginal(b -> exp(-b), fit_aft.marginals_fixed["stage4"])
 summarise(time_ratio)
 ```
 
-    (mean = 0.215701033653191, sd = 0.08907752084467198, quant0_025 = 0.09059529969784755, quant0_25 = 0.1525989233507865, quant0_5 = 0.19969929309581766, quant0_75 = 0.2608273903549556, quant0_975 = 0.43315229368437963)
+    (mean = 0.21570103365319102, sd = 0.08907752084467198, quant0_025 = 0.09059529969784755, quant0_25 = 0.15259892335078654, quant0_5 = 0.19969929309582074, quant0_75 = 0.2608273903549556, quant0_975 = 0.43315229368437963)
 
 R’s survival package fits the same AFT model by maximum likelihood, in
 the $\mu$, $\sigma$ parameterisation (`survreg`); the [R
@@ -528,29 +528,28 @@ comparison_table(fit_weibull, fit_compat, "weibull")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | -3.8947 (1.001) | -3.8947 (1.001) | -3.8947 (1.001) | -3.8947 (1.001) |
-| stage2 | 0.1159 (0.4604) | 0.11589 (0.4604) | 0.1159 (0.4604) | 0.11589 (0.4604) |
+| (Intercept) | -3.8947 (1.001) | -3.8948 (1.001) | -3.8947 (1.001) | -3.8948 (1.001) |
+| stage2 | 0.1159 (0.4604) | 0.11591 (0.4604) | 0.1159 (0.4604) | 0.11591 (0.4604) |
 | stage3 | 0.65832 (0.3552) | 0.65832 (0.3552) | 0.65831 (0.3552) | 0.65832 (0.3552) |
 | stage4 | 1.6489 (0.404) | 1.6489 (0.404) | 1.6489 (0.404) | 1.6489 (0.404) |
 | age | 0.020165 (0.01422) | 0.020164 (0.01422) | 0.020164 (0.01422) | 0.020164 (0.01422) |
-| alpha parameter for weibullsurv | 1.0703 (0.07757) | 1.0706 (0.07719) | 1.0706 (0.07719) | 1.0706 (0.07719) |
+| alpha parameter for weibullsurv | 1.0703 (0.07757) | 1.0706 (0.07723) | 1.0706 (0.07719) | 1.0706 (0.07723) |
 | log marginal likelihood | -164.39 | -164.49 | -161.10 | -164.49 |
 
-`INLACompat()` agrees with the forked build to within a few 1e-4
-posterior standard deviations, in $\alpha$: R-INLA chooses a few of its
-routines at start-up by timing them, and for the Weibull models the
-choice changes the last digits of its fits from run to run, by about as
-much. With R-INLA’s clock held constant, as in the package’s tests,
 `INLACompat()` reproduces the forked build’s fits bit for bit, this one
-and the other five, with their DIC and WAIC. The official build differs
-from the forked one in the Weibull models’ log marginal likelihoods, by
-$\lambda - \log \lambda \approx 3.39$ for the PC prior on $\alpha$ of
-rate $\lambda = 5$, and in its summaries by up to 0.006 posterior
-standard deviations (in the log-normal model), through fixes that the R
-vignette’s section “Official and forked R-INLA” names. The default
-numerics differ in the third digit of the summaries of $\alpha$, whose
-marginal they compute exactly rather than from R-INLA’s tables, and
-their log marginal likelihood is 0.1 above R-INLA’s (see [numerics and
+and the other five, with their DIC and WAIC. These renders hold R-INLA’s
+clock constant, as the package’s tests do: R-INLA chooses a few of its
+routines at start-up by timing them, and for the Weibull models the
+choice changes the last digits of its fits from run to run. The official
+build differs from the forked one in the Weibull models’ log marginal
+likelihoods, by $\lambda - \log \lambda \approx 3.39$ for the PC prior
+on $\alpha$ of rate $\lambda = 5$, and in its summaries by up to 0.006
+posterior standard deviations (in the log-normal model), through fixes
+that the R vignette’s section “Official and forked R-INLA” names. The
+default numerics differ in the third digit of the summaries of $\alpha$,
+whose marginal they compute exactly rather than from R-INLA’s tables,
+and their log marginal likelihood is 0.1 above R-INLA’s (see [numerics
+and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

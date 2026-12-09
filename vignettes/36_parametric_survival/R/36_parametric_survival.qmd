@@ -438,8 +438,8 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
              align = "r")
 ```
 
-Seven fixes explain them, as refits with the official program plus one
-fix, and with earlier forks, show:
+Nine fixes explain them, as refits with builds that differ by one fix
+show:
 
 * The log marginal likelihoods of the two Weibull models are higher by
   $\lambda - \log \lambda \approx 3.39$, for the PC prior's rate
@@ -457,22 +457,32 @@ fix, and with earlier forks, show:
   lose digits where the survival function is small
   ([R-INLA bug 126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss));
   the forked build takes them from the log survival function.
-* The other models' fixed effects differ by up to 4e-5 posterior
-  standard deviations, mostly because R-INLA's variational Bayes
-  correction of the means [@vanniekerk2024low] adds `FLT_EPSILON` to its
-  matrix in the units of the nodes' variances
-  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+* The other models' fixed effects differ by up to 1e-4 posterior
+  standard deviations, through R-INLA's variational Bayes correction of
+  the means [@vanniekerk2024low]: of its units
+  ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
+  and of its Newton steps' matrix, which the official program forms
+  before the iterations and never updates
+  ([R-INLA bug 137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)).
 * The log-logistic model's hyperparameter differs in the last digits,
   through the skewness correction of its standard deviation
   ([R-INLA bug 123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 * The hyperparameters of the Weibull and Gompertz models differ by up to
-  3e-4 posterior standard deviations, through the last digits of R-INLA's
-  search for the mode. R-INLA chooses a few of its routines at start-up
-  by timing them, and for these models the choice changes the last digits
-  of the mode, in both builds; with R-INLA's clock held constant, as in
-  these renders, fixes 029 and 126 account for those of the Weibull
-  models, and for the Gompertz model a portability bug of the official
-  macOS build
+  6e-4 posterior standard deviations, and their log marginal likelihoods
+  by up to 9e-4 besides the constant above, through the last digits of
+  R-INLA's search for the mode. R-INLA chooses a few of its routines at
+  start-up by timing them, and for these models the choice changes the
+  last digits of the mode, in both builds. With R-INLA's clock held
+  constant, as in these renders, the forked build's step for the
+  likelihoods' curvatures moves them by up to 5e-4 posterior standard
+  deviations and 8e-4 in the log marginal likelihood: the official build
+  takes five-point differences with a step of $10^{-4}$, which multiply
+  the rounding of the log-likelihood's terms by $5 \times 10^8$, and the
+  forked build a step of $10^{-3}$
+  ([R-INLA bug 136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise)).
+  Fixes 029 and 126 account for the rest of the Weibull models'
+  differences, up to 3e-4, and for the Gompertz model's, 1e-4, a
+  portability bug of the official macOS build
   ([R-INLA bug 054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
   with the default `cmin = -Inf` it takes the adaptive step of the
   likelihood's finite differences that other builds take only for

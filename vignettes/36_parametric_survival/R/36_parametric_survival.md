@@ -209,7 +209,7 @@ summary(fit_weibull)
 ```
 
     Time used:
-        Pre = 0.996, Running = 0.591, Post = 0.0488, Total = 1.64 
+        Pre = 4.65, Running = 2.93, Post = 0.252, Total = 7.83 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -3.895 1.001     -5.860   -3.894     -1.933 -3.894   0
@@ -556,7 +556,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -583,12 +583,12 @@ knitr::kable(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", spr
 
 |  | exponential | weibull | lognormal | loglogistic | gompertz | weibull_aft |
 |:---|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | -5.4e-08 | 3.4e+00 | 4.6e-03 | -6.6e-07 | -7.0e-05 | 3.4e+00 |
-| fixed effects (sd) | 2.3e-05 | 2.3e-05 | 6.3e-03 | 1.1e-05 | 4.4e-05 | 2.5e-05 |
-| hyperparameters (sd) | — | 4.4e-05 | 2.4e-03 | 1.6e-08 | 1.1e-04 | 2.6e-04 |
+| log marginal likelihood | 9.6e-08 | 3.4e+00 | 4.6e-03 | -1.3e-07 | -4.0e-05 | 3.4e+00 |
+| fixed effects (sd) | 5.2e-05 | 6.4e-05 | 6.3e-03 | 9.8e-05 | 6.0e-05 | 5.2e-05 |
+| hyperparameters (sd) | — | 5.5e-04 | 2.4e-03 | 1.7e-08 | 6.4e-05 | 1.4e-05 |
 
-Seven fixes explain them, as refits with the official program plus one
-fix, and with earlier forks, show:
+Nine fixes explain them, as refits with builds that differ by one fix
+show:
 
 - The log marginal likelihoods of the two Weibull models are higher by
   $\lambda - \log \lambda \approx 3.39$, for the PC prior’s rate
@@ -606,22 +606,32 @@ fix, and with earlier forks, show:
   lose digits where the survival function is small ([R-INLA bug
   126](https://github.com/ecorecipes/r-inla/tree/fix/126-survival-truncation-precision-loss));
   the forked build takes them from the log survival function.
-- The other models’ fixed effects differ by up to 4e-5 posterior
-  standard deviations, mostly because R-INLA’s variational Bayes
-  correction of the means (van Niekerk and Rue 2024) adds `FLT_EPSILON`
-  to its matrix in the units of the nodes’ variances ([R-INLA bug
-  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)).
+- The other models’ fixed effects differ by up to 1e-4 posterior
+  standard deviations, through R-INLA’s variational Bayes correction of
+  the means (van Niekerk and Rue 2024): of its units ([R-INLA bug
+  122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
+  and of its Newton steps’ matrix, which the official program forms
+  before the iterations and never updates ([R-INLA bug
+  137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)).
 - The log-logistic model’s hyperparameter differs in the last digits,
   through the skewness correction of its standard deviation ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
 - The hyperparameters of the Weibull and Gompertz models differ by up to
-  3e-4 posterior standard deviations, through the last digits of
+  6e-4 posterior standard deviations, and their log marginal likelihoods
+  by up to 9e-4 besides the constant above, through the last digits of
   R-INLA’s search for the mode. R-INLA chooses a few of its routines at
   start-up by timing them, and for these models the choice changes the
-  last digits of the mode, in both builds; with R-INLA’s clock held
-  constant, as in these renders, fixes 029 and 126 account for those of
-  the Weibull models, and for the Gompertz model a portability bug of
-  the official macOS build ([R-INLA bug
+  last digits of the mode, in both builds. With R-INLA’s clock held
+  constant, as in these renders, the forked build’s step for the
+  likelihoods’ curvatures moves them by up to 5e-4 posterior standard
+  deviations and 8e-4 in the log marginal likelihood: the official build
+  takes five-point differences with a step of $10^{-4}$, which multiply
+  the rounding of the log-likelihood’s terms by $5 \times 10^8$, and the
+  forked build a step of $10^{-3}$ ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise)).
+  Fixes 029 and 126 account for the rest of the Weibull models’
+  differences, up to 3e-4, and for the Gompertz model’s, 1e-4, a
+  portability bug of the official macOS build ([R-INLA bug
   054](https://github.com/ecorecipes/r-inla/tree/fix/054-cmin-inf-platform-dependent)):
   with the default `cmin = -Inf` it takes the adaptive step of the
   likelihood’s finite differences that other builds take only for
