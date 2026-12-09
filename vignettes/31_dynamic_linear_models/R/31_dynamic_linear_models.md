@@ -149,7 +149,7 @@ summary(fit_level)
 ```
 
     Time used:
-        Pre = 0.602, Running = 0.576, Post = 0.0233, Total = 1.2 
+        Pre = 0.969, Running = 1.22, Post = 0.0497, Total = 2.24 
     Random effects:
       Name    Model
         t RW1 model
@@ -464,7 +464,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
