@@ -410,9 +410,10 @@ baselines.
 The two RW1 baselines agree. The RW2’s precision is large: its posterior
 keeps the log baseline close to a straight line, a hazard that falls
 steadily, and further at the end, where few patients remain at risk. For
-the RW2 model, R-INLA warns on the console that the iterations of its
-variational Bayes correction of the means diverge, and leaves the
-correction out.
+the RW2 model, R-INLA’s official build warns on the console that the
+iterations of its variational Bayes correction of the means diverge, and
+leaves the correction out where they do; the forked build’s correction
+converges (see “Official and forked R-INLA” below).
 
 ## Stratified baselines
 
@@ -756,7 +757,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-8a9f5a1"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -780,20 +781,32 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |  | cox | rw2 | rw1_50 | strata | tv | loglogistic | weibull |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| log marginal likelihood | -9.0e-08 | 7.2e-08 | 7.2e-08 | -2.0e-08 | 2.8e+00 | 3.3e-08 | 3.4e+00 |
-| DIC | 1.5e-05 |  |  | -2.5e-06 | -5.6e+00 | 5.4e-09 | 3.9e-06 |
-| fixed effects (sd) | 3.7e-05 | 3.4e-05 | 3.9e-05 | 7.3e-05 | 3.3e-03 | 2.4e-08 | 2.9e-06 |
-| hyperparameters (sd) | 7.2e-07 | 2.1e-07 | 3.8e-07 | 1.8e-07 | 8.4e-03 | 2.7e-09 | 1.9e-09 |
+| log marginal likelihood | -4.5e-05 | 3.2e-05 | -1.3e-05 | 5.3e-06 | 2.8e+00 | 1.2e-07 | 3.4e+00 |
+| DIC | -1.1e-05 |  |  | -6.1e-05 | -5.6e+00 | 4.5e-07 | 4.2e-06 |
+| fixed effects (sd) | 7.9e-05 | 1.2e-04 | 8.1e-05 | 1.0e-04 | 3.3e-03 | 2.9e-07 | 3.0e-06 |
+| hyperparameters (sd) | 1.3e-04 | 8.9e-04 | 1.1e-04 | 8.3e-08 | 8.2e-03 | 4.7e-09 | 3.0e-09 |
 
-Most fits differ only in their last digits, as refits with the official
-program plus one fix, and with earlier forks, show: the fixed effects
-through the fix of the units of the variational Bayes correction of the
-means (van Niekerk and Rue 2024) ([R-INLA bug
-122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units)),
-and the log marginal likelihoods through the fix of the skewness
-correction of the hyperparameters’ standard deviations ([R-INLA bug
-123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
-Three fixes account for the rest:
+Most fits differ only in their last digits, as refits with builds that
+differ by one fix show. The fixes of R-INLA’s variational Bayes
+correction of the means (van Niekerk and Rue 2024), of its units
+([R-INLA bug
+122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
+and of its Newton steps’ matrix, which the official program forms before
+the iterations and never updates ([R-INLA bug
+137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+move the fixed effects by up to 1.2e-4 posterior standard deviations;
+with the second, the correction of the RW2 model converges, where the
+official build abandons it. The fix of the step of the likelihoods’
+curvatures ([R-INLA bug
+136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+moves the last digits of the search for the mode of the hyperparameters,
+and with them the precision of the Cox models’ baseline hazard by up to
+9e-4 posterior standard deviations, and their log marginal likelihoods
+by up to 5e-5. The fix of the skewness correction of the
+hyperparameters’ standard deviations ([R-INLA bug
+123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start))
+moves the log marginal likelihoods in their last digits. Three fixes
+account for the rest:
 
 - The model of the split follow-up differs by up to 8e-3 posterior
   standard deviations, its log marginal likelihood by 2.8 and its DIC by
