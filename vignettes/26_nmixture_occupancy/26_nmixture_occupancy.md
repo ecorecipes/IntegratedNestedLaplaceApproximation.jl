@@ -204,8 +204,8 @@ fit_nb = inla(@inlaformula(Y ~ 1 + x1 + x4), sim_data; family = nmixnb, control_
                                                                    3 columns omitted
 
     log marginal likelihood: -3940.517299298153 (integration), -3940.522053232364 (Gaussian)
-    DIC: 7828.6107224657335 (effective parameters 7.990141035004854)
-    WAIC: 7829.184290230306 (effective parameters 8.441143860960564)
+    DIC: 7828.61072246573 (effective parameters 7.990141035002125)
+    WAIC: 7829.184290230308 (effective parameters 8.441143860961132)
 
 ## Results
 
@@ -534,17 +534,16 @@ comparison_table(fit_occupancy, fit_occupancy_compat, "occupancy")
 
 `INLACompat()` reproduces the forked build’s fits bit for bit, as it
 does for the vignette’s other three models. The official build’s
-N-mixture fits differ from the forked build’s by up to
-$8 \times 10^{-2}$ posterior standard deviations, here most visibly in
-the standard deviations of the detection coefficients, through a
-portability bug of its macOS build and a failure of R-INLA’s Newton
-iterations that the R vignette’s section “Official and forked R-INLA”
-describes; its occupancy fit differs by less than $10^{-6}$. The default
-numerics differ from R-INLA by up to $9 \times 10^{-2}$ posterior
-standard deviations, in the tails of the mallards’ model, and their log
-marginal likelihoods are 3.1 and 1.3 above R-INLA’s, whose estimates
-include an offset that depends on the integration design (see [numerics
-and
+N-mixture fits differ from the forked build’s by up to $8 \times
+10^{-2}$ posterior standard deviations, here most visibly in the
+standard deviations of the detection coefficients, through a portability
+bug of its macOS build and a failure of R-INLA’s Newton iterations that
+the R vignette’s section “Official and forked R-INLA” describes; its
+occupancy fit differs by less than $10^{-5}$. The default numerics
+differ from R-INLA by up to 0.1 posterior standard deviations, in the
+tails of the mallards’ model, and their log marginal likelihoods are 3.1
+and 1.3 above R-INLA’s, whose estimates include an offset that depends
+on the integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

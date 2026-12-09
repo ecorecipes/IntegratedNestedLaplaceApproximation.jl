@@ -198,7 +198,7 @@ summary(fit_nb)
 ```
 
     Time used:
-        Pre = 0.959, Running = 10.7, Post = 0.0461, Total = 11.7 
+        Pre = 1.16, Running = 11.7, Post = 0.101, Total = 13 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  1.033 0.057      0.920    1.033      1.143  1.033   0
@@ -386,7 +386,7 @@ summary(fit_mallard)
 ```
 
     Time used:
-        Pre = 0.468, Running = 5.87, Post = 0.0385, Total = 6.37 
+        Pre = 0.656, Running = 6.57, Post = 0.0415, Total = 7.27 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -0.522 0.407     -1.351   -0.510      0.245 -0.508   0
@@ -446,7 +446,7 @@ summary(fit_occupancy)
 ```
 
     Time used:
-        Pre = 0.482, Running = 0.643, Post = 0.0244, Total = 1.15 
+        Pre = 0.646, Running = 0.778, Post = 0.0267, Total = 1.45 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept) -2.173 0.286     -2.733   -2.173     -1.610 -2.173   0
@@ -562,7 +562,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -590,10 +590,10 @@ knitr::kable(t(ifelse(is.na(differences), "—", ifelse(differences == 0, "0", s
 |           | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:----------|------------------------:|-------------------:|---------------------:|
 | nmixnb    |                -6.8e-02 |            2.3e-02 |              6.5e-03 |
-| glm       |                -2.9e-08 |            6.3e-09 |              1.8e-08 |
+| glm       |                 2.0e-07 |            2.0e-08 |              1.5e-08 |
 | nmix      |                -1.1e-01 |            3.8e-02 |              1.6e-02 |
 | mallard   |                -2.9e-01 |            7.8e-02 |              2.3e-02 |
-| occupancy |                 1.8e-07 |            1.3e-07 |              9.8e-07 |
+| occupancy |                 1.7e-07 |            3.7e-06 |              5.0e-06 |
 
 The N-mixture models differ by up to 8e-2 posterior standard deviations,
 and their log marginal likelihoods by up to 0.3. Refits with the
@@ -619,7 +619,15 @@ and of the units of the variational Bayes correction of the means (van
 Niekerk and Rue 2024) ([R-INLA bug
 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
 account for those of the regression of the counts and of the occupancy
-model.
+model. The forked build’s latest fixes, of the step of the likelihoods’
+curvatures ([R-INLA bug
+136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+and of the variational Bayes correction’s Newton steps’ matrix ([R-INLA
+bug
+137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+move its fits by up to 2e-3 posterior standard deviations, in the fixed
+effects of the mallards’ model, and its log marginal likelihoods by up
+to 2.4e-5.
 
 ## Summary
 

@@ -342,16 +342,16 @@ comparison_table(fit_occupancy, fit_occupancy_compat, "occupancy")
 
 `INLACompat()` reproduces the forked build's fits bit for bit, as it
 does for the vignette's other three models. The official build's
-N-mixture fits differ from the forked build's by up to
-$8 \times 10^{-2}$ posterior standard deviations, here most visibly in
-the standard deviations of the detection coefficients, through a
-portability bug of its macOS build and a failure of R-INLA's Newton
-iterations that the R vignette's section "Official and forked R-INLA"
-describes; its occupancy fit differs by less than $10^{-6}$. The default
-numerics differ from R-INLA by up to $9 \times 10^{-2}$ posterior
-standard deviations, in the tails of the mallards' model, and their log
-marginal likelihoods are 3.1 and 1.3 above R-INLA's, whose estimates
-include an offset that depends on the integration design (see
+N-mixture fits differ from the forked build's by up to $8 \times
+10^{-2}$ posterior standard deviations, here most visibly in the
+standard deviations of the detection coefficients, through a portability
+bug of its macOS build and a failure of R-INLA's Newton iterations that
+the R vignette's section "Official and forked R-INLA" describes; its
+occupancy fit differs by less than $10^{-5}$. The default numerics
+differ from R-INLA by up to 0.1 posterior standard deviations, in the
+tails of the mallards' model, and their log marginal likelihoods are 3.1
+and 1.3 above R-INLA's, whose estimates include an offset that depends
+on the integration design (see
 [numerics and parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary
