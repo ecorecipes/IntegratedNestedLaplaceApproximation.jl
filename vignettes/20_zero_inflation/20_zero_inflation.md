@@ -181,7 +181,7 @@ fit_zinb = last(fits[7])
                                                                    3 columns omitted
 
     log marginal likelihood: -1605.4439831572015 (integration), -1605.4680212293508 (Gaussian)
-    WAIC: 3138.1937388206334 (effective parameters 7.457027792500806)
+    WAIC: 3138.1937388206334 (effective parameters 7.457027792500854)
 
 ## Results
 

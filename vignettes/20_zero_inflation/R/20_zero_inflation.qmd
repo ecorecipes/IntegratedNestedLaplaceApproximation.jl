@@ -391,7 +391,13 @@ of the means
 ([R-INLA bug 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
 accounts for the differences of the Poisson and zero-truncated Poisson
 fits, up to 1.5e-4 posterior standard deviations in their fixed
-effects.
+effects. The forked build's latest fixes, of the step of the
+likelihoods' curvatures
+([R-INLA bug 136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+and of the variational Bayes correction's Newton steps' matrix
+([R-INLA bug 137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+move its fits by less than 1e-5 posterior standard deviations, and its
+log marginal likelihoods by less than 1e-6.
 
 ## Summary
 

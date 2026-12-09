@@ -164,7 +164,7 @@ summary(fits$ZINB1)
 ```
 
     Time used:
-        Pre = 0.512, Running = 1.22, Post = 0.0299, Total = 1.76 
+        Pre = 0.706, Running = 1.78, Post = 0.0513, Total = 2.54 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  0.277 0.139      0.004    0.277      0.550  0.277   0
@@ -502,7 +502,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-0a32e95"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -529,16 +529,16 @@ knitr::kable(ifelse(is.na(differences), "", ifelse(differences == 0, "0", sprint
 
 |  | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:---|---:|---:|---:|
-| poisson | 0 | 1.5e-04 |  |
-| nbinomial | 2.0e-07 | 4.1e-06 | 1.2e-08 |
-| zip0 | 7.4e-08 | 1.4e-04 | 6.4e-09 |
+| poisson | 4.1e-08 | 1.5e-04 |  |
+| nbinomial | 2.2e-07 | 4.2e-06 | 7.7e-09 |
+| zip0 | 1.1e-07 | 1.4e-04 | 1.4e-09 |
 | zip1 | -4.6e-02 | 9.0e-03 | 9.7e-03 |
 | zip2 | -1.1e-03 | 3.0e-04 | 9.3e-05 |
-| zinb0 | 1.9e-08 | 2.5e-06 | 2.1e-07 |
+| zinb0 | 1.5e-07 | 2.7e-06 | 6.4e-07 |
 | zinb1 | -1.1e-04 | 4.2e-05 | 3.5e-04 |
-| zinb2 | 2.2e-07 | 1.5e-06 | 1.4e-06 |
-| hurdle_zero | 0 | 1.5e-06 |  |
-| hurdle_count | 0 | 1.4e-04 |  |
+| zinb2 | 2.2e-07 | 1.7e-06 | 1.4e-06 |
+| hurdle_zero | 1.4e-07 | 3.1e-06 |  |
+| hurdle_count | 3.9e-08 | 1.4e-04 |  |
 | zero_poisson | -5.2e-02 | 1.2e-02 | 1.2e-02 |
 
 The differences are small: up to 0.012 posterior standard deviations and
@@ -554,6 +554,14 @@ of the means ([R-INLA bug
 122](https://github.com/ecorecipes/r-inla/tree/fix/122-vb-mean-correction-units))
 accounts for the differences of the Poisson and zero-truncated Poisson
 fits, up to 1.5e-4 posterior standard deviations in their fixed effects.
+The forked build’s latest fixes, of the step of the likelihoods’
+curvatures ([R-INLA bug
+136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise))
+and of the variational Bayes correction’s Newton steps’ matrix ([R-INLA
+bug
+137](https://github.com/ecorecipes/r-inla/tree/fix/137-vb-mean-correction-hessian-never-updated)),
+move its fits by less than 1e-5 posterior standard deviations, and its
+log marginal likelihoods by less than 1e-6.
 
 ## Summary
 
