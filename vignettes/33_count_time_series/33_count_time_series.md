@@ -174,8 +174,8 @@ fit_poisson = inla(level_rw1, bikes; family = Poisson(), control_predictor = (li
                                                                    2 columns omitted
 
     log marginal likelihood: -6232.229610615401 (integration), -6232.206487443705 (Gaussian)
-    DIC: 8726.944716948503 (effective parameters 658.6207281745164)
-    WAIC: 8823.439416149458 (effective parameters 471.4569745440422)
+    DIC: 8726.94471694863 (effective parameters 658.6207281746483)
+    WAIC: 8823.439416149467 (effective parameters 471.4569745440479)
 
 ## Results
 
@@ -225,7 +225,7 @@ fit_poisson.summary_hyperpar
 (effective_parameters = fit_poisson.dic.p_eff, counts = n - length(test))
 ```
 
-    (effective_parameters = 658.6207281745164, counts = 724)
+    (effective_parameters = 658.6207281746483, counts = 724)
 
 The level’s posterior precision is about 12.7, so that from one day to
 the next it moves with a standard deviation of about
@@ -725,16 +725,16 @@ comparison_table(fit_negbin, fit_negbin_compat, "negbin")
 
 |  | Julia | Julia, `INLACompat()` | R-INLA, official | R-INLA, forked |
 |:---|---:|---:|---:|---:|
-| (Intercept) | 8.2059 (0.07956) | 8.206 (0.07956) | 8.2059 (0.07956) | 8.206 (0.07956) |
-| temperature | 0.029173 (0.00324) | 0.029174 (0.00324) | 0.029165 (0.00324) | 0.029174 (0.00324) |
-| humidity | -0.0045977 (0.0009085) | -0.0045979 (0.0009085) | -0.0046251 (0.0009088) | -0.0045979 (0.0009085) |
+| (Intercept) | 8.2059 (0.07956) | 8.206 (0.07957) | 8.2059 (0.07956) | 8.206 (0.07957) |
+| temperature | 0.029173 (0.00324) | 0.029173 (0.00324) | 0.029165 (0.00324) | 0.029173 (0.00324) |
+| humidity | -0.0045977 (0.0009085) | -0.0045978 (0.0009085) | -0.0046251 (0.0009088) | -0.0045978 (0.0009085) |
 | wind | -0.01156 (0.001804) | -0.01156 (0.001804) | -0.011566 (0.001804) | -0.01156 (0.001804) |
 | mist | -0.076833 (0.02241) | -0.076832 (0.02241) | -0.076833 (0.02241) | -0.076832 (0.02241) |
 | rain | -0.68192 (0.06014) | -0.68192 (0.06014) | -0.68192 (0.06014) | -0.68192 (0.06014) |
-| holiday | -0.16773 (0.05302) | -0.16772 (0.05302) | -0.16772 (0.05302) | -0.16772 (0.05302) |
+| holiday | -0.16773 (0.05302) | -0.16773 (0.05302) | -0.16772 (0.05302) | -0.16773 (0.05302) |
 | size for the nbinomial observations (1/overdispersion) | 22.222 (1.384) | 22.223 (1.384) | 22.223 (1.384) | 22.223 (1.384) |
-| Precision for t | 780.64 (251.7) | 780.81 (251.9) | 780.82 (251.9) | 780.81 (251.9) |
-| Precision for day | 58498 (3.012e+04) | 58472 (3.013e+04) | 58472 (3.013e+04) | 58472 (3.013e+04) |
+| Precision for t | 780.64 (251.7) | 780.83 (252.1) | 780.82 (251.9) | 780.83 (252.1) |
+| Precision for day | 58498 (3.012e+04) | 58548 (3.025e+04) | 58472 (3.013e+04) | 58548 (3.025e+04) |
 | log marginal likelihood | -6064.76 | -6066.06 | -6066.06 | -6066.06 |
 
 `INLACompat()` reproduces the forked build’s fit bit for bit, as it does
@@ -743,11 +743,13 @@ official build differs from the forked one through fixes that the R
 vignette’s section “Official and forked R-INLA” names: the units of its
 variational Bayes correction of the means move the coefficient of
 humidity by 3e-2 posterior standard deviations, and the forecasts by 8
-to 19 rentals a day. The default numerics agree with R-INLA to within
-2e-2 posterior standard deviations here, and 0.1 in the AR(1) level’s
-$\rho$; their log marginal likelihoods are 1.3 above R-INLA’s here, and
-0.4 to 2.2 in the other models, as R-INLA’s estimates include an offset
-that depends on the integration design (see [numerics and
+to 19 rentals a day, and the step of its likelihoods’ curvatures the
+hyperparameters by up to 4e-3. The default numerics agree with R-INLA to
+within 3e-2 posterior standard deviations here, in the upper tail of the
+precision of the day effect, and 0.1 in the AR(1) level’s $\rho$; their
+log marginal likelihoods are 1.3 above R-INLA’s here, and 0.4 to 2.2 in
+the other models, as R-INLA’s estimates include an offset that depends
+on the integration design (see [numerics and
 parity](https://ecorecipes.github.io/IntegratedNestedLaplaceApproximation.jl/stable/guide/numerics/)).
 
 ## Summary

@@ -172,7 +172,7 @@ summary(fit_poisson)
 ```
 
     Time used:
-        Pre = 20, Running = 5.75, Post = 1.15, Total = 26.9 
+        Pre = 5.49, Running = 3.71, Post = 0.623, Total = 9.82 
     Fixed effects:
                   mean    sd 0.025quant 0.5quant 0.975quant   mode kld
     (Intercept)  8.156 0.103      7.955    8.156      8.358  8.156   0
@@ -339,10 +339,11 @@ count given the latent field, here the level of its day, which in the
 Poisson model is fitted to that count; with an effective parameter for
 nearly every count, they do not penalise the model enough for it (Millar
 2009). The same makes the Poisson model’s CPOs, which R-INLA computes
-from the fit to all the data, far too large, though it flags none of
-them. Refits without a count, as `inla.cpo()` makes them (here by hand,
-for three days, in R-INLA’s classic mode; see the model criteria
-vignette), give CPOs six to twenty times smaller:
+from the fit to all the data, far too large, though its official build
+flags none of them (its forked build flags them; see “Official and
+forked R-INLA”). Refits without a count, as `inla.cpo()` makes them
+(here by hand, for three days, in R-INLA’s classic mode; see the model
+criteria vignette), give CPOs six to twenty times smaller:
 
 ``` r
 days <- c(448, 185, 98)
@@ -771,7 +772,7 @@ str(forked$build)
 
     List of 4
      $ INLA   : chr "26.11.21"
-     $ program: chr "26.11.21+fixes-8a9f5a1"
+     $ program: chr "26.11.21+fixes-53cccf2"
      $ fmesher: chr "ecorecipes/fmesher reference 9802ca5d (fixes 213917a1 without the fixes for 006 and 016), on upstream devel e943e57a8"
      $ inlabru: chr "ecorecipes/inlabru fixes 6dcd38b1, on upstream devel 33256cd4f (reinstalled 2026-12-02 for fix 019)"
 
@@ -796,10 +797,10 @@ knitr::kable(t(ifelse(differences == 0, "0", sprintf("%.1e", differences))), ali
 
 |         | log marginal likelihood | fixed effects (sd) | hyperparameters (sd) |
 |:--------|------------------------:|-------------------:|---------------------:|
-| poisson |                 1.8e-07 |            1.7e-03 |              1.9e-06 |
-| negbin  |                 7.8e-05 |            3.0e-02 |              6.0e-05 |
-| ar1     |                 5.2e-05 |            2.4e-02 |              8.2e-05 |
-| users   |                -1.0e-04 |            4.4e-02 |              8.3e-05 |
+| poisson |                 9.8e-04 |            1.7e-03 |              9.6e-03 |
+| negbin  |                -6.2e-04 |            3.0e-02 |              4.1e-03 |
+| ar1     |                 1.7e-03 |            2.4e-02 |              1.2e-02 |
+| users   |                 6.5e-05 |            4.4e-02 |              2.5e-03 |
 
 Refits with the official program plus one fix name the fixes behind the
 differences:
@@ -813,11 +814,33 @@ differences:
   the humidity, in percent, has a coefficient of small variance, whose
   correction the official build damps. With this fix alone, the official
   program comes within 1e-4 posterior standard deviations of the forked
-  one.
+  build before its latest fixes.
+- The hyperparameters differ by up to 1.2e-2 posterior standard
+  deviations, the fixed effects of the AR(1) model by 2e-3 and the log
+  marginal likelihoods by up to 1.7e-3 through the step of the
+  likelihoods’ curvatures, whose rounding noise grows with the counts,
+  here in the thousands ([R-INLA bug
+  136](https://github.com/ecorecipes/r-inla/tree/fix/136-likelihood-derivative-step-rounding-noise)).
 - The rest, in the hyperparameters and the marginal likelihoods, below
   1e-4, comes from the skewness correction of the hyperparameters’
   standard deviations ([R-INLA bug
   123](https://github.com/ecorecipes/r-inla/tree/fix/123-skewness-correction-stale-start)).
+
+The forked build also flags the CPOs whose leave-one-out density the
+regularisation of its division by the likelihood shapes ([R-INLA bug
+138](https://github.com/ecorecipes/r-inla/tree/fix/138-cpo-regularised-density-bump-unflagged)),
+and keeps their values. The numbers of CPO failures of the two builds:
+
+``` r
+sapply(c("poisson", "negbin", "ar1"), function(k) {
+    c(official = sum(official_fits[[k]]$cpo$failure > 0, na.rm = TRUE),
+      forked = sum(forked$fits[[k]]$cpo$failure > 0, na.rm = TRUE))
+})
+```
+
+             poisson negbin ar1
+    official       0      0   0
+    forked       724      1   1
 
 ## Summary
 
