@@ -79,4 +79,19 @@ end
     # The reported linear predictor and fitted values stay unscaled, as in R-INLA.
     @test r.summary_fitted_values[!, "0.5quant"] ≈ exp.(r.summary_linear_predictor[!, "0.5quant"]) rtol = 1e-10
     @test_throws ArgumentError inla(@inlaformula(y ~ 1 + x), df; family = Poisson(), E = :E, lp_scale = df.x)
+
+    # ImplicitGradient must account for lp_scale (INLA-002): verify against central FD
+    lp = IntegratedNestedLaplaceApproximation.LogPosterior(model; numerics = ExactNumerics(), cmin = 0)
+    h = 1e-5
+    for θ_test in ([1.0, 1.0, 1.0], [1.0, 0.7, 1.3], [0.5, 1.2, 0.6])
+        g_imp = IntegratedNestedLaplaceApproximation.gradient(
+            IntegratedNestedLaplaceApproximation.ImplicitGradient(), lp, θ_test
+        )
+        g_fd = [begin
+            e = zeros(length(θ_test)); e[j] = h
+            (IntegratedNestedLaplaceApproximation.log_posterior(lp, θ_test .+ e) -
+             IntegratedNestedLaplaceApproximation.log_posterior(lp, θ_test .- e)) / (2h)
+        end for j in eachindex(θ_test)]
+        @test isapprox(g_imp, g_fd; rtol = 1e-4, atol = 1e-6)
+    end
 end

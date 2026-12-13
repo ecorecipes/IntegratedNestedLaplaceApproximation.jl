@@ -52,26 +52,47 @@ function laplace_gradient(model::LatentGaussianModel, θ::AbstractVector, r::Lap
     # Likelihood terms at the mode: ∂ₖ log π(y | η̂), ∂ₖ of the score and the
     # curvature at fixed η, and the curvature's derivative in η.
     full = component_theta(model, θ)
-    η̂ = model.A * x̂ .+ model.offset
+    xp = model.A * x̂
     nrow = npredictor(model)
     dscore, dcurvature, curvature_slope = zeros(nrow, m), zeros(nrow, m), zeros(nrow)
     clamped_rows, clamped_excess = Int[], Float64[]
+    lp_comp = lp_scale_component(model)
+    lp_scale_free = Dict{Int, Int}()
+    if lp_comp !== nothing
+        for (k, (c, j)) in enumerate(model.free)
+            c == lp_comp && (lp_scale_free[j] = k)
+        end
+    end
     for (b, block) in enumerate(model.observations)
         owned = [(k, j) for (k, (c, j)) in enumerate(model.free) if c == b]
+        scales = observation_scales(model, full, b)
         for (i, row) in enumerate(block.rows)
             w = block.weights[i]
-            d = observation_derivatives(block.likelihood, block.y[i], η̂[row], full[b],
+            s_i = scales === nothing ? 1.0 : scales[i]
+            xr = xp[row]
+            η_i = scales === nothing ? xr + model.offset[row] : scaled_predictor(s_i, xr, model.offset[row])
+            d = observation_derivatives(block.likelihood, block.y[i], η_i, full[b],
                                         observation_aux(block.aux, i), !isempty(owned))
-            clamped = d.f2 > -cmin
+            s2 = s_i * s_i
+            clamped = s2 * d.f2 > -cmin
             if clamped
                 push!(clamped_rows, row)
-                push!(clamped_excess, w * (d.f2 + cmin))
+                push!(clamped_excess, w * (s2 * d.f2 + cmin))
             end
-            clamped || (curvature_slope[row] -= w * d.f3)
+            clamped || (curvature_slope[row] -= w * s2 * s_i * d.f3)
             for (k, j) in owned
                 grad[k] += w * d.dθ[1, j]
-                dscore[row, k] += w * d.dθ[2, j]
-                clamped || (dcurvature[row, k] -= w * d.dθ[3, j])
+                dscore[row, k] += w * s_i * d.dθ[2, j]
+                clamped || (dcurvature[row, k] -= w * s2 * d.dθ[3, j])
+            end
+            lp_idx = block.lp_scale[i]
+            if lp_idx > 0
+                k_scale = get(lp_scale_free, lp_idx, 0)
+                if k_scale > 0
+                    grad[k_scale] += w * d.f1 * xr
+                    dscore[row, k_scale] += w * (d.f1 + s_i * xr * d.f2)
+                    clamped || (dcurvature[row, k_scale] -= w * (2.0 * s_i * d.f2 + s2 * xr * d.f3))
+                end
             end
         end
     end
@@ -99,11 +120,12 @@ function laplace_gradient(model::LatentGaussianModel, θ::AbstractVector, r::Lap
     return grad
 end
 
-# The log-likelihood's second and third η-derivatives and, if `withθ`, the
+# The log-likelihood's first, second and third η-derivatives and, if `withθ`, the
 # θ-derivatives of (f, f′, f″) as the rows of `dθ`.
 function observation_derivatives(ℓ::AbstractLikelihood, y, η::Real, θ::AbstractVector, aux, withθ::Bool)
     d1(t) = e -> ForwardDiff.derivative(e′ -> loglik(ℓ, y, e′, t, aux), e)
     d2(t) = e -> ForwardDiff.derivative(d1(t), e)
+    f1 = d1(θ)(η)
     f2 = d2(θ)(η)
     f3 = ForwardDiff.derivative(d2(θ), η)
     dθ = if withθ
@@ -111,5 +133,5 @@ function observation_derivatives(ℓ::AbstractLikelihood, y, η::Real, θ::Abstr
     else
         zeros(3, length(θ))
     end
-    return (f2 = f2, f3 = f3, dθ = dθ)
+    return (f1 = f1, f2 = f2, f3 = f3, dθ = dθ)
 end

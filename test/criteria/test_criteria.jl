@@ -233,6 +233,41 @@ end
     @test all(gr -> all(isnan, gr.corr), r.groups)
 end
 
+@testset "GCPO ExactNumerics full cavity precision (INLA-001)" begin
+    # Two correlated Gaussian predictors with prior covariance P = [1 ρ; ρ 1] and
+    # unequal observation precisions (c1, c2). Removing group {1, 2} must recover the
+    # exact prior predictive density N(y1; 0, P11 + 1/c1) for :single and
+    # N(y; 0, P + diag(1/c1, 1/c2)) for :joint under ExactNumerics.
+    for (ρ, c1, c2, y) in (
+            (0.5, 1.0, 0.2, [1.5, -0.5]),
+            (0.9, 4.0, 0.2, [1.5, -0.5]),
+        )
+        P = [1.0 ρ; ρ 1.0]
+        Qp = inv(P)
+        H = Diagonal([c1, c2])
+        S = inv(Qp + H)
+        m = S * (H * y)
+        b = ObservationBlock(Likelihood(Normal), [1, 2], y; weights = [1.0, 1.0], aux = (scale = [c1, c2],))
+        fixed = FixedEffects(["x1", "x2"], zeros(2), ones(2))
+        model = LatentGaussianModel(LatentTerm[], fixed, sparse(1.0I, 2, 2), [b])
+        groups = [GCPOGroup([1, 2], [1.0, ρ]), GCPOGroup([1, 2], [ρ, 1.0])]
+        covfn(i, j) = S[i, j]
+        res_single = gcpo_configuration(model, [0.0], m, m, diag(S), groups, covfn,
+                                        GCPOOptions(type_cv = :single), ExactNumerics())
+        exact_var1 = P[1, 1] + 1.0 / c1
+        exact_pdf1 = exp(-0.5 * y[1]^2 / exact_var1) / sqrt(2π * exact_var1)
+        @test isapprox(res_single.value[1], exact_pdf1; rtol = 1e-6)
+        @test isapprox(res_single.mean[1], 0.0; atol = 1e-10)
+        @test isapprox(res_single.sd[1], sqrt(P[1, 1]); rtol = 1e-10)
+
+        res_joint = gcpo_configuration(model, [0.0], m, m, diag(S), groups, covfn,
+                                       GCPOOptions(type_cv = :joint), ExactNumerics())
+        Vjoint = P + Diagonal([1.0 / c1, 1.0 / c2])
+        exact_joint = exp(-0.5 * (2 * log(2π) + logdet(Vjoint) + dot(y, Vjoint \ y)))
+        @test isapprox(res_joint.value[1], exact_joint; rtol = 1e-6)
+    end
+end
+
 @testset "Saturated log-likelihood and leave-one-out trimming" begin
     term(ℓ, y; θ = Float64[], aux = NamedTuple()) = ObservationTerm(ℓ, y, 0.0, θ, merge(aux_defaults(ℓ), aux), 1.0)
     # Gaussian: the maximum ½log(τ/2π), up to the final ridge of 1e-4.

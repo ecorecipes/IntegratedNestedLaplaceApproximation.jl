@@ -288,6 +288,22 @@ function spd_inverse_diagonal(q::AbstractVector)
     return [1.0 / c_fmax(floor, s) for s in q]
 end
 
+# SPD projection and inverse of the full cavity precision Qz = I - B'HB under
+# ExactNumerics, flooring any non-positive eigenvalues at the smallest positive one.
+function spd_matrix_and_inverse(Q::AbstractMatrix)
+    F = eigen(Symmetric(Q))
+    λ = F.values
+    smax = maximum(λ)
+    if smax <= 0
+        n = length(λ)
+        return Matrix(Diagonal(fill(eps(), n))), Matrix(Diagonal(fill(Inf, n)))
+    end
+    smin = minimum(v for v in λ if v > 0)
+    λ_spd = [c_fmax(smin, v) for v in λ]
+    U = F.vectors
+    return Matrix(Symmetric(U * Diagonal(λ_spd) * U')), Matrix(Symmetric(U * Diagonal(1.0 ./ λ_spd) * U'))
+end
+
 # log N(x; μ, Q⁻¹) (GMRFLib_gsl_ldnorm).
 function log_normal_density(x, μ, Q)
     r = x - μ
@@ -350,12 +366,24 @@ function gcpo_configuration(model::LatentGaussianModel, θ, predictor_mode, pred
         B = low_rank_factor(S, GSL_ROOT3_DBL_EPSILON)
         cc, bb = c[I], b[I]
         zb = B' * (cc .* m0 .- bb)
-        qq = [c_fmax(0.0, 1.0 - sum((B[i, l] * cc[i]) * B[i, l] for i in 1:ng)) for l in axes(B, 2)]
-        ss = spd_inverse_diagonal(qq)
-        zmean = ss .* zb
-        μ = m0 .+ B * zmean
-        m = μ[at] + (predictor_mean[node] - predictor_mode[node])
-        s = sqrt(c_fmax(eps(), sum((B[at, l] * ss[l]) * B[at, l] for l in axes(B, 2))))
+        if compat
+            qq = [c_fmax(0.0, 1.0 - sum((B[i, l] * cc[i]) * B[i, l] for i in 1:ng)) for l in axes(B, 2)]
+            ss = spd_inverse_diagonal(qq)
+            zmean = ss .* zb
+            μ = m0 .+ B * zmean
+            m = μ[at] + (predictor_mean[node] - predictor_mode[node])
+            s = sqrt(c_fmax(eps(), sum((B[at, l] * ss[l]) * B[at, l] for l in axes(B, 2))))
+            QQ_joint = Diagonal(qq)
+        else
+            Qz_raw = Diagonal(ones(size(B, 2))) - B' * Diagonal(cc) * B
+            Qz, Qz_inv = spd_matrix_and_inverse(Qz_raw)
+            zmean = Qz_inv * zb
+            μ = m0 .+ B * zmean
+            m = μ[at] + (predictor_mean[node] - predictor_mode[node])
+            b_at = @view B[at, :]
+            s = sqrt(c_fmax(eps(), dot(b_at, Qz_inv * b_at)))
+            QQ_joint = Qz
+        end
         v = variance[node]
         out.mean[node], out.sd[node] = m, s
         out.kld[node] = 0.5 * (s^2 / v - 1.0 + (m - predictor_mean[node])^2 / v + log_(v / s^2))
@@ -389,7 +417,7 @@ function gcpo_configuration(model::LatentGaussianModel, θ, predictor_mode, pred
             out.value[node], out.pit[node] = val * scale, pit * scale
             options.correct_hyperpar && (out.correction[node] = -log_(out.value[node]))
         elseif options.type_cv === :joint
-            log_value = joint_group_density(I, m0, B, qq, zmean, a, b, c, terms, expand)
+            log_value = joint_group_density(I, m0, B, QQ_joint, zmean, a, b, c, terms, expand)
             out.value[node] = exp(log_value)
             options.correct_hyperpar && (out.correction[node] = -log_value)
         else
@@ -402,8 +430,7 @@ end
 # log π(y_I | y₋I) for the joint GCPO: Newton iterations in z (at most 100,
 # until the RMS change is below 1e-6), re-expanding each likelihood at
 # x = Bz + m₀, then Laplace's approximation.
-function joint_group_density(I, m0, B, qq, zmean, a, b, c, terms, expand)
-    QQ = Diagonal(qq)
+function joint_group_density(I, m0, B, QQ::AbstractMatrix, zmean, a, b, c, terms, expand)
     zstar = zeros(size(B, 2))
     x = copy(m0)
     bb, cc = b[I], c[I]
