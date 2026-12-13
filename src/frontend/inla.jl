@@ -520,8 +520,13 @@ function predictor_links(link, observations, aux_data::AbstractDict, m::Integer,
 end
 
 # R-INLA sets missing values of numeric covariates to zero (inla.na.action).
-missing_as_zero(v::AbstractVector{Union{Missing, T}}) where {T <: Real} = T[coalesce(x, zero(T)) for x in v]
-missing_as_zero(v::AbstractVector) = v
+function missing_as_zero(v::AbstractVector)
+    S = nonmissingtype(eltype(v))
+    if eltype(v) >: Missing && S <: Real && S !== Union{}
+        return S[coalesce(x, zero(S)) for x in v]
+    end
+    return v
+end
 
 """
     has_term_design(model)
