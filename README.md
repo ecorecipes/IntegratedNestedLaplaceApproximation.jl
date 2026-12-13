@@ -5,8 +5,8 @@ approximation (INLA), written in pure Julia.
 
 The package ports the algorithms of [R-INLA](https://www.r-inla.org) and
 [inlabru](https://inlabru-org.github.io/inlabru/) rather than their code: the
-aim is a small, modular, readable implementation that reproduces R-INLA's
-results to machine precision where feasible.
+aim is a small, modular, readable implementation that reproduces our patched
+R-INLA 26.11.21 fork (see `docs/src/guide/upstream_fixes.md`) to machine precision where feasible.
 
 **Status:** early development. The core of R-INLA's compact mode works:
 the likelihoods listed below (also several in one model) with fixed effects
@@ -215,7 +215,7 @@ Julia's conventions keep their former names as deprecated aliases until then
 
 * `ExactNumerics()` (default): exact log-likelihoods and gradients, exact
   summaries of the posterior marginals.
-* `INLACompat()`: reproduces R-INLA bit for bit, including its θ optimiser,
+* `INLACompat()`: reproduces, bit for bit, R-INLA 26.11.21 built from the fork carrying our upstream bug fixes (see `docs/src/guide/upstream_fixes.md`; against the unpatched official binary, results differ where those fixes apply, e.g., BYM2 `mlik`), including its θ optimiser,
   finite differences and tabulated marginals. It needs the companion package
   `INLACompatGPL` ([INLACompatGPL.jl](https://github.com/ecorecipes/INLACompatGPL.jl), GPL-3.0-or-later), which gives
   `INLACompat` R-INLA's GSL 2.8, the official binary's Rmath and R's and

@@ -109,8 +109,10 @@ available ([Numerics and parity](@ref)):
 * `ExactNumerics()` (the default): exact log-likelihoods, gradients and
   summaries;
 * `INLACompat()`: R-INLA's own approximations, including its optimiser,
-  finite differences and tabulated densities, which reproduce R-INLA's
-  results; it needs the companion package INLACompatGPL (`using
+  finite differences and tabulated densities, reproducing bit for bit our
+  patched R-INLA 26.11.21 fork (see `guide/upstream_fixes.md`; against
+  the unpatched official binary, results differ where those fixes apply,
+  e.g., BYM2 `mlik`); it needs the companion package INLACompatGPL (`using
   INLACompatGPL`), and without it refuses unless opted in to approximate
   MIT implementations (`INLACompat(fallbacks = true)`; see
   [Numerics and parity](@ref)).
